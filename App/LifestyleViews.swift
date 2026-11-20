@@ -101,7 +101,7 @@ struct CommunityView: View {
                     HStack {
                         Text(TodayView.dateLabel(post.date)).font(.caption).foregroundStyle(Ink.muted)
                         Spacer()
-                        Menu {
+                        SwiftUI.Menu {
                             Button("删除心得", role: .destructive) { deleteID = post.id }
                         } label: {
                             Image(systemName: "ellipsis").frame(minWidth: 44, minHeight: 44)
