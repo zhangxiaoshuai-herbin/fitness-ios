@@ -1,0 +1,255 @@
+import SwiftUI
+
+struct MealsView: View {
+    @EnvironmentObject private var store: FitnessStore
+    @State private var showSettings = false
+    @State private var day = Date.now
+
+    var body: some View {
+        Screen {
+            DatePicker("用餐日期", selection: $day, displayedComponents: .date)
+            if store.profile.highCarbDays.contains(Weekday.on(day)) {
+                Label("高碳日", systemImage: "calendar").foregroundStyle(Ink.warning)
+            }
+            Text("示例菜单，价格用于演示。实际配料和过敏原以店铺说明为准。")
+                .font(.footnote).foregroundStyle(Ink.muted)
+            ForEach(Meal.allCases) { meal in
+                Panel {
+                    Label(meal.rawValue, systemImage: meal.icon).font(.subheadline).foregroundStyle(Ink.muted)
+                    if let item = store.selectedMeal(meal, date: day) {
+                        Text(item.name).font(.title2.bold())
+                        Text(item.ingredients).foregroundStyle(Ink.muted)
+                        if !item.allergens.isEmpty {
+                            Text("含 " + item.allergens.sorted().joined(separator: "、"))
+                                .font(.footnote).foregroundStyle(Ink.warning)
+                        }
+                        HStack {
+                            Text("示例 ¥\(item.price)").font(.subheadline.weight(.semibold))
+                            Spacer()
+                            if Menu.ranked(meal, profile: store.profile, date: day).count > 1 {
+                                Button("换一份") { store.switchMeal(meal, date: day) }
+                                    .frame(minHeight: 44)
+                            }
+                        }
+                    } else {
+                        Text("当前预算和偏好下暂无示例餐品")
+                        Button("调整饮食偏好") { showSettings = true }.frame(minHeight: 44)
+                    }
+                }
+            }
+        }
+        .navigationTitle("今天吃什么")
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("偏好") { showSettings = true }
+            }
+        }
+        .sheet(isPresented: $showSettings) { NavigationStack { DietSettings(profile: store.profile) } }
+    }
+}
+
+struct DietSettings: View {
+    @EnvironmentObject private var store: FitnessStore
+    @Environment(\.dismiss) private var dismiss
+    @State var profile: Athlete
+    private let exclusions = ["鸡蛋", "乳制品", "大豆", "鱼"]
+
+    var body: some View {
+        Screen {
+            Panel {
+                Stepper("单餐预算 ¥\(profile.mealBudget)", value: $profile.mealBudget, in: 10...150, step: 5)
+            }
+            Panel {
+                Text("高碳日 · 可选").font(.headline)
+                Text("独立于训练计划，可以随时调整。").font(.subheadline).foregroundStyle(Ink.muted)
+                WeekPicker(days: $profile.highCarbDays)
+            }
+            Panel {
+                Text("需要避开的食材").font(.headline)
+                ForEach(exclusions, id: \.self) { item in
+                    Toggle(item, isOn: Binding(
+                        get: { profile.exclusions.contains(item) },
+                        set: { enabled in
+                            if enabled { profile.exclusions.insert(item) } else { profile.exclusions.remove(item) }
+                        }
+                    ))
+                }
+            }
+            Button("保存饮食偏好") {
+                if store.updateDiet(profile) { dismiss() }
+            }.buttonStyle(ActionButton())
+        }
+        .navigationTitle("饮食偏好")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct CommunityView: View {
+    @EnvironmentObject private var store: FitnessStore
+    @State private var composing = false
+    @State private var deleteID: UUID?
+
+    var body: some View {
+        Screen {
+            Text("训练心得仅保存在本机。").font(.subheadline).foregroundStyle(Ink.muted)
+            Button("写一条训练心得") { composing = true }.buttonStyle(ActionButton())
+            if store.data.posts.isEmpty {
+                EmptyMessage(title: "还没有训练心得", message: "可以记录今天练了什么，或从训练报告附上一张训练卡。", icon: "text.bubble")
+            }
+            ForEach(store.data.posts) { post in
+                Panel {
+                    HStack {
+                        Text(TodayView.dateLabel(post.date)).font(.caption).foregroundStyle(Ink.muted)
+                        Spacer()
+                        Menu {
+                            Button("删除心得", role: .destructive) { deleteID = post.id }
+                        } label: {
+                            Image(systemName: "ellipsis").frame(minWidth: 44, minHeight: 44)
+                                .accessibilityLabel("心得选项")
+                        }
+                    }
+                    Text(post.text).textSelection(.enabled)
+                    if let workout = post.workout {
+                        Label("\(workout.name) · \(workout.sets.count) 组 · \(workout.repetitions) 次", systemImage: "dumbbell")
+                            .font(.subheadline).foregroundStyle(Ink.accent)
+                    }
+                }
+            }
+        }
+        .navigationTitle("社区")
+        .sheet(isPresented: $composing) { NavigationStack { PostEditor() } }
+        .confirmationDialog("删除这条本机心得？", isPresented: Binding(
+            get: { deleteID != nil },
+            set: { if !$0 { deleteID = nil } }
+        ), titleVisibility: .visible) {
+            Button("删除", role: .destructive) { if let deleteID { store.removePost(deleteID) } }
+            Button("取消", role: .cancel) {}
+        }
+    }
+}
+
+struct PostEditor: View {
+    @EnvironmentObject private var store: FitnessStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    var workout: WorkoutLog?
+
+    var body: some View {
+        Screen {
+            Panel {
+                Text("今天练了什么？").font(.headline)
+                TextEditor(text: $text)
+                    .frame(minHeight: 115)
+                    .scrollContentBackground(.hidden)
+                    .accessibilityLabel("训练心得")
+                Text("\(text.count) / 600 字").font(.caption).foregroundStyle(Ink.muted)
+                if let workout {
+                    Label("附上 " + workout.name + " 的训练卡", systemImage: "dumbbell")
+                        .font(.subheadline).foregroundStyle(Ink.accent)
+                }
+            }
+            Button("保存到本机") {
+                if store.addPost(text: text, workout: workout) { dismiss() }
+            }.buttonStyle(ActionButton())
+                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || text.count > 600)
+        }
+        .navigationTitle("写心得")
+        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
+    }
+}
+
+struct ProfileView: View {
+    @EnvironmentObject private var store: FitnessStore
+    @State private var showProfile = false
+    @State private var showDiet = false
+    @State private var deleteID: UUID?
+
+    var body: some View {
+        Screen {
+            Panel {
+                Text(store.profile.goal.rawValue).font(.title2.bold())
+                Text(store.profile.experience.rawValue + " · " + store.profile.equipment.rawValue)
+                    .foregroundStyle(Ink.muted)
+                Button("编辑身体资料与训练偏好") { showProfile = true }
+                    .buttonStyle(ActionButton(prominent: false))
+                Button("饮食偏好") { showDiet = true }.frame(minHeight: 44)
+            }
+            Text("训练历史").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            if store.data.logs.isEmpty {
+                EmptyMessage(title: "还没有训练记录", message: "结束一次训练后，可以在这里回看报告。", icon: "clock.arrow.circlepath")
+            }
+            ForEach(store.data.logs) { log in
+                Panel {
+                    NavigationLink {
+                        ReportView(log: log)
+                    } label: {
+                        ChoiceRow(title: log.name, subtitle: TodayView.dateLabel(log.date) + " · \(log.sets.count) 组", icon: "chart.bar")
+                    }.buttonStyle(.plain)
+                    Button("删除记录", role: .destructive) { deleteID = log.id }
+                        .font(.footnote).frame(minHeight: 44)
+                }
+            }
+        }
+        .navigationTitle("我的")
+        .sheet(isPresented: $showDiet) { NavigationStack { DietSettings(profile: store.profile) } }
+        .sheet(isPresented: $showProfile) { NavigationStack { ProfileEditor(profile: store.profile) } }
+        .confirmationDialog("删除这条训练记录和关联的本机训练卡？", isPresented: Binding(
+            get: { deleteID != nil },
+            set: { if !$0 { deleteID = nil } }
+        ), titleVisibility: .visible) {
+            Button("删除", role: .destructive) { if let deleteID { store.removeWorkout(deleteID) } }
+            Button("取消", role: .cancel) {}
+        }
+    }
+}
+
+struct ProfileEditor: View {
+    @EnvironmentObject private var store: FitnessStore
+    @Environment(\.dismiss) private var dismiss
+    @State var profile: Athlete
+    @State private var height: String
+    @State private var weight: String
+
+    init(profile: Athlete) {
+        _profile = State(initialValue: profile)
+        _height = State(initialValue: profile.height.map { String($0) } ?? "")
+        _weight = State(initialValue: profile.weight.map { String($0) } ?? "")
+    }
+
+    var body: some View {
+        Screen {
+            Panel {
+                Picker("健身目标", selection: $profile.goal) {
+                    ForEach(Goal.allCases) { Text($0.rawValue).tag($0) }
+                }
+                Picker("训练经验", selection: $profile.experience) {
+                    ForEach(Experience.allCases) { Text($0.rawValue).tag($0) }
+                }
+                Picker("可用器械", selection: $profile.equipment) {
+                    ForEach(Equipment.allCases) { Text($0.rawValue).tag($0) }
+                }
+                Stepper("每次约 \(profile.minutes) 分钟", value: $profile.minutes, in: 15...90, step: 5)
+            }
+            Panel {
+                TextField("身高（cm，选填）", text: $height).keyboardType(.decimalPad)
+                Divider()
+                TextField("体重（kg，选填）", text: $weight).keyboardType(.decimalPad)
+                Text("身体资料只保存在这台设备。").font(.footnote).foregroundStyle(Ink.muted)
+                if invalidBodyData {
+                    Text("请输入有效身高和体重，或暂时留空。").font(.footnote).foregroundStyle(Ink.warning)
+                }
+            }
+            Button("保存资料") {
+                profile.height = MeasurementInput.value(height)
+                profile.weight = MeasurementInput.value(weight)
+                if store.saveProfile(profile) { dismiss() }
+            }.buttonStyle(ActionButton()).disabled(invalidBodyData)
+        }
+        .navigationTitle("训练偏好")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var invalidBodyData: Bool {
+        MeasurementInput.invalid(height, range: 80...250) || MeasurementInput.invalid(weight, range: 20...400)
+    }
+}

@@ -1,0 +1,362 @@
+import SwiftUI
+
+struct TodayView: View {
+    @EnvironmentObject private var store: FitnessStore
+    @Environment(\.scenePhase) private var scenePhase
+    @Binding var selection: MainTab
+    @State private var selectedDay = Date.now
+    @State private var today = Date.now
+    @State private var showCapture = false
+    @State private var result: String?
+
+    var body: some View {
+        Screen {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(Self.dateLabel(today)).font(.subheadline.weight(.medium)).foregroundStyle(Ink.muted)
+                Text("今天怎么练")
+                    .font(.system(.largeTitle, design: .default, weight: .heavy))
+                    .accessibilityAddTraits(.isHeader)
+            }
+            weekStrip
+            workoutCard
+            Button {
+                showCapture = true
+            } label: {
+                Label("选择拍摄方式", systemImage: "viewfinder")
+            }.buttonStyle(ActionButton(prominent: false))
+            mealCard
+            if let log = store.data.logs.first {
+                NavigationLink {
+                    ReportView(log: log)
+                } label: {
+                    Panel { ChoiceRow(title: "最近一次训练", subtitle: log.name + " · \(log.sets.count) 组", icon: "chart.bar.xaxis") }
+                }.buttonStyle(.plain)
+            }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .sheet(isPresented: $showCapture) { NavigationStack { CaptureView() } }
+        .alert("训练安排", isPresented: Binding(
+            get: { result != nil },
+            set: { if !$0 { result = nil } }
+        )) {
+            Button("好") { result = nil }
+        } message: { Text(result ?? "") }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                if Calendar.current.isDate(selectedDay, inSameDayAs: today) { selectedDay = .now }
+                today = .now
+            }
+        }
+    }
+
+    private var weekStrip: some View {
+        let calendar = Calendar.current
+        let weekday = Weekday.on(today)
+        let offset = Weekday.allCases.firstIndex(of: weekday) ?? 0
+        let first = calendar.date(byAdding: .day, value: -offset, to: calendar.startOfDay(for: today)) ?? today
+        return Panel {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 44, maximum: 56), spacing: 4)], spacing: 6) {
+                ForEach(0..<7) { index in
+                    let date = calendar.date(byAdding: .day, value: index, to: first) ?? today
+                    let selected = calendar.isDate(date, inSameDayAs: selectedDay)
+                    Button {
+                        selectedDay = date
+                    } label: {
+                        VStack(spacing: 4) {
+                            Text(Weekday.on(date).symbol).font(.caption)
+                            Text("\(calendar.component(.day, from: date))").font(.subheadline.bold().monospacedDigit())
+                            Circle().fill(marker(for: date, selected: selected)).frame(width: 5, height: 5)
+                        }
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, minHeight: 54)
+                        .foregroundStyle(selected ? Ink.background : Ink.text)
+                        .background(selected ? Ink.accent : Ink.background, in: RoundedRectangle(cornerRadius: 10))
+                    }.buttonStyle(.plain)
+                        .accessibilityLabel(Self.dateLabel(date))
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+        }
+    }
+
+    private func marker(for date: Date, selected: Bool) -> Color {
+        if store.latestPlanCompletion(on: date) != nil {
+            return selected ? Ink.background : Ink.accent
+        }
+        if store.plan.session(on: date, today: today) != nil { return selected ? Ink.background : Ink.muted }
+        return .clear
+    }
+
+    private var workoutCard: some View {
+        let isToday = Calendar.current.isDate(selectedDay, inSameDayAs: today)
+        let high = store.profile.highCarbDays.contains(Weekday.on(selectedDay))
+        return Panel {
+            HStack {
+                Text(isToday ? "今日训练" : Self.dateLabel(selectedDay))
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Ink.muted)
+                Spacer()
+                if high { Text("高碳日").font(.caption.weight(.semibold)).foregroundStyle(Ink.warning) }
+            }
+            if let saved = store.latestPlanCompletion(on: selectedDay) {
+                Text("已完成 " + saved.name).font(.title2.bold())
+                NavigationLink {
+                    ReportView(log: saved)
+                } label: { Text("查看训练报告") }.buttonStyle(ActionButton())
+            } else if let session = store.plan.session(on: selectedDay, today: today) {
+                Text(session.name).font(.title.bold())
+                Text("\(session.exercises.count) 个动作 · 约 \(store.profile.minutes) 分钟")
+                    .foregroundStyle(Ink.muted)
+                if isToday {
+                    NavigationLink {
+                        WorkoutView(session: session, withinPlan: true)
+                    } label: { Text("开始训练") }.buttonStyle(ActionButton())
+                    Button("顺延这节") {
+                        var newPlan = store.plan
+                        if let moved = newPlan.postpone(from: today), store.savePlan(newPlan) {
+                            result = "已调整到" + Self.dateLabel(moved)
+                        } else if store.storageError == nil {
+                            result = "接下来两周没有空闲训练日，请在计划里调整。"
+                        }
+                    }.font(.subheadline).frame(minHeight: 44)
+                }
+            } else {
+                Text(store.plan.isEmpty ? "安排你的训练" : "这天没有训练安排")
+                    .font(.title2.bold())
+                Button("查看训练计划") { selection = .training }.buttonStyle(ActionButton())
+            }
+        }
+    }
+
+    private var mealCard: some View {
+        let meal = Meal.current(at: today)
+        return Panel {
+            Label("这一餐 · " + meal.rawValue, systemImage: meal.icon).font(.subheadline).foregroundStyle(Ink.muted)
+            Text(store.selectedMeal(meal, date: today)?.name ?? "当前偏好下暂无示例餐品")
+                .font(.title3.bold())
+            Button("打开饮食") { selection = .food }
+                .buttonStyle(ActionButton(prominent: false))
+        }
+    }
+
+    static func dateLabel(_ date: Date) -> String {
+        let parts = Calendar.current.dateComponents([.month, .day], from: date)
+        return "\(parts.month ?? 0) 月 \(parts.day ?? 0) 日 · " + Weekday.on(date).label
+    }
+}
+
+struct TrainingView: View {
+    @EnvironmentObject private var store: FitnessStore
+    @State private var showCapture = false
+    @State private var showGuide = false
+
+    var body: some View {
+        Screen {
+            Panel {
+                Text("我的计划").font(.title2.bold())
+                if store.plan.mode == .fixed {
+                    ForEach(Weekday.allCases) { day in
+                        if let session = store.plan.fixed[day] {
+                            HStack {
+                                Text(day.label).foregroundStyle(Ink.muted)
+                                Spacer()
+                                Text(session.name).font(.subheadline.weight(.semibold))
+                            }
+                        }
+                    }
+                } else {
+                    Text("按顺序轮转").foregroundStyle(Ink.muted)
+                    ForEach(store.plan.rotation.indices, id: \.self) { index in
+                        Text("\(index + 1). " + store.plan.rotation[index].name)
+                    }
+                    if !store.plan.rotation.isEmpty {
+                        Text("下一节 · " + store.plan.rotation[max(0, store.plan.cursor) % store.plan.rotation.count].name)
+                            .font(.subheadline).foregroundStyle(Ink.accent)
+                    }
+                }
+                NavigationLink {
+                    PlanEditor(draft: store.plan)
+                } label: { Text("编辑训练计划") }.buttonStyle(ActionButton())
+                if store.plan.isEmpty {
+                    Button("开始入门问卷") { showGuide = true }
+                        .buttonStyle(ActionButton(prominent: false))
+                }
+            }
+            NavigationLink {
+                WorkoutView(session: TrainingSession(name: "自由训练"), withinPlan: false)
+            } label: {
+                Panel { ChoiceRow(title: "自由训练", subtitle: "手动记录动作、组次和重量", icon: "list.clipboard") }
+            }.buttonStyle(.plain)
+            Button {
+                showCapture = true
+            } label: {
+                Panel { ChoiceRow(title: "训练拍摄", subtitle: "查看三种拍摄入口", icon: "viewfinder") }
+            }.buttonStyle(.plain)
+        }
+        .navigationTitle("训练")
+        .sheet(isPresented: $showCapture) { NavigationStack { CaptureView() } }
+        .sheet(isPresented: $showGuide) {
+            NavigationStack { OnboardingView { showGuide = false } }
+        }
+        .onChange(of: store.plan) { _, plan in
+            if !plan.isEmpty { showGuide = false }
+        }
+    }
+}
+
+struct PlanEditor: View {
+    @EnvironmentObject private var store: FitnessStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: Plan
+    let initialProfile: Athlete?
+
+    init(draft: Plan, initialProfile: Athlete? = nil) {
+        _draft = State(initialValue: draft)
+        self.initialProfile = initialProfile
+    }
+
+    var body: some View {
+        Screen {
+            Panel {
+                Picker("日历排法", selection: $draft.mode) {
+                    ForEach(PlanMode.allCases) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.segmented)
+                Text(draft.mode == .fixed ? "给星期几安排训练。留空就是休息日。" : "完成一节后进入下一节。没练的日子保留当前顺序。")
+                    .font(.subheadline).foregroundStyle(Ink.muted)
+            }
+            if draft.mode == .fixed {
+                ForEach(Weekday.allCases) { day in
+                    Panel {
+                        let current = draft.fixed[day]
+                        NavigationLink {
+                            SessionEditor(session: current ?? TrainingSession(name: "")) {
+                                draft.fixed[day] = $0
+                            }
+                        } label: {
+                            ChoiceRow(title: day.label, subtitle: current?.name ?? "休息 · 点击添加", icon: "calendar")
+                        }.buttonStyle(.plain)
+                        if current != nil {
+                            Button("设为休息日", role: .destructive) { draft.fixed.removeValue(forKey: day) }
+                                .font(.footnote)
+                        }
+                    }
+                }
+            } else {
+                Panel {
+                    Text("哪些日子方便训练").font(.headline)
+                    WeekPicker(days: $draft.rotationDays)
+                }
+                ForEach(draft.rotation) { session in
+                    Panel {
+                        NavigationLink {
+                            SessionEditor(session: session) { updateRotation($0) }
+                        } label: {
+                            ChoiceRow(title: session.name, subtitle: "\(session.exercises.count) 个动作", icon: "arrow.triangle.2.circlepath")
+                        }.buttonStyle(.plain)
+                        HStack(spacing: 20) {
+                            Button("上移") { move(session.id, by: -1) }.disabled(draft.rotation.first?.id == session.id)
+                            Button("下移") { move(session.id, by: 1) }.disabled(draft.rotation.last?.id == session.id)
+                            Spacer()
+                            Button("删除", role: .destructive) {
+                                draft.rotation.removeAll { $0.id == session.id }
+                            }
+                        }.font(.subheadline)
+                    }
+                }
+                NavigationLink {
+                    SessionEditor(session: TrainingSession(name: "")) { draft.rotation.append($0) }
+                } label: { Text("添加轮转训练日") }.buttonStyle(ActionButton(prominent: false))
+            }
+            Button("保存计划", action: save).buttonStyle(ActionButton())
+                .disabled(!isValid).opacity(isValid ? 1 : 0.5)
+        }
+        .navigationTitle("编辑训练计划")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var isValid: Bool {
+        draft.mode == .fixed ? !draft.fixed.isEmpty : (!draft.rotation.isEmpty && !draft.rotationDays.isEmpty)
+    }
+
+    private func updateRotation(_ session: TrainingSession) {
+        guard let index = draft.rotation.firstIndex(where: { $0.id == session.id }) else { return }
+        draft.rotation[index] = session
+    }
+
+    private func move(_ id: UUID, by delta: Int) {
+        guard let index = draft.rotation.firstIndex(where: { $0.id == id }),
+              draft.rotation.indices.contains(index + delta) else { return }
+        draft.rotation.swapAt(index, index + delta)
+    }
+
+    private func save() {
+        if draft.fixed != store.plan.fixed { draft.moved.removeAll() }
+        if draft.mode != store.plan.mode || draft.rotation.map(\.id) != store.plan.rotation.map(\.id) {
+            draft.cursor = 0
+            draft.lastProgressDay = nil
+            draft.rotationDeferredDay = nil
+        }
+        if let initialProfile {
+            store.completeOnboarding(profile: initialProfile, plan: draft)
+        } else if store.savePlan(draft) {
+            dismiss()
+        }
+    }
+}
+
+struct SessionEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State var session: TrainingSession
+    @State private var newExercise = ""
+    let onSave: (TrainingSession) -> Void
+
+    var body: some View {
+        Screen {
+            Panel {
+                Text("训练日名称").font(.headline)
+                TextField("例如 胸＋三头", text: $session.name)
+            }
+            ForEach($session.exercises) { $exercise in
+                Panel {
+                    TextField("动作名称", text: $exercise.name).font(.headline)
+                    Stepper("\(exercise.sets) 组", value: $exercise.sets, in: 1...15)
+                    Stepper("每组 \(exercise.reps) 次", value: $exercise.reps, in: 1...100)
+                    HStack {
+                        Text("计划重量（kg）").font(.subheadline)
+                        Spacer()
+                        TextField("可选", value: $exercise.kilograms, format: .number)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    Button("移除动作", role: .destructive) {
+                        let id = exercise.id
+                        session.exercises.removeAll { $0.id == id }
+                    }.font(.footnote)
+                }
+            }
+            Panel {
+                TextField("添加动作，例如 卧推", text: $newExercise)
+                    .onSubmit(addExercise)
+                Button("添加动作", action: addExercise)
+                    .disabled(newExercise.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            Button("保存训练日") {
+                session.name = session.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !newExercise.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { addExercise() }
+                onSave(session)
+                dismiss()
+            }.buttonStyle(ActionButton())
+                .disabled(session.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                          session.exercises.contains { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                              ($0.kilograms.map { !$0.isFinite || $0 < 0 } ?? false) })
+        }
+        .navigationTitle("训练日")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func addExercise() {
+        let value = newExercise.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return }
+        session.exercises.append(Exercise(name: value))
+        newExercise = ""
+    }
+}
