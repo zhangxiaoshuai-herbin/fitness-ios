@@ -1,0 +1,34 @@
+# 用自己的 Bundle ID 和已创建的 App Store Connect 集成名称替换示例值。
+# 配置完成后，将以下 ios-testflight 工作流合并到 codemagic.yaml 的 workflows 中。
+workflows:
+  ios-testflight:
+    name: iOS TestFlight 上传
+    instance_type: mac_mini_m2
+    max_build_duration: 40
+    integrations:
+      app_store_connect: Fitness App Store
+    environment:
+      xcode: latest
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.example.your-fitness-app
+    scripts:
+      - name: 创建 Xcode 工程
+        script: |
+          set -euo pipefail
+          if ! command -v xcodegen >/dev/null; then
+            brew install xcodegen
+          fi
+          xcodegen generate
+      - name: 使用分发签名并构建 IPA
+        script: |
+          set -euo pipefail
+          : "${BUILD_NUMBER:?Codemagic build number is required}"
+          xcode-project use-profiles
+          xcode-project build-ipa --project Fitness.xcodeproj --scheme Fitness \
+            --archive-xcargs "CURRENT_PROJECT_VERSION=${BUILD_NUMBER}"
+    publishing:
+      app_store_connect:
+        auth: integration
+    artifacts:
+      - build/ios/ipa/*.ipa

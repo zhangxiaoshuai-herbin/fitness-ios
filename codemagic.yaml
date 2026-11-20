@@ -1,0 +1,35 @@
+workflows:
+  ios-simulator:
+    name: iOS 编译与测试（无需签名）
+    instance_type: mac_mini_m2
+    max_build_duration: 40
+    environment:
+      xcode: latest
+    scripts:
+      - name: 创建 Xcode 工程
+        script: |
+          set -euo pipefail
+          if ! command -v xcodegen >/dev/null; then
+            brew install xcodegen
+          fi
+          xcodegen generate
+          xcodebuild -list -project Fitness.xcodeproj
+      - name: 运行 iPhone Simulator 测试
+        script: |
+          set -euo pipefail
+          mkdir -p build
+          SIMULATOR_ID="$(xcrun simctl list devices available -j | python3 scripts/select_simulator.py)"
+          xcodebuild test -project Fitness.xcodeproj -scheme Fitness -configuration Debug \
+            -destination "platform=iOS Simulator,id=${SIMULATOR_ID}" \
+            -derivedDataPath build/DerivedData \
+            -resultBundlePath build/FitnessTests.xcresult \
+            CODE_SIGNING_ALLOWED=NO
+      - name: 打包模拟器应用
+        script: |
+          set -euo pipefail
+          APP_PATH=build/DerivedData/Build/Products/Debug-iphonesimulator/Fitness.app
+          test -d "$APP_PATH"
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" build/Fitness-Simulator.zip
+    artifacts:
+      - build/Fitness-Simulator.zip
+      - build/*.xcresult
