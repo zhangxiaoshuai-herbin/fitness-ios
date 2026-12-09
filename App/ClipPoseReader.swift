@@ -67,11 +67,8 @@ struct ClipPoseReader {
         let points = joints.compactMap { try? person.body.recognizedPoint($0) }
         guard points.count == 3, let score = points.map(\.confidence).min(), score >= 0.4 else { return nil }
         let p = points.map { CGPoint(x: $0.location.x * CGFloat(image.width), y: $0.location.y * CGFloat(image.height)) }
-        let a = CGVector(dx: p[0].x-p[1].x, dy: p[0].y-p[1].y)
-        let b = CGVector(dx: p[2].x-p[1].x, dy: p[2].y-p[1].y)
-        let product = hypot(a.dx, a.dy)*hypot(b.dx, b.dy)
-        guard product > 1 else { return nil }
-        return (acos(max(-1, min(1, (a.dx*b.dx+a.dy*b.dy)/product)))*180 / .pi, score)
+        guard let degrees = JointGeometry.angle(from: p[0], through: p[1], to: p[2]) else { return nil }
+        return (degrees, score)
     }
 
     func analyze(seed: PoseFrame, index: Int, duration: Double,

@@ -2,6 +2,13 @@ import XCTest
 @testable import Fitness
 
 final class PoseAssociationTests: XCTestCase {
+    func testAnglesUseDegreesAndIgnoreCoincidentJoints() throws {
+        let a = CGPoint(x: 10, y: 10), joint = CGPoint(x: 20, y: 10)
+        XCTAssertEqual(try XCTUnwrap(JointGeometry.angle(from: a, through: joint, to: CGPoint(x: 20, y: 35))), 90, accuracy: 1e-8)
+        XCTAssertEqual(try XCTUnwrap(JointGeometry.angle(from: a, through: joint, to: CGPoint(x: 30, y: 10))), 180, accuracy: 1e-8)
+        XCTAssertNil(JointGeometry.angle(from: joint, through: joint, to: a))
+    }
+
     private func frame(_ centers: [Double], width: Double = 0.06) -> PoseAssociation {
         PoseAssociation(torsos: centers.map { TorsoLocation(center: CGPoint(x: $0, y: 0.5), span: 0.25) },
                         boxes: centers.map { CGRect(x: $0 - width / 2, y: 0.4, width: width, height: 0.2) })

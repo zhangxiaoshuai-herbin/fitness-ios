@@ -250,6 +250,19 @@ struct MotionReview: Codable, Equatable {
     }
 }
 
+// Positions are in image pixels so portrait and landscape footage use the
+// same angular geometry. Degenerate joint pairs carry no angle evidence.
+enum JointGeometry {
+    static func angle(from a: CGPoint, through joint: CGPoint, to b: CGPoint) -> Double? {
+        let ax = Double(a.x - joint.x), ay = Double(a.y - joint.y)
+        let bx = Double(b.x - joint.x), by = Double(b.y - joint.y)
+        let length = hypot(ax, ay) * hypot(bx, by)
+        guard length.isFinite, length > 1 else { return nil }
+        let cosine: Double = max(-1.0, min(1.0, (ax * bx + ay * by) / length))
+        return acos(cosine) * 180.0 / Double.pi
+    }
+}
+
 // Angles describe an observable bend-and-return cycle, not a grade for technique.
 struct ObservedCycle: Codable, Equatable {
     let start: Double
