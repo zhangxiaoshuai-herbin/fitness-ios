@@ -33,7 +33,7 @@ struct ClipPoseReader {
         let sample = try await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600))
         return try autoreleasepool {
             let pose = VNDetectHumanBodyPoseRequest()
-            try VNImageRequestHandler(cgImage: sample.image).perform([pose])
+            try VNImageRequestHandler(cgImage: sample.image, options: [:]).perform([pose])
             let people = (pose.results ?? []).compactMap { body -> PosePerson? in
                 guard let points = try? body.recognizedPoints(.all) else { return nil }
                 let core: [VNHumanBodyPoseObservation.JointName] = [.leftShoulder, .rightShoulder, .leftHip, .rightHip]
@@ -74,6 +74,7 @@ struct ClipPoseReader {
 
     func analyze(seed: PoseFrame, index: Int, duration: Double,
                  progress: @escaping @Sendable (Double) async -> Void) async throws -> MotionReview {
+        let started = ProcessInfo.processInfo.systemUptime
         let person = seed.people[index]
         var previous = person.torso
         let left = angle(person, side: .left, image: seed.image)
@@ -109,6 +110,7 @@ struct ClipPoseReader {
             requested += 0.25
         }
         return MotionReview(start: seed.time, end: end, completions: completions,
-                            visibleSamples: visible, samples: samples, interrupted: interrupted)
+                            visibleSamples: visible, samples: samples, interrupted: interrupted,
+                            processingSeconds: ProcessInfo.processInfo.systemUptime - started)
     }
 }

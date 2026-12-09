@@ -232,6 +232,13 @@ struct MotionReview: Codable, Equatable {
     let visibleSamples: Int
     let samples: Int
     let interrupted: Bool
+    var processingSeconds: Double?
+    var hasUsableCoverage: Bool {
+        end - start >= 1 && samples > 0 && Double(visibleSamples)/Double(samples) >= 0.6
+    }
+    var headline: String {
+        hasUsableCoverage ? "识别到 \(completions.count) 次完整往返" : "有效画面不足，建议回看录像"
+    }
 }
 
 // Angles describe an observable bend-and-return cycle, not a grade for technique.
@@ -286,13 +293,16 @@ struct WorkoutLog: Codable, Equatable, Identifiable {
     let name: String
     let sets: [SetRecord]
     let withinPlan: Bool
+    var capturedClips: Int?
 
     var repetitions: Int { sets.filter { $0.timed != true }.reduce(0) { $0 + $1.reps } }
     var activityMinutes: Int { sets.filter { $0.timed == true }.reduce(0) { $0 + $1.reps } }
     var summary: String {
-        var parts = ["\(sets.count) 组"]
+        var parts: [String] = []
+        if !sets.isEmpty { parts.append("\(sets.count) 组") }
         if repetitions > 0 { parts.append("\(repetitions) 次") }
         if activityMinutes > 0 { parts.append("\(activityMinutes) 分钟") }
+        if let count = capturedClips, count > 0 { parts.append("录制 \(count) 段") }
         return parts.joined(separator: " · ")
     }
 }

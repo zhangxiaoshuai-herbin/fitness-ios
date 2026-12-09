@@ -34,13 +34,27 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: "YES"
         PRODUCT_BUNDLE_IDENTIFIER: com.fitnessprototype.trainingcalendar.tests
+  FitnessUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - UITests
+    dependencies:
+      - target: Fitness
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: "YES"
+        PRODUCT_BUNDLE_IDENTIFIER: com.fitnessprototype.trainingcalendar.uitests
+        TEST_TARGET_NAME: Fitness
 schemes:
   Fitness:
     build:
       targets:
         Fitness: all
         FitnessTests: [test]
+        FitnessUITests: [test]
     test:
       gatherCoverageData: true
       targets:
         - FitnessTests
+        - FitnessUITests

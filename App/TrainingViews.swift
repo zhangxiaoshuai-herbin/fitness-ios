@@ -29,7 +29,7 @@ struct TodayView: View {
                 NavigationLink {
                     ReportView(log: log)
                 } label: {
-                    Panel { ChoiceRow(title: "最近一次训练", subtitle: log.name + " · \(log.sets.count) 组", icon: "chart.bar.xaxis") }
+                    Panel { ChoiceRow(title: "最近一次训练", subtitle: log.name + " · " + log.summary, icon: "chart.bar.xaxis") }
                 }.buttonStyle(.plain)
             }
         }
@@ -178,6 +178,7 @@ struct TrainingView: View {
                 } label: { Text("编辑训练计划") }.buttonStyle(ActionButton())
                 Button("按每周几练生成计划") { showGuide = true }
                     .buttonStyle(ActionButton(prominent: false))
+                    .accessibilityIdentifier("training.generate")
             }
             NavigationLink {
                 WorkoutView(session: TrainingSession(name: "自由训练"), withinPlan: false)
@@ -229,6 +230,7 @@ private struct WeeklyPreferences: View {
                 SuggestedWeek(profile: profile, days: days, onboarding: false)
             } label: { Text("预览一周安排") }
             .buttonStyle(ActionButton()).disabled(days.isEmpty)
+            .accessibilityIdentifier("training.preview")
         }.navigationTitle("生成训练计划")
     }
 }
@@ -266,7 +268,7 @@ struct SuggestedWeek: View {
             }
             Button("采用此计划") {
                 store.completeOnboarding(profile: profile, plan: week)
-            }.buttonStyle(ActionButton())
+            }.buttonStyle(ActionButton()).accessibilityIdentifier("training.adopt")
         }.navigationTitle("预览一周安排")
     }
 }

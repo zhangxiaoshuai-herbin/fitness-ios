@@ -18,7 +18,7 @@ struct JournalPhoto: Transferable {
                   let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
             else { throw CocoaError(.fileReadCorruptFile) }
             let buffer = NSMutableData()
-            guard let output = CGImageDestinationCreateWithData(buffer, UTType.jpeg.identifier as CFString, 1, nil)
+            guard let output = CGImageDestinationCreateWithData(buffer as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil)
             else { throw CocoaError(.fileWriteUnknown) }
             // Encode pixels only so the published copy does not carry GPS or original file metadata.
             CGImageDestinationAddImage(output, image, [kCGImageDestinationLossyCompressionQuality: 0.83] as CFDictionary)

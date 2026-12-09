@@ -18,11 +18,15 @@ struct ClipAnalysisView: View {
         Screen {
             if let review {
                 Panel {
-                    Text("识别到 \(review.completions.count) 次完整往返").font(.title2.bold())
+                    Text(review.headline).font(.title2.bold())
                     Text("片段 \(stamp(review.start))–\(stamp(review.end)) · 关节可见 \(review.visibleSamples)/\(review.samples) 帧")
                         .font(.footnote).foregroundStyle(Ink.muted)
                     Text(review.interrupted ? "训练者被遮挡或与旁人难以区分，统计到最后一次确认的位置。" : "已分析至片段结尾。可回看录像核对次数。")
-                    if !review.completions.isEmpty {
+                    if let seconds = review.processingSeconds {
+                        Text("本机分析用时 " + seconds.formatted(.number.precision(.fractionLength(1))) + " 秒")
+                            .font(.footnote).foregroundStyle(Ink.muted)
+                    }
+                    if review.hasUsableCoverage && !review.completions.isEmpty {
                         Text("完成时刻 · " + review.completions.map { stamp($0) }.joined(separator: "、"))
                             .font(.footnote).foregroundStyle(Ink.muted)
                     }

@@ -16,12 +16,18 @@ struct WorkoutView: View {
     @State private var showCapture = false
     let session: TrainingSession
     let withinPlan: Bool
+    private var recordedClips: Int { store.clips.filter { $0.workoutID == workoutID }.count }
+    private var canFinish: Bool { !records.isEmpty || recordedClips > 0 }
 
     var body: some View {
         Screen {
             Panel {
                 Text(session.name).font(.title2.bold())
-                Label("手动记录", systemImage: "pencil").foregroundStyle(Ink.muted)
+                if recordedClips > 0 {
+                    Label("已录制 \(recordedClips) 段，可结束训练查看报告", systemImage: "film").foregroundStyle(Ink.accent)
+                } else {
+                    Label("可手动记组，也可直接拍摄训练", systemImage: "dumbbell").foregroundStyle(Ink.muted)
+                }
                 if let exercise {
                     Text("本动作已记 \(records.filter { $0.exercise == exercise.name }.count) 组 / 计划 \(exercise.sets) 组")
                         .font(.subheadline).foregroundStyle(Ink.muted)
@@ -67,20 +73,20 @@ struct WorkoutView: View {
             Button("选择拍摄方式") { showCapture = true }
                 .buttonStyle(ActionButton(prominent: false))
             Button("结束并查看报告", action: finish).buttonStyle(ActionButton())
-                .disabled(records.isEmpty).opacity(records.isEmpty ? 0.5 : 1)
+                .disabled(!canFinish).opacity(canFinish ? 1 : 0.5)
         }
         .toolbar(.visible, for: .navigationBar)
         .navigationTitle("训练中")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(!records.isEmpty)
+        .navigationBarBackButtonHidden(canFinish)
         .toolbar {
-            if !records.isEmpty {
+            if canFinish {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("退出") { askToLeave = true }
                 }
             }
         }
-        .confirmationDialog("放弃本次尚未保存的训练？", isPresented: $askToLeave, titleVisibility: .visible) {
+        .confirmationDialog(recordedClips > 0 ? "放弃本次报告？已保存的录像仍可在录像库回看。" : "放弃本次尚未保存的训练？", isPresented: $askToLeave, titleVisibility: .visible) {
             Button("放弃记录", role: .destructive) { dismiss() }
             Button("继续训练", role: .cancel) {}
         }
@@ -114,11 +120,11 @@ struct WorkoutView: View {
     }
 
     private func finish() {
-        guard saved == nil, !records.isEmpty else { return }
+        guard saved == nil, canFinish else { return }
         let belongsToCurrentPlan = withinPlan &&
             store.plan.session(on: startedAt, today: startedAt)?.id == session.id
         let log = WorkoutLog(id: workoutID, date: startedAt, name: session.name, sets: records,
-                             withinPlan: belongsToCurrentPlan)
+                             withinPlan: belongsToCurrentPlan, capturedClips: recordedClips)
         if store.record(log) { saved = log }
     }
 }
@@ -135,13 +141,16 @@ struct ReportView: View {
             Panel {
                 Text(log.name).font(.title2.bold())
                 Text(TodayView.dateLabel(log.date)).font(.subheadline).foregroundStyle(Ink.muted)
-                HStack(spacing: 21) {
-                    metric(log.sets.count, "完成组数")
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), alignment: .leading)], alignment: .leading, spacing: 12) {
+                    if !log.sets.isEmpty { metric(log.sets.count, "手记组数") }
                     if log.repetitions > 0 { metric(log.repetitions, "完成次数") }
                     if log.activityMinutes > 0 { metric(log.activityMinutes, "活动分钟") }
+                    if let count = log.capturedClips, count > 0 { metric(count, "录制片段") }
                 }
-                Label("这份报告来自手动记录。", systemImage: "pencil")
-                    .font(.footnote).foregroundStyle(Ink.muted)
+                if !log.sets.isEmpty {
+                    Label("组次和重量来自手动记录。", systemImage: "pencil")
+                        .font(.footnote).foregroundStyle(Ink.muted)
+                }
             }
             ForEach(exercises, id: \.self) { exercise in
                 Panel {
@@ -157,7 +166,19 @@ struct ReportView: View {
                     }
                 }
             }
-            if store.clips.contains(where: { $0.workoutID == log.id }) {
+            let clips = store.clips.filter { $0.workoutID == log.id }
+            if !clips.isEmpty {
+                Panel {
+                    Text("录像分析").font(.headline)
+                    ForEach(clips) { clip in
+                        NavigationLink {
+                            ClipAnalysisView(clip: clip)
+                        } label: {
+                            ChoiceRow(title: clip.station, subtitle: clip.review?.headline ?? "点选训练者，分析本段动作",
+                                      icon: "figure.strengthtraining.traditional")
+                        }.buttonStyle(.plain)
+                    }
+                }
                 NavigationLink { ClipLibrary(workoutID: log.id) } label: { Text("回看本次录像") }
                     .buttonStyle(ActionButton(prominent: false))
             }

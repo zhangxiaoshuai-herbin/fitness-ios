@@ -6,7 +6,18 @@ enum MainTab: Hashable {
 
 @main
 struct FitnessApp: App {
-    @StateObject private var store = FitnessStore()
+    @StateObject private var store: FitnessStore
+
+    init() {
+        #if DEBUG && targetEnvironment(simulator)
+        if let value = ProcessInfo.processInfo.environment["FITNESS_UI_TEST_ID"], let id = UUID(uuidString: value) {
+            let file = URL.applicationSupportDirectory.appending(path: "FitnessUITests/" + id.uuidString + "/state.json")
+            _store = StateObject(wrappedValue: FitnessStore(stateURL: file))
+            return
+        }
+        #endif
+        _store = StateObject(wrappedValue: FitnessStore())
+    }
 
     var body: some Scene {
         WindowGroup {

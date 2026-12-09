@@ -218,7 +218,7 @@ struct ProfileView: View {
                     NavigationLink {
                         ReportView(log: log)
                     } label: {
-                        ChoiceRow(title: log.name, subtitle: TodayView.dateLabel(log.date) + " · \(log.sets.count) 组", icon: "chart.bar")
+                        ChoiceRow(title: log.name, subtitle: TodayView.dateLabel(log.date) + " · " + log.summary, icon: "chart.bar")
                     }.buttonStyle(.plain)
                     Button("删除记录", role: .destructive) { deleteID = log.id }
                         .font(.footnote).frame(minHeight: 44)
