@@ -45,4 +45,17 @@ final class PoseAssociationTests: XCTestCase {
         XCTAssertEqual(old.playbackStart(for: 0), 5)
         XCTAssertNil(old.cycles)
     }
+
+    func testTempoExcludesRestBetweenRepsAndSuppressesLowCoverage() throws {
+        let cycles = [ObservedCycle(start: 1, bent: 2, end: 4), ObservedCycle(start: 10, bent: 10.5, end: 11)]
+        let review = MotionReview(start: 0, end: 11, completions: [4,11], visibleSamples: 40, samples: 45,
+                                  interrupted: true, cycles: cycles)
+        let tempo = try XCTUnwrap(review.tempo)
+        XCTAssertEqual(tempo.median, 2)
+        XCTAssertEqual(tempo.longestIndex, 0)
+        XCTAssertEqual(tempo.shortest, 1)
+        XCTAssertEqual(tempo.longest, 3)
+        XCTAssertNil(MotionReview(start: 0, end: 11, completions: [4,11], visibleSamples: 5, samples: 45,
+                                  interrupted: true, cycles: cycles).tempo)
+    }
 }

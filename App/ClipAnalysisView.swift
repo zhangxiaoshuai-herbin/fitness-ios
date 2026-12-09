@@ -26,6 +26,23 @@ struct ClipAnalysisView: View {
                         Text("本机分析用时 " + seconds.formatted(.number.precision(.fractionLength(1))) + " 秒")
                             .font(.footnote).foregroundStyle(Ink.muted)
                     }
+                    if let tempo = review.tempo {
+                        Text("单次往返中位用时 " + secondsLabel(tempo.median))
+                            .font(.headline)
+                        Text("最快 " + secondsLabel(tempo.shortest) + " · 最慢 " + secondsLabel(tempo.longest))
+                            .font(.footnote).foregroundStyle(Ink.muted)
+                        if tempo.longest - tempo.shortest >= 0.5 {
+                            NavigationLink("回看用时最长的第 \(tempo.longestIndex + 1) 次") {
+                                ClipPlayer(url: store.clipURL(clip), startTime: review.playbackStart(for: tempo.longestIndex))
+                            }
+                        }
+                    }
+                    if !review.hasUsableCoverage {
+                        Text(clip.station == GymStation.rack.rawValue
+                             ? "下次取景时，从侧面确认同一侧的髋、膝和脚踝都在画面里。"
+                             : "下次取景时，从侧面确认同一侧的肩、肘和手腕在整个动作中可见。")
+                            .font(.subheadline)
+                    }
                     if review.hasUsableCoverage && !review.completions.isEmpty {
                         DisclosureGroup("逐次回看 · \(review.completions.count) 次") {
                             ForEach(review.completions.indices, id: \.self) { index in
@@ -113,6 +130,7 @@ struct ClipAnalysisView: View {
     }
 
     private func stamp(_ t: Double) -> String { String(format: "%d:%04.1f", Int(t)/60, t.truncatingRemainder(dividingBy: 60)) }
+    private func secondsLabel(_ t: Double) -> String { t.formatted(.number.precision(.fractionLength(1))) + " 秒" }
 
     private func analyze(_ frame: PoseFrame, _ index: Int) {
         let reader = ClipPoseReader(asset: AVURLAsset(url: store.clipURL(clip)), station: clip.station)

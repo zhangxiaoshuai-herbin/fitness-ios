@@ -242,6 +242,18 @@ struct MotionReview: Codable, Equatable {
         }
         return max(start, completions[index] - 1.5)
     }
+
+    var tempo: (median: Double, shortest: Double, longest: Double, longestIndex: Int)? {
+        guard hasUsableCoverage, let cycles, cycles.count >= 2, cycles.count == completions.count else { return nil }
+        let durations = cycles.map { $0.end - $0.start }
+        guard durations.allSatisfy({ $0.isFinite && $0 > 0 }) else { return nil }
+        let sorted = durations.sorted()
+        let middle = sorted.count / 2
+        let median = sorted.count.isMultiple(of: 2) ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle]
+        let longest = sorted[sorted.count - 1]
+        guard let index = durations.firstIndex(of: longest) else { return nil }
+        return (median, sorted[0], longest, index)
+    }
     var hasUsableCoverage: Bool {
         end - start >= 1 && samples > 0 && Double(visibleSamples)/Double(samples) >= 0.6
     }
