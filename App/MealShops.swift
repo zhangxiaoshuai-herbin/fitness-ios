@@ -1,0 +1,38 @@
+import Foundation
+
+enum MealCity: String, CaseIterable, Codable {
+    case harbin = "哈尔滨"
+    case beijing = "北京"
+}
+
+struct MealShop: Codable, Equatable {
+    let name: String
+    let url: String
+
+    var destination: URL? {
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let parts = URLComponents(string: url), parts.scheme?.lowercased() == "https",
+              let host = parts.host, !host.isEmpty, parts.user == nil, parts.password == nil
+        else { return nil }
+        return parts.url
+    }
+}
+
+typealias MealShopDirectory = [String: [String: MealShop]]
+
+enum MealShops {
+    static let partners: MealShopDirectory = {
+        guard let url = Bundle.main.url(forResource: "MealPartners", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let directory = try? JSONDecoder().decode(MealShopDirectory.self, from: data)
+        else { return [:] }
+        return directory
+    }()
+
+    static func match(food: String, city: MealCity, personal: MealShopDirectory?,
+                      partners: MealShopDirectory = MealShops.partners) -> (shop: MealShop, personal: Bool)? {
+        if let saved = personal?[city.rawValue]?[food], saved.destination != nil { return (saved, true) }
+        if let listed = partners[city.rawValue]?[food], listed.destination != nil { return (listed, false) }
+        return nil
+    }
+}

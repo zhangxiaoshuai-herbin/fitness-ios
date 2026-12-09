@@ -5,10 +5,22 @@ struct MealsView: View {
     @EnvironmentObject private var store: FitnessStore
     @State private var showSettings = false
     @State private var day = Date.now
+    @State private var editingShop: MealOption?
 
     var body: some View {
         Screen {
             DatePicker("用餐日期", selection: $day, displayedComponents: .date)
+            HStack {
+                Text("用餐城市")
+                Spacer()
+                ForEach(MealCity.allCases, id: \.self) { city in
+                    Button { store.chooseMealCity(city) } label: {
+                        if store.data.mealCity == city {
+                            Label(city.rawValue, systemImage: "checkmark")
+                        } else { Text(city.rawValue) }
+                    }.frame(minHeight: 44)
+                }
+            }
             if store.profile.highCarbDays.contains(Weekday.on(day)) {
                 Label("高碳日", systemImage: "calendar").foregroundStyle(Ink.warning)
             }
@@ -20,6 +32,12 @@ struct MealsView: View {
                     if let item = store.selectedMeal(meal, date: day) {
                         Text(item.name).font(.title2.bold())
                         Text(item.ingredients).foregroundStyle(Ink.muted)
+                        if store.data.logs.contains(where: { Calendar.current.isDate($0.date, inSameDayAs: day) }),
+                           let protein = item.ingredients.components(separatedBy: "、").first(where: {
+                               ingredient in ["豆", "鸡", "肉", "鱼", "酸奶"].contains(where: { ingredient.contains($0) })
+                           }) {
+                            Text("当天已完成训练，这餐可用" + protein + "搭配主食。").font(.footnote)
+                        }
                         if !item.allergens.isEmpty {
                             Text("含 " + item.allergens.sorted().joined(separator: "、"))
                                 .font(.footnote).foregroundStyle(Ink.warning)
@@ -31,6 +49,19 @@ struct MealsView: View {
                                 Button("换一份") { store.switchMeal(meal, date: day) }
                                     .frame(minHeight: 44)
                             }
+                        }
+                        if let city = store.data.mealCity {
+                            if let match = MealShops.match(food: item.id, city: city, personal: store.data.mealShops),
+                               let url = match.shop.destination {
+                                Text(city.rawValue + (match.personal ? " · 我的店铺链接" : " · 门店菜单")).font(.caption)
+                                Link("去" + match.shop.name + "点餐", destination: url)
+                                Button("管理店铺链接") { editingShop = item }
+                            } else {
+                                Text(city.rawValue + "这道餐品暂未关联门店。").font(.footnote).foregroundStyle(Ink.muted)
+                                Button("添加常点店铺") { editingShop = item }
+                            }
+                        } else {
+                            Text("选择用餐城市后，可查看这道餐品的门店。").font(.footnote).foregroundStyle(Ink.muted)
                         }
                     } else {
                         Text("当前预算和偏好下暂无示例餐品")
@@ -46,6 +77,48 @@ struct MealsView: View {
             }
         }
         .sheet(isPresented: $showSettings) { NavigationStack { DietSettings(profile: store.profile) } }
+        .sheet(item: $editingShop) { item in
+            if let city = store.data.mealCity {
+                NavigationStack { MealShopEditor(item: item, city: city, saved: store.data.mealShops?[city.rawValue]?[item.id]) }
+            }
+        }
+    }
+}
+
+private struct MealShopEditor: View {
+    @EnvironmentObject private var store: FitnessStore
+    @Environment(\.dismiss) private var dismiss
+    let item: MealOption
+    let city: MealCity
+    let saved: MealShop?
+    @State private var name: String
+    @State private var link: String
+
+    init(item: MealOption, city: MealCity, saved: MealShop?) {
+        self.item = item
+        self.city = city
+        self.saved = saved
+        _name = State(initialValue: saved?.name ?? "")
+        _link = State(initialValue: saved?.url ?? "")
+    }
+
+    var body: some View {
+        Form {
+            Section(city.rawValue + " · " + item.name) {
+                TextField("门店名称（含分店名）", text: $name)
+                TextField("粘贴门店或菜品的 HTTPS 点餐链接", text: $link)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+            }
+            let shop = MealShop(name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                                url: link.trimmingCharacters(in: .whitespacesAndNewlines))
+            Button("保存店铺链接") { if store.setMealShop(shop, food: item.id, city: city) { dismiss() } }
+                .disabled(shop.destination == nil)
+            if saved != nil {
+                Button("移除我的链接", role: .destructive) { if store.setMealShop(nil, food: item.id, city: city) { dismiss() } }
+            }
+            if let error = store.storageError { Text(error).foregroundStyle(Ink.warning) }
+        }.navigationTitle("常点店铺")
+        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
     }
 }
 

@@ -10,6 +10,8 @@ struct AppData: Codable {
     var posts: [Post] = []
     var clips: [TrainingClip]?
     var mealSelections: [String: String] = [:]
+    var mealCity: MealCity?
+    var mealShops: MealShopDirectory?
 }
 
 @MainActor
@@ -207,6 +209,19 @@ final class FitnessStore: ObservableObject {
         if post.hasPhoto == true {
             do { try FileManager.default.removeItem(at: photoURL(for: post)) }
             catch { storageError = "心得已删除，照片文件暂时未能清理。" }
+        }
+    }
+
+    func chooseMealCity(_ city: MealCity) {
+        mutate { $0.mealCity = city }
+    }
+
+    func setMealShop(_ shop: MealShop?, food: String, city: MealCity) -> Bool {
+        guard Menu.options.contains(where: { $0.id == food }), shop == nil || shop?.destination != nil else { return false }
+        return mutate { model in
+            var directory = model.mealShops ?? [:]
+            directory[city.rawValue, default: [:]][food] = shop
+            model.mealShops = directory
         }
     }
 
