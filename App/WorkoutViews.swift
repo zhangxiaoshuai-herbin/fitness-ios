@@ -43,7 +43,11 @@ private struct WorkoutRecorder: View {
             Panel {
                 Text(session.name).font(.title2.bold())
                 if recordedClips > 0 {
-                    Label("已录制 \(recordedClips) 段，可结束训练查看报告", systemImage: "film").foregroundStyle(Ink.accent)
+                    NavigationLink {
+                        ClipLibrary(workoutID: workoutID)
+                    } label: {
+                        Label("查看或分析本次录像 · \(recordedClips) 段", systemImage: "film")
+                    }.foregroundStyle(Ink.accent)
                 } else {
                     Label("可手动记组，也可直接拍摄训练", systemImage: "dumbbell").foregroundStyle(Ink.muted)
                 }
@@ -209,7 +213,7 @@ struct ReportView: View {
                         NavigationLink {
                             ClipAnalysisView(clip: clip)
                         } label: {
-                            ChoiceRow(title: clip.station, subtitle: clip.review?.headline ?? "点选训练者，分析本段动作",
+                            ChoiceRow(title: clip.station, subtitle: store.analysisLabel(for: clip),
                                       icon: "figure.strengthtraining.traditional")
                         }.buttonStyle(.plain)
                     }

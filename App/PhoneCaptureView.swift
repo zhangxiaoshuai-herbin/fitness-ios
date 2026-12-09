@@ -28,6 +28,7 @@ struct PhoneCaptureView: View {
     @StateObject private var camera = PhoneCamera()
     @State private var station: GymStation = .rack
     @State private var confirmed = false
+    @State private var savedClipID: UUID?
     let workoutID: UUID?
     private var busy: Bool { camera.state == .recording || camera.state == .saving }
     var body: some View {
@@ -73,6 +74,7 @@ struct PhoneCaptureView: View {
                         camera.record { file in
                             if store.saveClip(file: file, station: name, workoutID: workoutID) {
                                 camera.message = "已存入本机录像"
+                                savedClipID = store.clips.first?.id
                             }
                         }
                     }.buttonStyle(ActionButton()).disabled(!confirmed || !camera.level || !camera.outlineReady || camera.state != .ready)
@@ -81,6 +83,13 @@ struct PhoneCaptureView: View {
                 }
             }
             if let message = camera.message { Text(message).foregroundStyle(Ink.muted) }
+            if !busy, let savedClipID, let clip = store.clips.first(where: { $0.id == savedClipID }) {
+                NavigationLink {
+                    ClipAnalysisView(clip: clip)
+                } label: {
+                    ChoiceRow(title: "刚拍的这组", subtitle: store.analysisLabel(for: clip), icon: "figure.strengthtraining.traditional")
+                }.buttonStyle(.plain)
+            }
         }.navigationTitle("三脚架取景")
         .navigationBarBackButtonHidden(busy)
         .interactiveDismissDisabled(busy)
@@ -113,7 +122,7 @@ struct ClipLibrary: View {
                     }.buttonStyle(.plain)
                     NavigationLink {
                         ClipAnalysisView(clip: clip)
-                    } label: { Text(clip.review == nil ? "选择训练者并分析" : "查看动作分析") }
+                    } label: { Text(store.analysisLabel(for: clip)) }
                     Button("删除录像", role: .destructive) { deleting = clip }
                 }
             }
@@ -125,11 +134,19 @@ struct ClipLibrary: View {
     }
 }
 
-private struct ClipPlayer: View {
+struct ClipPlayer: View {
     let url: URL
+    var startTime: Double = 0
     @State private var player: AVPlayer?
     var body: some View {
-        VideoPlayer(player: player).onAppear { player = AVPlayer(url: url) }
+        VideoPlayer(player: player).onAppear {
+            let video = AVPlayer(url: url)
+            player = video
+            if startTime > 0 {
+                video.seek(to: CMTime(seconds: startTime, preferredTimescale: 600),
+                           toleranceBefore: .zero, toleranceAfter: .zero)
+            }
+        }
             .onDisappear { player?.pause(); player = nil }.navigationTitle("回看训练")
     }
 }

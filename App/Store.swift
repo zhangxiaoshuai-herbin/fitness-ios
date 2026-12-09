@@ -18,6 +18,11 @@ struct AppData: Codable {
 final class FitnessStore: ObservableObject {
     @Published private(set) var data = AppData()
     @Published var storageError: String?
+    @Published private(set) var analyzingClip: UUID?
+    @Published private(set) var analysisProgress = 0.0
+    @Published private(set) var analysisFailures: [UUID: String] = [:]
+    private var analysisRun: Task<Void, Never>?
+    private var analysisToken: UUID?
     private let stateURL: URL
     private var canWrite = true
 
@@ -50,6 +55,8 @@ final class FitnessStore: ObservableObject {
 
     func resetLocalData() -> Bool {
         guard mutate({ $0 = AppData() }) else { return false }
+        if let analyzingClip { cancelAnalysis(for: analyzingClip) }
+        analysisFailures.removeAll()
         cleanUnusedPhotos()
         cleanUnusedClips()
         return true
@@ -169,8 +176,59 @@ final class FitnessStore: ObservableObject {
 
     func removeClip(_ clip: TrainingClip) {
         if mutate({ $0.clips?.removeAll { $0.id == clip.id } }) {
+            cancelAnalysis(for: clip.id)
+            analysisFailures.removeValue(forKey: clip.id)
             cleanUnusedClips()
         }
+    }
+
+    @discardableResult
+    func startAnalysis(for id: UUID,
+                       operation: @escaping (@escaping @Sendable (Double) async -> Void) async throws -> MotionReview) -> Task<Void, Never>? {
+        guard analyzingClip == nil, clips.contains(where: { $0.id == id }) else { return nil }
+        let token = UUID()
+        analysisToken = token
+        analysisProgress = 0
+        analysisFailures[id] = nil
+        analyzingClip = id
+        analysisRun = Task {
+            defer {
+                if analysisToken == token {
+                    analysisToken = nil
+                    analyzingClip = nil
+                    analysisRun = nil
+                }
+            }
+            do {
+                try Task.checkCancellation()
+                let result = try await operation { fraction in
+                    await MainActor.run {
+                        if self.analysisToken == token { self.analysisProgress = fraction }
+                    }
+                }
+                guard !Task.isCancelled, analysisToken == token else { return }
+                if !saveReview(result, for: id) { analysisFailures[id] = storageError ?? "分析结果保存失败，请重试。" }
+            } catch {
+                if !Task.isCancelled, analysisToken == token {
+                    analysisFailures[id] = "这一段未能分析完成，可重新选择起点后再试。"
+                }
+            }
+        }
+        return analysisRun
+    }
+
+    func cancelAnalysis(for id: UUID) {
+        guard analyzingClip == id else { return }
+        analysisRun?.cancel()
+        analysisRun = nil
+        analysisToken = nil
+        analyzingClip = nil
+    }
+
+    func analysisLabel(for clip: TrainingClip) -> String {
+        if analyzingClip == clip.id { return "正在分析 · " + analysisProgress.formatted(.percent.precision(.fractionLength(0))) }
+        if let failure = analysisFailures[clip.id] { return failure }
+        return clip.review?.headline ?? "点选训练者，分析本段动作"
     }
 
     func saveReview(_ review: MotionReview, for id: UUID) -> Bool {

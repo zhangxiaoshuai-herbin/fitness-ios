@@ -233,6 +233,15 @@ struct MotionReview: Codable, Equatable {
     let samples: Int
     let interrupted: Bool
     var processingSeconds: Double?
+    var cycles: [ObservedCycle]?
+
+    func playbackStart(for index: Int) -> Double {
+        guard completions.indices.contains(index) else { return start }
+        if let cycles, cycles.indices.contains(index), cycles[index].end == completions[index] {
+            return max(start, cycles[index].start - 0.25)
+        }
+        return max(start, completions[index] - 1.5)
+    }
     var hasUsableCoverage: Bool {
         end - start >= 1 && samples > 0 && Double(visibleSamples)/Double(samples) >= 0.6
     }
@@ -242,21 +251,35 @@ struct MotionReview: Codable, Equatable {
 }
 
 // Angles describe an observable bend-and-return cycle, not a grade for technique.
+struct ObservedCycle: Codable, Equatable {
+    let start: Double
+    let bent: Double
+    let end: Double
+}
+
 struct MovementCycle {
     private enum Phase { case seekingExtension, extended, flexed }
     private var phase = Phase.seekingExtension
     private var bentAt = 0.0
+    private var extendedAt = 0.0
+    private(set) var lastCompletion: ObservedCycle?
     mutating func add(angle: Double?, at time: Double) -> Bool {
+        lastCompletion = nil
         guard let angle, angle.isFinite else { phase = .seekingExtension; return false }
         switch phase {
         case .seekingExtension:
-            if angle >= 150 { phase = .extended }
+            if angle >= 150 { phase = .extended; extendedAt = time }
         case .extended:
+            if angle >= 150 { extendedAt = time }
             if angle <= 105 { phase = .flexed; bentAt = time }
         case .flexed:
             if angle >= 150 {
                 phase = .extended
-                return time - bentAt >= 0.2
+                if time - bentAt >= 0.2 {
+                    lastCompletion = ObservedCycle(start: extendedAt, bent: bentAt, end: time)
+                }
+                extendedAt = time
+                return lastCompletion != nil
             }
         }
         return false
@@ -276,6 +299,38 @@ struct TorsoLocation {
                 delta <= max(0.025, min(0.11, span * 0.48))
         }
         return matches.count == 1 ? matches[0] : nil
+    }
+}
+
+// Require a unique match in both directions. If a bystander from the preceding
+// frame could also map to this torso, the tracking rectangle alone is insufficient.
+struct PoseAssociation {
+    let torsos: [TorsoLocation]
+    let boxes: [CGRect]
+
+    func isDistinct(_ index: Int) -> Bool {
+        guard boxes.count == torsos.count, boxes.indices.contains(index) else { return false }
+        let target = boxes[index]
+        guard !target.isEmpty else { return false }
+        return !boxes.indices.contains { other in
+            guard other != index else { return false }
+            let region = boxes[other]
+            let overlap = target.intersection(region)
+            guard !overlap.isNull, !overlap.isEmpty else { return false }
+            let smallerArea = min(target.width * target.height, region.width * region.height)
+            return overlap.width * overlap.height >= 0.45 * smallerArea
+        }
+    }
+
+    func successor(of index: Int, in next: PoseAssociation, tracked: CGRect) -> Int? {
+        guard isDistinct(index),
+              let candidate = torsos[index].uniqueMatch(in: next.torsos),
+              next.isDistinct(candidate),
+              next.torsos[candidate].uniqueMatch(in: torsos) == index,
+              tracked.contains(next.torsos[candidate].center),
+              !next.torsos.indices.contains(where: { $0 != candidate && tracked.contains(next.torsos[$0].center) })
+        else { return nil }
+        return candidate
     }
 }
 

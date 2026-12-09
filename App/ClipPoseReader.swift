@@ -11,9 +11,11 @@ struct PoseFrame {
     let image: CGImage
     let people: [PosePerson]
     let time: Double
+    var association: PoseAssociation { PoseAssociation(torsos: people.map(\.torso), boxes: people.map(\.box)) }
 }
 
 enum PoseSide { case left, right }
+private enum PoseSelectionError: Error { case overlappingPeople }
 
 struct ClipPoseReader {
     let generator: AVAssetImageGenerator
@@ -76,7 +78,9 @@ struct ClipPoseReader {
                  progress: @escaping @Sendable (Double) async -> Void) async throws -> MotionReview {
         let started = ProcessInfo.processInfo.systemUptime
         let person = seed.people[index]
-        var previous = person.torso
+        var previous = seed.association
+        var previousIndex = index
+        guard previous.isDistinct(index) else { throw PoseSelectionError.overlappingPeople }
         let left = angle(person, side: .left, image: seed.image)
         let right = angle(person, side: .right, image: seed.image)
         let side: PoseSide = (left?.confidence ?? 0) >= (right?.confidence ?? 0) ? .left : .right
@@ -89,28 +93,32 @@ struct ClipPoseReader {
         _ = counter.add(angle: initial?.angle, at: seed.time)
         var visible = initial == nil ? 0 : 1
         var samples = 1, end = seed.time, interrupted = false
-        var completions: [Double] = []
+        var cycles: [ObservedCycle] = []
         var requested = seed.time + 0.25
         while requested < duration - 0.12 {
             let next = try await frame(requested)
             try Task.checkCancellation()
             try sequence.perform([tracker], on: next.image)
+            let association = next.association
             guard let tracked = tracker.results?.first as? VNDetectedObjectObservation, tracked.confidence >= 0.6,
-                  let match = previous.uniqueMatch(in: next.people.map(\.torso)),
-                  tracked.boundingBox.contains(next.people[match].torso.center) else { interrupted = true; break }
+                  let match = previous.successor(of: previousIndex, in: association, tracked: tracked.boundingBox)
+            else { interrupted = true; break }
             tracker.inputObservation = tracked
             let target = next.people[match]
-            previous = target.torso
+            previous = association
+            previousIndex = match
             end = next.time
             samples += 1
             let value = angle(target, side: side, image: next.image)
             if value != nil { visible += 1 }
-            if counter.add(angle: value?.angle, at: end) { completions.append(end) }
+            if counter.add(angle: value?.angle, at: end), let cycle = counter.lastCompletion {
+                cycles.append(cycle)
+            }
             if samples.isMultiple(of: 4) { await progress(min(1, (end-seed.time)/max(0.25,duration-seed.time))) }
             requested += 0.25
         }
-        return MotionReview(start: seed.time, end: end, completions: completions,
+        return MotionReview(start: seed.time, end: end, completions: cycles.map(\.end),
                             visibleSamples: visible, samples: samples, interrupted: interrupted,
-                            processingSeconds: ProcessInfo.processInfo.systemUptime - started)
+                            processingSeconds: ProcessInfo.processInfo.systemUptime - started, cycles: cycles)
     }
 }
