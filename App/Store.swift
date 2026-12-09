@@ -6,6 +6,7 @@ struct AppData: Codable {
     var profile: Athlete?
     var plan = Plan()
     var logs: [WorkoutLog] = []
+    var workoutDraft: WorkoutDraft?
     var posts: [Post] = []
     var clips: [TrainingClip]?
     var mealSelections: [String: String] = [:]
@@ -66,13 +67,46 @@ final class FitnessStore: ObservableObject {
     }
     func savePlan(_ plan: Plan) -> Bool { mutate { $0.plan = plan } }
 
+    func openWorkout(_ session: TrainingSession, withinPlan: Bool) -> WorkoutDraft? {
+        if let current = data.workoutDraft { return current }
+        let draft = WorkoutDraft(id: UUID(), startedAt: .now, session: session, withinPlan: withinPlan)
+        return mutate { $0.workoutDraft = draft } ? draft : nil
+    }
+
     @discardableResult
-    func record(_ log: WorkoutLog) -> Bool {
-        mutate {
-            guard !$0.logs.contains(where: { $0.id == log.id }) else { return }
-            $0.logs.insert(log, at: 0)
-            if log.withinPlan { $0.plan.advance(on: log.date) }
+    func addSet(_ record: SetRecord, to id: UUID, exerciseIndex: Int) -> Bool {
+        guard data.workoutDraft?.id == id else { return false }
+        return mutate {
+            $0.workoutDraft?.sets.append(record)
+            $0.workoutDraft?.exerciseIndex = exerciseIndex
         }
+    }
+
+    @discardableResult
+    func undoSet(in id: UUID) -> Bool {
+        guard let draft = data.workoutDraft, draft.id == id, !draft.sets.isEmpty else { return false }
+        return mutate { _ = $0.workoutDraft?.sets.removeLast() }
+    }
+
+    func discardWorkout(_ id: UUID) -> Bool {
+        guard data.workoutDraft?.id == id else { return false }
+        return mutate { $0.workoutDraft = nil }
+    }
+
+    func finishWorkout(_ id: UUID) -> WorkoutLog? {
+        if let existing = data.logs.first(where: { $0.id == id }) { return existing }
+        guard let draft = data.workoutDraft, draft.id == id else { return nil }
+        let count = clips.filter { $0.workoutID == id }.count
+        guard !draft.sets.isEmpty || count > 0 else { return nil }
+        let planned = draft.withinPlan && plan.session(on: draft.startedAt, today: draft.startedAt)?.id == draft.session.id
+        let log = WorkoutLog(id: id, date: draft.startedAt, name: draft.session.name, sets: draft.sets,
+                             withinPlan: planned, capturedClips: count)
+        let saved = mutate {
+            $0.logs.insert(log, at: 0)
+            $0.workoutDraft = nil
+            if planned { $0.plan.advance(on: log.date) }
+        }
+        return saved ? log : nil
     }
 
     func removeWorkout(_ id: UUID) {

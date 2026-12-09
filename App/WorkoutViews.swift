@@ -2,22 +2,41 @@ import SwiftUI
 
 struct WorkoutView: View {
     @EnvironmentObject private var store: FitnessStore
+    let session: TrainingSession
+    let withinPlan: Bool
+    @State private var opened: WorkoutDraft?
+
+    var body: some View {
+        Group {
+            if let opened { WorkoutRecorder(draft: opened) }
+            else {
+                Button("打开训练记录") { opened = store.openWorkout(session, withinPlan: withinPlan) }
+            }
+        }.onAppear {
+            if opened == nil { opened = store.openWorkout(session, withinPlan: withinPlan) }
+        }
+    }
+}
+
+private struct WorkoutRecorder: View {
+    @EnvironmentObject private var store: FitnessStore
     @Environment(\.dismiss) private var dismiss
-    @State private var startedAt = Date.now
-    @State private var workoutID = UUID()
+    let draft: WorkoutDraft
+    private var workoutID: UUID { draft.id }
+    private var session: TrainingSession { draft.session }
+    private var records: [SetRecord] { store.data.workoutDraft?.id == draft.id ? (store.data.workoutDraft?.sets ?? []) : [] }
     @State private var exerciseIndex = 0
     @State private var manualName = ""
     @State private var reps = 8
     @State private var manualTimed = false
     @State private var weight = ""
-    @State private var records: [SetRecord] = []
+    @State private var initialized = false
     @State private var saved: WorkoutLog?
     @State private var askToLeave = false
     @State private var showCapture = false
-    let session: TrainingSession
-    let withinPlan: Bool
     private var recordedClips: Int { store.clips.filter { $0.workoutID == workoutID }.count }
-    private var canFinish: Bool { !records.isEmpty || recordedClips > 0 }
+    private var isActive: Bool { store.data.workoutDraft?.id == workoutID }
+    private var canFinish: Bool { isActive && (!records.isEmpty || recordedClips > 0) }
 
     var body: some View {
         Screen {
@@ -50,8 +69,9 @@ struct WorkoutView: View {
                     TextField("重量（kg，选填）", text: $weight).keyboardType(.decimalPad)
                 }
                 Button("记录一组") {
-                    records.append(SetRecord(exercise: exerciseName, reps: reps,
-                                             kilograms: isTimed ? nil : MeasurementInput.value(weight), timed: isTimed))
+                    store.addSet(SetRecord(exercise: exerciseName, reps: reps,
+                                           kilograms: isTimed ? nil : MeasurementInput.value(weight), timed: isTimed),
+                                 to: workoutID, exerciseIndex: exerciseIndex)
                 }.buttonStyle(ActionButton())
                     .disabled(!canRecord).opacity(canRecord ? 1 : 0.5)
             }
@@ -66,7 +86,7 @@ struct WorkoutView: View {
                                 .foregroundStyle(Ink.muted).monospacedDigit()
                         }.font(.subheadline)
                     }
-                    Button("撤销上一组") { _ = records.popLast() }
+                    Button("撤销上一组") { store.undoSet(in: workoutID) }
                         .font(.subheadline)
                 }
             }
@@ -78,17 +98,22 @@ struct WorkoutView: View {
         .toolbar(.visible, for: .navigationBar)
         .navigationTitle("训练中")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(canFinish)
+        .navigationBarBackButtonHidden(true)
         .toolbar {
-            if canFinish {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("退出") { askToLeave = true }
+            ToolbarItem(placement: .topBarLeading) {
+                Button("返回") {
+                    if !isActive { dismiss() }
+                    else if canFinish { askToLeave = true }
+                    else if store.discardWorkout(workoutID) { dismiss() }
                 }
             }
         }
-        .confirmationDialog(recordedClips > 0 ? "放弃本次报告？已保存的录像仍可在录像库回看。" : "放弃本次尚未保存的训练？", isPresented: $askToLeave, titleVisibility: .visible) {
-            Button("放弃记录", role: .destructive) { dismiss() }
+        .confirmationDialog("离开本次训练？", isPresented: $askToLeave, titleVisibility: .visible) {
+            Button("保留进度并返回") { dismiss() }
+            Button("放弃本次训练", role: .destructive) { if store.discardWorkout(workoutID) { dismiss() } }
             Button("继续训练", role: .cancel) {}
+        } message: {
+            Text(recordedClips > 0 ? "保留后可从首页继续。放弃会清除本次组数，已保存的录像仍在录像库。" : "已记录的组数可以留到下次继续。")
         }
         .sheet(isPresented: $showCapture) { NavigationStack { CaptureView(workoutID: workoutID) } }
         .sheet(item: $saved, onDismiss: { dismiss() }) { log in
@@ -96,7 +121,21 @@ struct WorkoutView: View {
                 ReportView(log: log, presented: true)
             }
         }
-        .onAppear { if records.isEmpty { loadExercise() } }
+        .onAppear {
+            guard let current = store.data.workoutDraft, current.id == draft.id else {
+                if saved == nil { dismiss() }
+                return
+            }
+            guard !initialized else { return }
+            initialized = true
+            exerciseIndex = current.exerciseIndex
+            loadExercise()
+            if session.exercises.isEmpty, let last = current.sets.last {
+                manualName = last.exercise; manualTimed = last.timed == true
+                reps = last.reps
+                weight = last.kilograms.map { String($0) } ?? ""
+            }
+        }
     }
 
     private var exercise: Exercise? {
@@ -108,7 +147,7 @@ struct WorkoutView: View {
     }
 
     private var canRecord: Bool {
-        !exerciseName.isEmpty && (isTimed || !MeasurementInput.invalid(weight, range: 0...1000))
+        isActive && !exerciseName.isEmpty && (isTimed || !MeasurementInput.invalid(weight, range: 0...1000))
     }
     private var isTimed: Bool { exercise.map { $0.timed == true } ?? manualTimed }
 
@@ -121,11 +160,7 @@ struct WorkoutView: View {
 
     private func finish() {
         guard saved == nil, canFinish else { return }
-        let belongsToCurrentPlan = withinPlan &&
-            store.plan.session(on: startedAt, today: startedAt)?.id == session.id
-        let log = WorkoutLog(id: workoutID, date: startedAt, name: session.name, sets: records,
-                             withinPlan: belongsToCurrentPlan, capturedClips: recordedClips)
-        if store.record(log) { saved = log }
+        saved = store.finishWorkout(workoutID)
     }
 }
 

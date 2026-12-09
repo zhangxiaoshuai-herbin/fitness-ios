@@ -7,6 +7,9 @@ struct TodayView: View {
     @State private var selectedDay = Date.now
     @State private var today = Date.now
     @State private var showCapture = false
+    @State private var showWorkout = false
+    @State private var launchSession = TrainingSession(name: "自由训练")
+    @State private var launchWithinPlan = false
     @State private var result: String?
 
     var body: some View {
@@ -34,7 +37,10 @@ struct TodayView: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
-        .sheet(isPresented: $showCapture) { NavigationStack { CaptureView() } }
+        .navigationDestination(isPresented: $showWorkout) {
+            WorkoutView(session: launchSession, withinPlan: launchWithinPlan)
+        }
+        .sheet(isPresented: $showCapture) { NavigationStack { CaptureView(workoutID: store.data.workoutDraft?.id) } }
         .alert("训练安排", isPresented: Binding(
             get: { result != nil },
             set: { if !$0 { result = nil } }
@@ -97,7 +103,13 @@ struct TodayView: View {
                 Spacer()
                 if high { Text("高碳日").font(.caption.weight(.semibold)).foregroundStyle(Ink.warning) }
             }
-            if let saved = store.latestPlanCompletion(on: selectedDay) {
+            if isToday, let draft = store.data.workoutDraft {
+                Text(draft.session.name).font(.title.bold())
+                Text("开始于 " + Self.dateLabel(draft.startedAt) + " · 已记 \(draft.sets.count) 组")
+                    .font(.subheadline).foregroundStyle(Ink.muted)
+                Button("继续上次训练") { openWorkout(draft.session, withinPlan: draft.withinPlan) }
+                    .buttonStyle(ActionButton()).accessibilityIdentifier("workout.resume")
+            } else if let saved = store.latestPlanCompletion(on: selectedDay) {
                 Text("已完成 " + saved.name).font(.title2.bold())
                 NavigationLink {
                     ReportView(log: saved)
@@ -107,9 +119,7 @@ struct TodayView: View {
                 Text(session.exercises.map { "\($0.name) \($0.sets) 组 × \($0.reps) \($0.unit)" }.joined(separator: "、"))
                     .foregroundStyle(Ink.muted)
                 if isToday {
-                    NavigationLink {
-                        WorkoutView(session: session, withinPlan: true)
-                    } label: { Text("开始训练") }.buttonStyle(ActionButton())
+                    Button("开始训练") { openWorkout(session, withinPlan: true) }.buttonStyle(ActionButton())
                     Button("顺延这节") {
                         var newPlan = store.plan
                         if let moved = newPlan.postpone(from: today), store.savePlan(newPlan) {
@@ -125,6 +135,12 @@ struct TodayView: View {
                 Button("查看训练计划") { selection = .training }.buttonStyle(ActionButton())
             }
         }
+    }
+
+    private func openWorkout(_ session: TrainingSession, withinPlan: Bool) {
+        launchSession = session
+        launchWithinPlan = withinPlan
+        showWorkout = true
     }
 
     private var mealCard: some View {
@@ -183,8 +199,11 @@ struct TrainingView: View {
             NavigationLink {
                 WorkoutView(session: TrainingSession(name: "自由训练"), withinPlan: false)
             } label: {
-                Panel { ChoiceRow(title: "自由训练", subtitle: "手动记录动作、组次和重量", icon: "list.clipboard") }
-            }.buttonStyle(.plain)
+                Panel {
+                    ChoiceRow(title: store.data.workoutDraft == nil ? "自由训练" : "继续上次训练",
+                              subtitle: store.data.workoutDraft?.session.name ?? "手动记录动作、组次和重量", icon: "list.clipboard")
+                }
+            }.buttonStyle(.plain).accessibilityIdentifier("training.openWorkout")
             Button {
                 showCapture = true
             } label: {
@@ -192,7 +211,7 @@ struct TrainingView: View {
             }.buttonStyle(.plain)
         }
         .navigationTitle("训练")
-        .sheet(isPresented: $showCapture) { NavigationStack { CaptureView() } }
+        .sheet(isPresented: $showCapture) { NavigationStack { CaptureView(workoutID: store.data.workoutDraft?.id) } }
         .sheet(isPresented: $showGuide) {
             NavigationStack { WeeklyPreferences(profile: store.profile, plan: store.plan) }
         }

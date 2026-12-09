@@ -287,6 +287,15 @@ struct SetRecord: Codable, Equatable, Identifiable {
     var timed: Bool?
 }
 
+struct WorkoutDraft: Codable, Equatable, Identifiable {
+    let id: UUID
+    let startedAt: Date
+    let session: TrainingSession
+    let withinPlan: Bool
+    var sets: [SetRecord] = []
+    var exerciseIndex = 0
+}
+
 struct WorkoutLog: Codable, Equatable, Identifiable {
     var id = UUID()
     let date: Date
