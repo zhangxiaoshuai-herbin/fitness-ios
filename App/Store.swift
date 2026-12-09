@@ -45,6 +45,13 @@ final class FitnessStore: ObservableObject {
 
     func skipOnboarding() { mutate { $0.didDismissOnboarding = true } }
 
+    func resetLocalData() -> Bool {
+        guard mutate({ $0 = AppData() }) else { return false }
+        cleanUnusedPhotos()
+        cleanUnusedClips()
+        return true
+    }
+
     @discardableResult
     func saveProfile(_ profile: Athlete) -> Bool { mutate { $0.profile = profile } }
 
@@ -136,24 +143,27 @@ final class FitnessStore: ObservableObject {
     }
 
     private func cleanUnusedClips() {
-        let folder = stateURL.deletingLastPathComponent().appending(path: "Clips")
-        let kept = Set(clips.map(\.id))
-        guard let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return }
-        for file in files where file.pathExtension == "mov" {
-            if let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent), !kept.contains(id) {
-                try? FileManager.default.removeItem(at: file)
-            }
-        }
+        cleanMedia(folderName: "Clips", ext: "mov", keeping: Set(clips.map(\.id)))
     }
 
     private func cleanUnusedPhotos() {
-        let folder = stateURL.deletingLastPathComponent().appending(path: "PostPhotos")
-        let kept = Set(data.posts.filter { $0.hasPhoto == true }.map { $0.id })
-        guard let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return }
-        for file in files where file.pathExtension == "jpg" {
-            if let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent), !kept.contains(id) {
-                try? FileManager.default.removeItem(at: file)
+        let photos = data.posts.filter { $0.hasPhoto == true }
+        cleanMedia(folderName: "PostPhotos", ext: "jpg", keeping: Set(photos.map(\.id)))
+    }
+
+    private func cleanMedia(folderName: String, ext: String, keeping ids: Set<UUID>) {
+        let folder = stateURL.deletingLastPathComponent().appending(path: folderName)
+        do {
+            let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            for file in files where file.pathExtension == ext {
+                if let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent), !ids.contains(id) {
+                    try FileManager.default.removeItem(at: file)
+                }
             }
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return
+        } catch {
+            storageError = "部分媒体文件未能清理。请解锁设备后重新打开应用，应用会重试。"
         }
     }
 

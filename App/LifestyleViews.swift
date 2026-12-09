@@ -141,6 +141,7 @@ struct PostEditor: View {
     @State private var text = ""
     @State private var selection: PhotosPickerItem?
     @State private var photo: JournalPhoto?
+    @State private var photoPreview: UIImage?
     @State private var loading = false
     @State private var photoError: String?
     var workout: WorkoutLog?
@@ -159,9 +160,9 @@ struct PostEditor: View {
                 }.frame(minHeight: 44)
                 if loading { ProgressView("正在准备照片") }
                 if let photoError { Text(photoError).font(.footnote).foregroundStyle(Ink.warning) }
-                if let photo, let preview = UIImage(data: photo.jpeg) {
+                if let preview = photoPreview {
                     Image(uiImage: preview).resizable().scaledToFit().accessibilityLabel("待保存照片")
-                    Button("移除照片") { self.photo = nil; selection = nil }
+                    Button("移除照片") { photo = nil; photoPreview = nil; selection = nil }
                 }
                 if let workout {
                     Label("附上 " + workout.name + " 的训练卡", systemImage: "dumbbell")
@@ -182,7 +183,9 @@ struct PostEditor: View {
                 let result = try await selection.loadTransferable(type: JournalPhoto.self)
                 try Task.checkCancellation()
                 guard let result else { throw CocoaError(.fileReadCorruptFile) }
+                guard let preview = UIImage(data: result.jpeg) else { throw CocoaError(.fileReadCorruptFile) }
                 photo = result
+                photoPreview = preview
             } catch {
                 guard !Task.isCancelled else { return }
                 photoError = "照片读取失败，请重新选择。"
@@ -197,6 +200,7 @@ struct ProfileView: View {
     @EnvironmentObject private var store: FitnessStore
     @State private var showProfile = false
     @State private var showDiet = false
+    @State private var showPrivacy = false
     @State private var deleteID: UUID?
 
     var body: some View {
@@ -208,6 +212,7 @@ struct ProfileView: View {
                 Button("编辑身体资料与训练偏好") { showProfile = true }
                     .buttonStyle(ActionButton(prominent: false))
                 Button("饮食偏好") { showDiet = true }.frame(minHeight: 44)
+                Button("隐私与本机数据") { showPrivacy = true }.frame(minHeight: 44)
             }
             Text("训练历史").font(.title2.bold()).accessibilityAddTraits(.isHeader)
             if store.data.logs.isEmpty {
@@ -226,6 +231,7 @@ struct ProfileView: View {
             }
         }
         .navigationTitle("我的")
+        .sheet(isPresented: $showPrivacy) { NavigationStack { PrivacyView() } }
         .sheet(isPresented: $showDiet) { NavigationStack { DietSettings(profile: store.profile) } }
         .sheet(isPresented: $showProfile) { NavigationStack { ProfileEditor(profile: store.profile) } }
         .confirmationDialog("删除这条训练记录和关联的本机训练卡？", isPresented: Binding(
@@ -234,6 +240,36 @@ struct ProfileView: View {
         ), titleVisibility: .visible) {
             Button("删除", role: .destructive) { if let deleteID { store.removeWorkout(deleteID) } }
             Button("取消", role: .cancel) {}
+        }
+    }
+}
+
+private struct PrivacyView: View {
+    @EnvironmentObject private var store: FitnessStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirming = false
+    var body: some View {
+        Screen {
+            Panel {
+                Text("你的训练资料存在哪里").font(.headline)
+                Text("身体资料、训练计划、心得、照片与静音录像存放在这台 iPhone 的应用目录中。录像分析使用设备上的 Apple Vision。")
+                Text("点选训练者后，应用只统计选中目标的可见动作。原始录像会保留镜头拍到的画面，包括可能入镜的旁人。")
+            }
+            Panel {
+                Text("照片与分享").font(.headline)
+                Text("从系统相册选图后，应用保存一份缩小的照片副本。只有你在心得菜单中操作系统分享面板时，所选图文才会交给你指定的接收方。")
+            }
+            Panel {
+                Text("管理本机数据").font(.headline)
+                Text("\(store.data.logs.count) 次训练 · \(store.clips.count) 段录像 · \(store.data.posts.count) 条心得")
+                Text("可在训练历史、录像库和心得菜单中逐项删除。清空会同时重置计划、身体资料和饮食偏好。")
+                Button("清空本机训练数据", role: .destructive) { confirming = true }
+            }
+        }.navigationTitle("隐私与本机数据")
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("关闭") { dismiss() } } }
+        .confirmationDialog("永久清空这台设备上的训练资料和录像？", isPresented: $confirming, titleVisibility: .visible) {
+            Button("清空并重新开始", role: .destructive) { if store.resetLocalData() { dismiss() } }
+            Button("保留数据", role: .cancel) {}
         }
     }
 }

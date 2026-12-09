@@ -3,6 +3,27 @@ import XCTest
 
 final class JournalTests: XCTestCase {
     @MainActor
+    func testResetRemovesPrivateMediaAndReturnsToOnboarding() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "state.json")
+        let store = FitnessStore(stateURL: url)
+        store.skipOnboarding()
+        XCTAssertTrue(store.addPost(text: "test", photo: Data([1])))
+        let post = try XCTUnwrap(store.data.posts.first)
+        let file = folder.appending(path: "video.mov")
+        try Data([2]).write(to: file)
+        XCTAssertTrue(store.saveClip(file: file, station: "卧推凳", workoutID: nil))
+        let clip = try XCTUnwrap(store.clips.first)
+        XCTAssertTrue(store.resetLocalData())
+        let reopened = FitnessStore(stateURL: url)
+        XCTAssertFalse(reopened.data.didDismissOnboarding)
+        XCTAssertTrue(reopened.data.posts.isEmpty)
+        XCTAssertTrue(reopened.clips.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.photoURL(for: post).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.clipURL(clip).path))
+    }
+    @MainActor
     func testWorkoutClipIsPrivatePersistentAndDeletable() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

@@ -63,8 +63,10 @@ struct PhoneCaptureView: View {
                 } else {
                     Label(camera.level ? "手机已摆正" : "请竖放手机，调平左右和前后倾角",
                           systemImage: camera.level ? "checkmark.circle" : "level")
+                    Text(camera.outlineReady ? "主要轮廓已对齐" : "轮廓覆盖 \(camera.fitPercent)% · 移动三脚架，使器械边缘贴合虚线")
+                        .font(.subheadline).foregroundStyle(camera.outlineReady ? Ink.accent : Ink.muted)
                     Toggle("器械已与虚线重合，训练者已完整入画", isOn: $confirmed)
-                        .disabled(!camera.level)
+                        .disabled(!camera.level || !camera.outlineReady)
                     Button("开始录像") {
                         let name = station.rawValue
                         camera.message = nil
@@ -73,7 +75,7 @@ struct PhoneCaptureView: View {
                                 camera.message = "已存入本机录像"
                             }
                         }
-                    }.buttonStyle(ActionButton()).disabled(!confirmed || !camera.level || camera.state != .ready)
+                    }.buttonStyle(ActionButton()).disabled(!confirmed || !camera.level || !camera.outlineReady || camera.state != .ready)
                     Text("每段最多 3 分钟，静音录像保存在本机。")
                         .font(.footnote).foregroundStyle(Ink.muted)
                 }
@@ -82,8 +84,9 @@ struct PhoneCaptureView: View {
         }.navigationTitle("三脚架取景")
         .navigationBarBackButtonHidden(busy)
         .interactiveDismissDisabled(busy)
-        .onChange(of: station) { _, _ in confirmed = false }
+        .onChange(of: station) { _, next in confirmed = false; camera.select(next) }
         .onChange(of: camera.level) { _, aligned in if !aligned { confirmed = false } }
+        .onChange(of: camera.outlineReady) { _, aligned in if !aligned { confirmed = false } }
         .task(id: phase) {
             if phase == .active { await camera.open() }
             else { confirmed = false; camera.close() }

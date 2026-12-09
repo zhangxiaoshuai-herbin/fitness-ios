@@ -37,7 +37,12 @@ workflows:
           set -euo pipefail
           APP_PATH=build/DerivedData/Build/Products/Debug-iphonesimulator/Fitness.app
           test -d "$APP_PATH"
+          plutil -lint "$APP_PATH/PrivacyInfo.xcprivacy"
           ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" build/Fitness-Simulator.zip
+          xcrun xcresulttool export attachments --path build/FitnessTests.xcresult --output-path build/test-attachments
     artifacts:
       - build/Fitness-Simulator.zip
       - build/*.xcresult
+      - build/test-attachments/*.png
+      - build/test-attachments/*.jpeg
+      - build/test-attachments/*.jpg
