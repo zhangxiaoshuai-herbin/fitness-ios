@@ -107,10 +107,9 @@ struct OnboardingView: View {
                     }
                 }
                 if path == .guided {
-                    Button("生成我的计划") {
-                        let saved = withMeasurements()
-                        store.completeOnboarding(profile: saved, plan: .suggested(profile: saved, days: days))
-                    }
+                    NavigationLink {
+                        SuggestedWeek(profile: withMeasurements(), days: days, onboarding: true)
+                    } label: { Text("预览我的训练周") }
                     .buttonStyle(ActionButton())
                     .disabled(days.isEmpty || invalidBodyData)
                     .opacity(days.isEmpty || invalidBodyData ? 0.5 : 1)

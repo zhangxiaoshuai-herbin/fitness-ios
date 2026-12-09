@@ -7,6 +7,7 @@ struct AppData: Codable {
     var plan = Plan()
     var logs: [WorkoutLog] = []
     var posts: [Post] = []
+    var clips: [TrainingClip]?
     var mealSelections: [String: String] = [:]
 }
 
@@ -17,12 +18,14 @@ final class FitnessStore: ObservableObject {
     private let stateURL: URL
     private var canWrite = true
 
-    init() {
-        stateURL = URL.applicationSupportDirectory.appending(path: "PrivateFitness/training-state.json")
+    init(stateURL: URL = URL.applicationSupportDirectory.appending(path: "PrivateFitness/training-state.json")) {
+        self.stateURL = stateURL
         do {
             if FileManager.default.fileExists(atPath: stateURL.path) {
                 data = try JSONDecoder().decode(AppData.self, from: Data(contentsOf: stateURL))
             }
+            cleanUnusedPhotos()
+            cleanUnusedClips()
         } catch {
             canWrite = false
             storageError = "未能读取现有记录。原文件已保留，请尝试重新打开应用。"
@@ -74,13 +77,94 @@ final class FitnessStore: ObservableObject {
         }
     }
 
-    func addPost(text: String, workout: WorkoutLog? = nil) -> Bool {
+    func addPost(text: String, workout: WorkoutLog? = nil, photo: Data? = nil) -> Bool {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !body.isEmpty, body.count <= 600 else { return false }
-        return mutate { $0.posts.insert(Post(date: .now, text: body, workout: workout), at: 0) }
+        guard (!body.isEmpty || photo != nil), body.count <= 600 else { return false }
+        guard canWrite else { storageError = "现有记录暂时无法读取，请重新打开应用后再保存。"; return false }
+        let post = Post(date: .now, text: body, workout: workout, hasPhoto: photo != nil)
+        if let photo {
+            do {
+                let folder = photoURL(for: post).deletingLastPathComponent()
+                try prepareDirectory(folder)
+                try photo.write(to: photoURL(for: post), options: [.atomic, .completeFileProtection])
+            } catch {
+                storageError = "照片保存失败。请检查设备可用空间。"
+                return false
+            }
+        }
+        let saved = mutate { $0.posts.insert(post, at: 0) }
+        if !saved, photo != nil { try? FileManager.default.removeItem(at: photoURL(for: post)) }
+        return saved
     }
 
-    func removePost(_ id: UUID) { mutate { $0.posts.removeAll { $0.id == id } } }
+    func photoURL(for post: Post) -> URL {
+        stateURL.deletingLastPathComponent().appending(path: "PostPhotos").appending(path: post.id.uuidString + ".jpg")
+    }
+
+    var clips: [TrainingClip] { data.clips ?? [] }
+
+    func clipURL(_ clip: TrainingClip) -> URL {
+        stateURL.deletingLastPathComponent().appending(path: "Clips").appending(path: clip.id.uuidString + ".mov")
+    }
+
+    func saveClip(file: URL, station: String, workoutID: UUID?) -> Bool {
+        let clip = TrainingClip(station: station, workoutID: workoutID)
+        let destination = clipURL(clip)
+        do {
+            try prepareDirectory(destination.deletingLastPathComponent())
+            try FileManager.default.moveItem(at: file, to: destination)
+            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: destination.path)
+        } catch {
+            try? FileManager.default.removeItem(at: destination)
+            storageError = "训练录像保存失败，请检查本机可用空间。"
+            return false
+        }
+        if mutate({ $0.clips = [clip] + ($0.clips ?? []) }) { return true }
+        try? FileManager.default.removeItem(at: destination)
+        return false
+    }
+
+    func removeClip(_ clip: TrainingClip) {
+        if mutate({ $0.clips?.removeAll { $0.id == clip.id } }) {
+            cleanUnusedClips()
+        }
+    }
+
+    func saveReview(_ review: MotionReview, for id: UUID) -> Bool {
+        guard let index = clips.firstIndex(where: { $0.id == id }) else { return false }
+        return mutate { $0.clips?[index].review = review }
+    }
+
+    private func cleanUnusedClips() {
+        let folder = stateURL.deletingLastPathComponent().appending(path: "Clips")
+        let kept = Set(clips.map(\.id))
+        guard let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return }
+        for file in files where file.pathExtension == "mov" {
+            if let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent), !kept.contains(id) {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+    }
+
+    private func cleanUnusedPhotos() {
+        let folder = stateURL.deletingLastPathComponent().appending(path: "PostPhotos")
+        let kept = Set(data.posts.filter { $0.hasPhoto == true }.map { $0.id })
+        guard let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return }
+        for file in files where file.pathExtension == "jpg" {
+            if let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent), !kept.contains(id) {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+    }
+
+    func removePost(_ id: UUID) {
+        guard let post = data.posts.first(where: { $0.id == id }),
+              mutate({ $0.posts.removeAll { $0.id == id } }) else { return }
+        if post.hasPhoto == true {
+            do { try FileManager.default.removeItem(at: photoURL(for: post)) }
+            catch { storageError = "心得已删除，照片文件暂时未能清理。" }
+        }
+    }
 
     func selectedMeal(_ meal: Meal, date: Date) -> MealOption? {
         let choices = Menu.ranked(meal, profile: profile, date: date)
@@ -113,11 +197,7 @@ final class FitnessStore: ObservableObject {
         var next = data
         update(&next)
         do {
-            var directory = stateURL.deletingLastPathComponent()
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            var resourceValues = URLResourceValues()
-            resourceValues.isExcludedFromBackup = true
-            try directory.setResourceValues(resourceValues)
+            try prepareDirectory(stateURL.deletingLastPathComponent())
             try JSONEncoder().encode(next).write(to: stateURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             data = next
             storageError = nil
@@ -126,5 +206,13 @@ final class FitnessStore: ObservableObject {
             storageError = "本机存储失败。请检查可用空间后重试。"
             return false
         }
+    }
+
+    private func prepareDirectory(_ url: URL) throws {
+        var directory = url
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try directory.setResourceValues(values)
     }
 }

@@ -104,7 +104,7 @@ struct TodayView: View {
                 } label: { Text("查看训练报告") }.buttonStyle(ActionButton())
             } else if let session = store.plan.session(on: selectedDay, today: today) {
                 Text(session.name).font(.title.bold())
-                Text("\(session.exercises.count) 个动作 · 约 \(store.profile.minutes) 分钟")
+                Text(session.exercises.map { "\($0.name) \($0.sets) 组 × \($0.reps) \($0.unit)" }.joined(separator: "、"))
                     .foregroundStyle(Ink.muted)
                 if isToday {
                     NavigationLink {
@@ -176,10 +176,8 @@ struct TrainingView: View {
                 NavigationLink {
                     PlanEditor(draft: store.plan)
                 } label: { Text("编辑训练计划") }.buttonStyle(ActionButton())
-                if store.plan.isEmpty {
-                    Button("开始入门问卷") { showGuide = true }
-                        .buttonStyle(ActionButton(prominent: false))
-                }
+                Button("按每周几练生成计划") { showGuide = true }
+                    .buttonStyle(ActionButton(prominent: false))
             }
             NavigationLink {
                 WorkoutView(session: TrainingSession(name: "自由训练"), withinPlan: false)
@@ -195,11 +193,81 @@ struct TrainingView: View {
         .navigationTitle("训练")
         .sheet(isPresented: $showCapture) { NavigationStack { CaptureView() } }
         .sheet(isPresented: $showGuide) {
-            NavigationStack { OnboardingView { showGuide = false } }
+            NavigationStack { WeeklyPreferences(profile: store.profile, plan: store.plan) }
         }
         .onChange(of: store.plan) { _, plan in
             if !plan.isEmpty { showGuide = false }
         }
+    }
+}
+
+private struct WeeklyPreferences: View {
+    @State var profile: Athlete
+    @State private var days: Set<Weekday>
+    init(profile: Athlete, plan: Plan) {
+        _profile = State(initialValue: profile)
+        let current = plan.mode == .fixed && !plan.fixed.isEmpty ? Set(plan.fixed.keys) : plan.rotationDays
+        _days = State(initialValue: current)
+    }
+    var body: some View {
+        Screen {
+            Panel {
+                Text("每周哪几天可以练？").font(.headline)
+                WeekPicker(days: $days)
+                Text("已选 \(days.count) 天，包含轻松活动日。").foregroundStyle(Ink.muted)
+            }
+            Panel {
+                Picker("训练经验", selection: $profile.experience) {
+                    ForEach(Experience.allCases) { Text($0.rawValue).tag($0) }
+                }
+                Picker("可用器械", selection: $profile.equipment) {
+                    ForEach(Equipment.allCases) { Text($0.rawValue).tag($0) }
+                }
+                Stepper("每次约 \(profile.minutes) 分钟", value: $profile.minutes, in: 15...90, step: 5)
+            }
+            NavigationLink {
+                SuggestedWeek(profile: profile, days: days, onboarding: false)
+            } label: { Text("预览一周安排") }
+            .buttonStyle(ActionButton()).disabled(days.isEmpty)
+        }.navigationTitle("生成训练计划")
+    }
+}
+
+struct SuggestedWeek: View {
+    @EnvironmentObject private var store: FitnessStore
+    let profile: Athlete
+    let onboarding: Bool
+    @State private var week: Plan
+    init(profile: Athlete, days: Set<Weekday>, onboarding: Bool) {
+        self.profile = profile
+        self.onboarding = onboarding
+        _week = State(initialValue: .suggested(profile: profile, days: days))
+    }
+    var body: some View {
+        Screen {
+            Text("力量训练间穿插休息或轻松活动。点训练日可以修改动作、组数和重量。")
+                .foregroundStyle(Ink.muted)
+            ForEach(Weekday.allCases) { day in
+                if let session = week.fixed[day] {
+                    NavigationLink {
+                        SessionEditor(session: session) { week.fixed[day] = $0 }
+                    } label: {
+                        Panel {
+                            Text(day.label + " · " + session.name).font(.headline)
+                            ForEach(session.exercises) { item in
+                                Text("\(item.name) · \(item.sets) 组 × \(item.reps) \(item.unit)").font(.subheadline)
+                            }
+                        }
+                    }.buttonStyle(.plain)
+                } else { Text(day.label + " · 休息").foregroundStyle(Ink.muted) }
+            }
+            if !onboarding && !store.plan.isEmpty {
+                Text("采用后会替换当前计划和顺延安排，已完成的记录会保留。").font(.footnote)
+            }
+            Button("采用此计划") {
+                store.completeOnboarding(profile: profile, plan: week)
+            }.buttonStyle(ActionButton())
+        }.navigationTitle("预览一周安排")
     }
 }
 
@@ -319,14 +387,15 @@ struct SessionEditor: View {
                 Panel {
                     TextField("动作名称", text: $exercise.name).font(.headline)
                     Stepper("\(exercise.sets) 组", value: $exercise.sets, in: 1...15)
-                    Stepper("每组 \(exercise.reps) 次", value: $exercise.reps, in: 1...100)
-                    HStack {
+                    Toggle("按分钟记录", isOn: Binding(get: { exercise.timed == true }, set: { exercise.timed = $0; if $0 { exercise.kilograms = nil } }))
+                    Stepper("每组 \(exercise.reps) \(exercise.unit)", value: $exercise.reps, in: 1...100)
+                    if exercise.timed != true { HStack {
                         Text("计划重量（kg）").font(.subheadline)
                         Spacer()
                         TextField("可选", value: $exercise.kilograms, format: .number)
                             .keyboardType(.decimalPad)
                             .multilineTextAlignment(.trailing)
-                    }
+                    } }
                     Button("移除动作", role: .destructive) {
                         let id = exercise.id
                         session.exercises.removeAll { $0.id == id }

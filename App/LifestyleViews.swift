@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 
 struct MealsView: View {
     @EnvironmentObject private var store: FitnessStore
@@ -87,37 +88,43 @@ struct DietSettings: View {
 struct CommunityView: View {
     @EnvironmentObject private var store: FitnessStore
     @State private var composing = false
+    @State private var sharing: Post?
     @State private var deleteID: UUID?
 
     var body: some View {
         Screen {
-            Text("训练心得仅保存在本机。").font(.subheadline).foregroundStyle(Ink.muted)
+            Text("照片和心得先存入本机，由你选择分享给谁。").font(.subheadline).foregroundStyle(Ink.muted)
             Button("写一条训练心得") { composing = true }.buttonStyle(ActionButton())
             if store.data.posts.isEmpty {
                 EmptyMessage(title: "还没有训练心得", message: "可以记录今天练了什么，或从训练报告附上一张训练卡。", icon: "text.bubble")
             }
-            ForEach(store.data.posts) { post in
+            LazyVStack(spacing: 16) { ForEach(store.data.posts) { post in
                 Panel {
                     HStack {
                         Text(TodayView.dateLabel(post.date)).font(.caption).foregroundStyle(Ink.muted)
                         Spacer()
                         SwiftUI.Menu {
+                            Button("分享图文") { sharing = post }
                             Button("删除心得", role: .destructive) { deleteID = post.id }
                         } label: {
                             Image(systemName: "ellipsis").frame(minWidth: 44, minHeight: 44)
                                 .accessibilityLabel("心得选项")
                         }
                     }
-                    Text(post.text).textSelection(.enabled)
+                    if post.hasPhoto == true { SavedJournalPhoto(url: store.photoURL(for: post)) }
+                    if !post.text.isEmpty { Text(post.text).textSelection(.enabled) }
                     if let workout = post.workout {
-                        Label("\(workout.name) · \(workout.sets.count) 组 · \(workout.repetitions) 次", systemImage: "dumbbell")
+                        Label(workout.name + " · " + workout.summary, systemImage: "dumbbell")
                             .font(.subheadline).foregroundStyle(Ink.accent)
                     }
                 }
-            }
+            } }
         }
         .navigationTitle("社区")
         .sheet(isPresented: $composing) { NavigationStack { PostEditor() } }
+        .sheet(item: $sharing) { post in
+            JournalShare(post: post, photo: post.hasPhoto == true ? store.photoURL(for: post) : nil)
+        }
         .confirmationDialog("删除这条本机心得？", isPresented: Binding(
             get: { deleteID != nil },
             set: { if !$0 { deleteID = nil } }
@@ -132,6 +139,10 @@ struct PostEditor: View {
     @EnvironmentObject private var store: FitnessStore
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
+    @State private var selection: PhotosPickerItem?
+    @State private var photo: JournalPhoto?
+    @State private var loading = false
+    @State private var photoError: String?
     var workout: WorkoutLog?
 
     var body: some View {
@@ -143,17 +154,41 @@ struct PostEditor: View {
                     .scrollContentBackground(.hidden)
                     .accessibilityLabel("训练心得")
                 Text("\(text.count) / 600 字").font(.caption).foregroundStyle(Ink.muted)
+                PhotosPicker(selection: $selection, matching: .images) {
+                    Label(photo == nil ? "添加训练照片" : "更换照片", systemImage: "photo")
+                }.frame(minHeight: 44)
+                if loading { ProgressView("正在准备照片") }
+                if let photoError { Text(photoError).font(.footnote).foregroundStyle(Ink.warning) }
+                if let photo, let preview = UIImage(data: photo.jpeg) {
+                    Image(uiImage: preview).resizable().scaledToFit().accessibilityLabel("待保存照片")
+                    Button("移除照片") { self.photo = nil; selection = nil }
+                }
                 if let workout {
                     Label("附上 " + workout.name + " 的训练卡", systemImage: "dumbbell")
                         .font(.subheadline).foregroundStyle(Ink.accent)
                 }
             }
             Button("保存到本机") {
-                if store.addPost(text: text, workout: workout) { dismiss() }
+                if store.addPost(text: text, workout: workout, photo: photo?.jpeg) { dismiss() }
             }.buttonStyle(ActionButton())
-                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || text.count > 600)
+                .disabled(loading || (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && photo == nil) || text.count > 600)
         }
         .navigationTitle("写心得")
+        .task(id: selection) {
+            photoError = nil
+            guard let selection else { loading = false; return }
+            loading = true
+            do {
+                let result = try await selection.loadTransferable(type: JournalPhoto.self)
+                try Task.checkCancellation()
+                guard let result else { throw CocoaError(.fileReadCorruptFile) }
+                photo = result
+            } catch {
+                guard !Task.isCancelled else { return }
+                photoError = "照片读取失败，请重新选择。"
+            }
+            loading = false
+        }
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
     }
 }

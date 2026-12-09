@@ -69,6 +69,8 @@ struct Exercise: Codable, Equatable, Identifiable {
     var sets = 3
     var reps = 8
     var kilograms: Double?
+    var timed: Bool?
+    var unit: String { timed == true ? "分钟" : "次" }
 }
 
 struct TrainingSession: Codable, Equatable, Identifiable {
@@ -99,10 +101,48 @@ struct Plan: Codable, Equatable {
         let full = [squat, push, pull, hinge]
         let upper = [push, pull, "上举练习"]
         let lower = [squat, hinge, "提踵"]
-        let useSplit = days.count >= 4 && profile.experience != .beginner
-        let entries = Weekday.allCases.filter(days.contains).enumerated().map { index, day in
-            let names = useSplit ? (index.isMultiple(of: 2) ? upper : lower) : full
-            let label = useSplit ? (index.isMultiple(of: 2) ? "上肢训练" : "下肢训练") : "全身训练"
+        let week = Weekday.allCases
+        let available = week.indices.filter { days.contains(week[$0]) }
+        func distance(_ a: Int, _ b: Int) -> Int { min(abs(a-b), 7-abs(a-b)) }
+        // Rank feasible schedules by session count, then how evenly repeat sessions are spaced.
+        func separated(_ count: Int) -> [[Int]] {
+            (0..<(1 << available.count)).compactMap { mask -> [Int]? in
+                guard mask.nonzeroBitCount == count else { return nil }
+                let group = available.enumerated().compactMap { mask & (1 << $0.offset) == 0 ? nil : $0.element }
+                return group.indices.allSatisfy { i in group.dropFirst(i+1).allSatisfy { distance(group[i], $0) >= 2 } } ? group : nil
+            }
+        }
+        let pairs = separated(2)
+        var labels: [Int: String] = [:]
+        if profile.experience != .beginner && available.count >= 4 {
+            var bestSpacing = 0
+            for a in pairs {
+                for b in pairs where Set(a).isDisjoint(with: b) {
+                    let spacing = distance(a[0], a[1]) + distance(b[0], b[1])
+                    if spacing > bestSpacing {
+                        bestSpacing = spacing
+                        labels = [a[0]: "上肢训练", a[1]: "上肢训练", b[0]: "下肢训练", b[1]: "下肢训练"]
+                    }
+                }
+            }
+        }
+        if labels.isEmpty {
+            let triples = profile.experience == .beginner ? [] : separated(3)
+            if let triple = triples.first {
+                for day in triple { labels[day] = "全身训练" }
+            } else if let pair = pairs.max(by: { distance($0[0], $0[1]) < distance($1[0], $1[1]) }) {
+                for day in pair { labels[day] = "全身训练" }
+            } else if available.count == 2 {
+                labels = [available[0]: "上肢训练", available[1]: "下肢训练"]
+            } else if let day = available.first { labels[day] = "全身训练" }
+        }
+        let entries = available.map { index -> (Weekday, TrainingSession) in
+            let day = week[index]
+            guard let label = labels[index] else {
+                let walk = Exercise(name: "轻松步行", sets: 1, reps: min(15, profile.minutes), timed: true)
+                return (day, TrainingSession(name: "轻松活动", exercises: [walk]))
+            }
+            let names = label == "全身训练" ? full : (label == "上肢训练" ? upper : lower)
             let strengthFocus = profile.goal == .strength && profile.experience != .beginner
             let exercises = names.prefix(profile.minutes <= 20 ? 3 : 4).enumerated().map { index, name in
                 Exercise(name: name, sets: count, reps: strengthFocus && index == 0 ? 6 : 8)
@@ -177,11 +217,67 @@ enum CaptureSource: String, CaseIterable, Identifiable, Codable {
     }
 }
 
+struct TrainingClip: Codable, Equatable, Identifiable {
+    var id = UUID()
+    var date = Date.now
+    let station: String
+    let workoutID: UUID?
+    var review: MotionReview?
+}
+
+struct MotionReview: Codable, Equatable {
+    let start: Double
+    let end: Double
+    let completions: [Double]
+    let visibleSamples: Int
+    let samples: Int
+    let interrupted: Bool
+}
+
+// Angles describe an observable bend-and-return cycle, not a grade for technique.
+struct MovementCycle {
+    private enum Phase { case seekingExtension, extended, flexed }
+    private var phase = Phase.seekingExtension
+    private var bentAt = 0.0
+    mutating func add(angle: Double?, at time: Double) -> Bool {
+        guard let angle, angle.isFinite else { phase = .seekingExtension; return false }
+        switch phase {
+        case .seekingExtension:
+            if angle >= 150 { phase = .extended }
+        case .extended:
+            if angle <= 105 { phase = .flexed; bentAt = time }
+        case .flexed:
+            if angle >= 150 {
+                phase = .extended
+                return time - bentAt >= 0.2
+            }
+        }
+        return false
+    }
+}
+
+struct TorsoLocation {
+    let center: CGPoint
+    let span: Double
+
+    // Compare only consecutive frames. An ambiguous match ends this segment.
+    func uniqueMatch(in candidates: [TorsoLocation]) -> Int? {
+        let matches = candidates.indices.filter { i in
+            let other = candidates[i]
+            let delta = hypot(other.center.x-center.x, other.center.y-center.y)
+            return span > 0 && other.span / span >= 0.70 && other.span / span <= 1.43 &&
+                delta <= max(0.025, min(0.11, span * 0.48))
+        }
+        return matches.count == 1 ? matches[0] : nil
+    }
+}
+
 struct SetRecord: Codable, Equatable, Identifiable {
     var id = UUID()
     let exercise: String
     let reps: Int
     let kilograms: Double?
+    var timed: Bool?
 }
 
 struct WorkoutLog: Codable, Equatable, Identifiable {
@@ -191,7 +287,14 @@ struct WorkoutLog: Codable, Equatable, Identifiable {
     let sets: [SetRecord]
     let withinPlan: Bool
 
-    var repetitions: Int { sets.reduce(0) { $0 + $1.reps } }
+    var repetitions: Int { sets.filter { $0.timed != true }.reduce(0) { $0 + $1.reps } }
+    var activityMinutes: Int { sets.filter { $0.timed == true }.reduce(0) { $0 + $1.reps } }
+    var summary: String {
+        var parts = ["\(sets.count) 组"]
+        if repetitions > 0 { parts.append("\(repetitions) 次") }
+        if activityMinutes > 0 { parts.append("\(activityMinutes) 分钟") }
+        return parts.joined(separator: " · ")
+    }
 }
 
 struct Post: Codable, Equatable, Identifiable {
@@ -199,6 +302,7 @@ struct Post: Codable, Equatable, Identifiable {
     let date: Date
     let text: String
     var workout: WorkoutLog?
+    var hasPhoto: Bool?
 }
 
 struct MealOption: Identifiable {

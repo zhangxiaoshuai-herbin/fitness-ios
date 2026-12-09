@@ -2,6 +2,25 @@ import XCTest
 @testable import Fitness
 
 final class PlannerTests: XCTestCase {
+    func testRepRequiresACompleteCycleAndDoesNotBridgeMissingJoints() {
+        var cycle = MovementCycle()
+        let angles: [Double?] = [80, 160, 95, nil, 160, 95, 98, 158, 161]
+        let counted = angles.enumerated().compactMap { index, angle in
+            cycle.add(angle: angle, at: Double(index)/4) ? index : nil
+        }
+        XCTAssertEqual(counted, [7])
+    }
+
+    func testTargetMatchStopsAtCrossingsOrLostScale() {
+        let target = TorsoLocation(center: CGPoint(x: 0.4, y: 0.5), span: 0.25)
+        let near = TorsoLocation(center: CGPoint(x: 0.42, y: 0.49), span: 0.24)
+        let far = TorsoLocation(center: CGPoint(x: 0.75, y: 0.5), span: 0.25)
+        let distant = TorsoLocation(center: near.center, span: 0.10)
+        XCTAssertEqual(target.uniqueMatch(in: [far, near]), 1)
+        XCTAssertNil(target.uniqueMatch(in: [near, target]))
+        XCTAssertNil(target.uniqueMatch(in: [distant, far]))
+        XCTAssertNil(target.uniqueMatch(in: []))
+    }
     private var calendar: Calendar {
         var value = Calendar(identifier: .gregorian)
         value.timeZone = TimeZone(secondsFromGMT: 8 * 3600)!
@@ -77,5 +96,45 @@ final class PlannerTests: XCTestCase {
         XCTAssertNotNil(plan.postpone(from: date(23), calendar: calendar))
         let data = try JSONEncoder().encode(plan)
         XCTAssertEqual(try JSONDecoder().decode(Plan.self, from: data), plan)
+    }
+
+    func testGeneratedWeeksRespectAvailabilityAndRecoveryAcrossSunday() {
+        let week = Weekday.allCases
+        for mask in 1..<128 {
+            let days = Set(week.indices.filter { mask & (1 << $0) != 0 }.map { week[$0] })
+            for experience in Experience.allCases {
+                var profile = Athlete()
+                profile.experience = experience
+                let result = Plan.suggested(profile: profile, days: days).fixed
+                XCTAssertEqual(Set(result.keys), days)
+                let strength = result.values.filter { $0.name != "轻松活动" }
+                XCTAssertFalse(strength.isEmpty)
+                XCTAssertLessThanOrEqual(strength.count, experience == .beginner ? 2 : 4)
+                for i in week.indices {
+                    guard let a = result[week[i]], let b = result[week[(i+1)%7]],
+                          a.name != "轻松活动", b.name != "轻松活动" else { continue }
+                    XCTAssertEqual(Set([a.name, b.name]), ["上肢训练", "下肢训练"])
+                }
+            }
+        }
+    }
+
+    func testAdjacentDaysSplitAndAdditionalDaysHaveTimedActivity() throws {
+        let profile = Athlete()
+        let weekend = Plan.suggested(profile: profile, days: [.saturday, .sunday])
+        XCTAssertEqual(weekend.fixed[.saturday]?.name, "上肢训练")
+        XCTAssertEqual(weekend.fixed[.sunday]?.name, "下肢训练")
+        let seven = Plan.suggested(profile: profile, days: Set(Weekday.allCases))
+        let light = seven.fixed.values.filter { $0.name == "轻松活动" }
+        XCTAssertEqual(light.count, 5)
+        XCTAssertTrue(light.allSatisfy { $0.exercises.first?.timed == true })
+        let walk = SetRecord(exercise: "轻松步行", reps: 15, kilograms: nil, timed: true)
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(walk)) as? [String: Any])
+        legacy.removeValue(forKey: "timed")
+        legacy["reps"] = 8
+        let old = try JSONDecoder().decode(SetRecord.self, from: JSONSerialization.data(withJSONObject: legacy))
+        let log = WorkoutLog(date: .now, name: "组合", sets: [walk, old], withinPlan: false)
+        XCTAssertEqual(log.repetitions, 8)
+        XCTAssertEqual(log.activityMinutes, 15)
     }
 }

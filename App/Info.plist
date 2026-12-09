@@ -22,6 +22,10 @@
     <string>$(CURRENT_PROJECT_VERSION)</string>
     <key>LSRequiresIPhoneOS</key>
     <true/>
+    <key>NSCameraUsageDescription</key>
+    <string>用后置摄像头对齐器械并录下自己的训练，录像默认保存在本机。</string>
+    <key>NSMotionUsageDescription</key>
+    <string>检测手机三脚架是否摆正，帮助校准拍摄角度。</string>
     <key>UIApplicationSupportsIndirectInputEvents</key>
     <true/>
     <key>UILaunchScreen</key>

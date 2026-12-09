@@ -4,9 +4,11 @@ struct WorkoutView: View {
     @EnvironmentObject private var store: FitnessStore
     @Environment(\.dismiss) private var dismiss
     @State private var startedAt = Date.now
+    @State private var workoutID = UUID()
     @State private var exerciseIndex = 0
     @State private var manualName = ""
     @State private var reps = 8
+    @State private var manualTimed = false
     @State private var weight = ""
     @State private var records: [SetRecord] = []
     @State private var saved: WorkoutLog?
@@ -36,11 +38,14 @@ struct WorkoutView: View {
                     }
                     .onChange(of: exerciseIndex) { _, _ in loadExercise() }
                 }
-                Stepper("本组 \(reps) 次", value: $reps, in: 1...100)
-                TextField("重量（kg，选填）", text: $weight)
-                    .keyboardType(.decimalPad)
+                if exercise == nil { Toggle("按分钟记录", isOn: $manualTimed) }
+                Stepper("本组 \(reps) \(isTimed ? "分钟" : "次")", value: $reps, in: 1...100)
+                if !isTimed {
+                    TextField("重量（kg，选填）", text: $weight).keyboardType(.decimalPad)
+                }
                 Button("记录一组") {
-                    records.append(SetRecord(exercise: exerciseName, reps: reps, kilograms: MeasurementInput.value(weight)))
+                    records.append(SetRecord(exercise: exerciseName, reps: reps,
+                                             kilograms: isTimed ? nil : MeasurementInput.value(weight), timed: isTimed))
                 }.buttonStyle(ActionButton())
                     .disabled(!canRecord).opacity(canRecord ? 1 : 0.5)
             }
@@ -79,7 +84,7 @@ struct WorkoutView: View {
             Button("放弃记录", role: .destructive) { dismiss() }
             Button("继续训练", role: .cancel) {}
         }
-        .sheet(isPresented: $showCapture) { NavigationStack { CaptureView() } }
+        .sheet(isPresented: $showCapture) { NavigationStack { CaptureView(workoutID: workoutID) } }
         .sheet(item: $saved, onDismiss: { dismiss() }) { log in
             NavigationStack {
                 ReportView(log: log, presented: true)
@@ -97,8 +102,9 @@ struct WorkoutView: View {
     }
 
     private var canRecord: Bool {
-        !exerciseName.isEmpty && !MeasurementInput.invalid(weight, range: 0...1000)
+        !exerciseName.isEmpty && (isTimed || !MeasurementInput.invalid(weight, range: 0...1000))
     }
+    private var isTimed: Bool { exercise.map { $0.timed == true } ?? manualTimed }
 
     private func loadExercise() {
         if let exercise {
@@ -111,13 +117,14 @@ struct WorkoutView: View {
         guard saved == nil, !records.isEmpty else { return }
         let belongsToCurrentPlan = withinPlan &&
             store.plan.session(on: startedAt, today: startedAt)?.id == session.id
-        let log = WorkoutLog(date: startedAt, name: session.name, sets: records,
+        let log = WorkoutLog(id: workoutID, date: startedAt, name: session.name, sets: records,
                              withinPlan: belongsToCurrentPlan)
         if store.record(log) { saved = log }
     }
 }
 
 struct ReportView: View {
+    @EnvironmentObject private var store: FitnessStore
     @Environment(\.dismiss) private var dismiss
     @State private var showShare = false
     let log: WorkoutLog
@@ -130,7 +137,8 @@ struct ReportView: View {
                 Text(TodayView.dateLabel(log.date)).font(.subheadline).foregroundStyle(Ink.muted)
                 HStack(spacing: 21) {
                     metric(log.sets.count, "完成组数")
-                    metric(log.repetitions, "完成次数")
+                    if log.repetitions > 0 { metric(log.repetitions, "完成次数") }
+                    if log.activityMinutes > 0 { metric(log.activityMinutes, "活动分钟") }
                 }
                 Label("这份报告来自手动记录。", systemImage: "pencil")
                     .font(.footnote).foregroundStyle(Ink.muted)
@@ -148,6 +156,10 @@ struct ReportView: View {
                         }
                     }
                 }
+            }
+            if store.clips.contains(where: { $0.workoutID == log.id }) {
+                NavigationLink { ClipLibrary(workoutID: log.id) } label: { Text("回看本次录像") }
+                    .buttonStyle(ActionButton(prominent: false))
             }
             Button("写训练心得") { showShare = true }.buttonStyle(ActionButton())
         }
@@ -176,24 +188,29 @@ struct ReportView: View {
 }
 
 private func recordLabel(_ record: SetRecord) -> String {
+    if record.timed == true { return "\(record.reps) 分钟" }
     guard let kg = record.kilograms else { return "\(record.reps) 次" }
     return "\(record.reps) 次 · " + kg.formatted(.number.precision(.fractionLength(0...2))) + " kg"
 }
 
 struct CaptureView: View {
     @Environment(\.dismiss) private var dismiss
+    var workoutID: UUID?
 
     var body: some View {
         Screen {
             ForEach(CaptureSource.allCases) { source in
                 NavigationLink {
-                    CaptureDetails(source: source)
+                    if source == .phone { PhoneCaptureView(workoutID: workoutID) }
+                    else { CaptureDetails(source: source) }
                 } label: {
                     Panel {
                         ChoiceRow(title: source.rawValue, subtitle: subtitle(source), icon: source.icon)
                     }
                 }.buttonStyle(.plain)
             }
+            NavigationLink { ClipLibrary() } label: { Text("本机录像") }
+                .buttonStyle(ActionButton(prominent: false))
         }
         .navigationTitle("训练拍摄")
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("关闭") { dismiss() } } }
@@ -201,7 +218,7 @@ struct CaptureView: View {
 
     private func subtitle(_ source: CaptureSource) -> String {
         switch source {
-        case .phone: "本机录像与训练者跟踪待接入"
+        case .phone: "按器械虚线校准，在本机录下训练"
         case .gym: "工位扫码与临时绑定待联调"
         case .owned: "设备配对与录像同步待联调"
         }
@@ -215,7 +232,7 @@ struct CaptureDetails: View {
         Screen {
             switch source {
             case .phone:
-                EmptyMessage(title: "本机拍摄待接入", message: "这版可先在训练页手动记组和查看报告。", icon: source.icon)
+                PhoneCaptureView(workoutID: nil)
             case .gym:
                 EmptyMessage(title: "合作工位待联调", message: "将来可扫器械旁屏幕上的二维码，临时使用共享相机。", icon: source.icon)
             case .owned:
