@@ -22,6 +22,15 @@ workflows:
           fi
           xcodegen generate
           xcodebuild -list -project Fitness.xcodeproj
+      - name: 在原生 macOS 核对两段录像的计数与时间
+        script: |
+          set -uo pipefail
+          mkdir -p build
+          xcodebuild test -project Fitness.xcodeproj -scheme FitnessMotionMac -configuration Debug \
+            -destination 'platform=macOS,arch=arm64' -parallel-testing-enabled NO \
+            -resultBundlePath build/RecordedMotion.xcresult CODE_SIGN_IDENTITY="-"
+          # Preserve the benchmark result while allowing the iPhone application to build and run.
+          echo "$?" > build/motion-status.txt
       - name: 运行 iPhone Simulator 测试
         script: |
           set -euo pipefail
@@ -40,6 +49,9 @@ workflows:
           plutil -lint "$APP_PATH/PrivacyInfo.xcprivacy"
           ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" build/Fitness-Simulator.zip
           xcrun xcresulttool export attachments --path build/FitnessTests.xcresult --output-path build/test-attachments
+      - name: 核对原生录像测试结果
+        script: |
+          test "$(cat build/motion-status.txt)" = 0
     artifacts:
       - build/Fitness-Simulator.zip
       - build/*.xcresult

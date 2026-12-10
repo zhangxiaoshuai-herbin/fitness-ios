@@ -1,26 +1,6 @@
 import AVKit
 import SwiftUI
 
-enum GymStation: String, CaseIterable, Identifiable {
-    case rack = "深蹲架", bench = "卧推凳", cable = "高位下拉"
-    var id: Self { self }
-    var guide: String {
-        switch self {
-        case .rack: "三脚架放在深蹲架侧面，将立柱和底座对准虚线，确认头、髋、脚都在画面内。"
-        case .bench: "从卧推凳侧面取景，将凳面和支架对准虚线，留出推举时的手部空间。"
-        case .cable: "从器械侧面取景，将顶梁、配重立柱和坐垫对准虚线，保留拉杆的完整行程。"
-        }
-    }
-    var outline: [[CGPoint]] {
-        func line(_ points: [(Double, Double)]) -> [CGPoint] { points.map { CGPoint(x: $0.0, y: $0.1) } }
-        switch self {
-        case .rack: return [line([(0.22,0.83),(0.22,0.21),(0.76,0.21),(0.76,0.83)]), line([(0.12,0.83),(0.85,0.83)])]
-        case .bench: return [line([(0.19,0.64),(0.72,0.64),(0.72,0.68),(0.19,0.68),(0.19,0.64)]), line([(0.24,0.68),(0.22,0.79)]), line([(0.66,0.68),(0.70,0.79)]), line([(0.73,0.8),(0.73,0.35),(0.67,0.35)])]
-        case .cable: return [line([(0.70,0.83),(0.70,0.19),(0.32,0.19),(0.32,0.28)]), line([(0.61,0.79),(0.61,0.31),(0.69,0.31)]), line([(0.28,0.68),(0.48,0.68),(0.48,0.82)]), line([(0.2,0.83),(0.8,0.83)])]
-        }
-    }
-}
-
 struct PhoneCaptureView: View {
     @EnvironmentObject private var store: FitnessStore
     @Environment(\.scenePhase) private var phase
