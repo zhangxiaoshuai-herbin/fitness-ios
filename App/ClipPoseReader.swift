@@ -35,6 +35,9 @@ struct ClipPoseReader {
         let sample = try await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600))
         return try autoreleasepool {
             let pose = VNDetectHumanBodyPoseRequest()
+            #if targetEnvironment(simulator)
+            pose.usesCPUOnly = true
+            #endif
             try VNImageRequestHandler(cgImage: sample.image, options: [:]).perform([pose])
             let people = (pose.results ?? []).compactMap { body -> PosePerson? in
                 guard let points = try? body.recognizedPoints(.all) else { return nil }

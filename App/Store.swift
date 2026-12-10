@@ -7,6 +7,7 @@ struct AppData: Codable {
     var plan = Plan()
     var logs: [WorkoutLog] = []
     var workoutDraft: WorkoutDraft?
+    var restSeconds: Int?
     var posts: [Post] = []
     var clips: [TrainingClip]?
     var mealSelections: [String: String] = [:]
@@ -83,18 +84,35 @@ final class FitnessStore: ObservableObject {
     }
 
     @discardableResult
-    func addSet(_ record: SetRecord, to id: UUID, exerciseIndex: Int) -> Bool {
+    func addSet(_ record: SetRecord, to id: UUID, exerciseIndex: Int, now: Date = .now) -> Bool {
         guard data.workoutDraft?.id == id else { return false }
         return mutate {
             $0.workoutDraft?.sets.append(record)
             $0.workoutDraft?.exerciseIndex = exerciseIndex
+            let seconds = $0.restSeconds ?? 90
+            $0.workoutDraft?.restEndsAt = seconds > 0 && record.unit == "次" ? now.addingTimeInterval(Double(seconds)) : nil
         }
     }
 
     @discardableResult
     func undoSet(in id: UUID) -> Bool {
         guard let draft = data.workoutDraft, draft.id == id, !draft.sets.isEmpty else { return false }
-        return mutate { _ = $0.workoutDraft?.sets.removeLast() }
+        return mutate {
+            _ = $0.workoutDraft?.sets.removeLast()
+            $0.workoutDraft?.restEndsAt = nil
+        }
+    }
+
+    func setRestSeconds(_ seconds: Int) {
+        _ = mutate {
+            $0.restSeconds = seconds
+            if seconds == 0 { $0.workoutDraft?.restEndsAt = nil }
+        }
+    }
+
+    func skipRest(in id: UUID) {
+        guard data.workoutDraft?.id == id else { return }
+        _ = mutate { $0.workoutDraft?.restEndsAt = nil }
     }
 
     func discardWorkout(_ id: UUID) -> Bool {

@@ -2,6 +2,22 @@ import XCTest
 @testable import Fitness
 
 final class PlannerTests: XCTestCase {
+    func testBundledLibrarySearchUnitsAndLoggedVolume() throws {
+        let moves = LibraryMovement.all
+        XCTAssertGreaterThanOrEqual(moves.count, 145)
+        XCTAssertEqual(Set(moves.map(\.name)).count, moves.count)
+        XCTAssertEqual(Set(moves.map(\.area)).count, 9)
+        let pulldown = try XCTUnwrap(moves.first { $0.name == "高位下拉" })
+        XCTAssertTrue(pulldown.matches("LAT pulldown"))
+        XCTAssertEqual(moves.first { $0.name == "平板支撑" }?.exercise.unit, "秒")
+        let records = [SetRecord(exercise: "杠铃背蹲", reps: 6, kilograms: 40),
+                       SetRecord(exercise: "平板支撑", reps: 30, kilograms: nil, timed: true, timeUnit: "秒"),
+                       SetRecord(exercise: "轻松步行", reps: 12, kilograms: nil, timed: true)]
+        let log = WorkoutLog(date: Date(), name: "自由训练", sets: records, withinPlan: false)
+        XCTAssertEqual(log.weightedVolume, 240)
+        XCTAssertEqual(log.activityMinutes, 12)
+        XCTAssertEqual(log.activitySeconds, 30)
+    }
     func testRepRequiresACompleteCycleAndDoesNotBridgeMissingJoints() {
         var cycle = MovementCycle()
         let angles: [Double?] = [80, 160, 95, nil, 160, 95, 98, 158, 161]

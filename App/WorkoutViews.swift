@@ -28,7 +28,8 @@ private struct WorkoutRecorder: View {
     @State private var exerciseIndex = 0
     @State private var manualName = ""
     @State private var reps = 8
-    @State private var manualTimed = false
+    @State private var manualUnit = "次"
+    @State private var showMovements = false
     @State private var weight = ""
     @State private var initialized = false
     @State private var saved: WorkoutLog?
@@ -58,6 +59,7 @@ private struct WorkoutRecorder: View {
             }
             Panel {
                 if session.exercises.isEmpty {
+                    Button("从动作库选择") { showMovements = true }
                     TextField("动作名称", text: $manualName)
                 } else {
                     Picker("当前动作", selection: $exerciseIndex) {
@@ -67,17 +69,43 @@ private struct WorkoutRecorder: View {
                     }
                     .onChange(of: exerciseIndex) { _, _ in loadExercise() }
                 }
-                if exercise == nil { Toggle("按分钟记录", isOn: $manualTimed) }
-                Stepper("本组 \(reps) \(isTimed ? "分钟" : "次")", value: $reps, in: 1...100)
+                if exercise == nil {
+                    Picker("记录单位", selection: $manualUnit) {
+                        ForEach(["次","秒","分钟"], id: \.self) { Text($0).tag($0) }
+                    }
+                }
+                if let previous = previousSet {
+                    Button("沿用上次同动作 · " + recordLabel(previous)) {
+                        reps = previous.reps
+                        weight = previous.kilograms.map { String($0) } ?? ""
+                    }
+                }
+                Stepper("本组 \(reps) \(unit)", value: $reps, in: 1...3600)
                 if !isTimed {
                     TextField("重量（kg，选填）", text: $weight).keyboardType(.decimalPad)
+                    Picker("记组后休息", selection: Binding(get: { store.data.restSeconds ?? 90 }, set: { store.setRestSeconds($0) })) {
+                        Text("关闭").tag(0)
+                        ForEach([30,60,90,120,180], id: \.self) { Text("\($0) 秒").tag($0) }
+                    }
                 }
                 Button("记录一组") {
                     store.addSet(SetRecord(exercise: exerciseName, reps: reps,
-                                           kilograms: isTimed ? nil : MeasurementInput.value(weight), timed: isTimed),
+                                           kilograms: isTimed ? nil : MeasurementInput.value(weight), timed: isTimed, timeUnit: unit),
                                  to: workoutID, exerciseIndex: exerciseIndex)
                 }.buttonStyle(ActionButton())
                     .disabled(!canRecord).opacity(canRecord ? 1 : 0.5)
+            }
+            if let end = store.data.workoutDraft?.restEndsAt {
+                TimelineView(.periodic(from: .now, by: 1)) { tick in
+                    let seconds = Int(ceil(end.timeIntervalSince(tick.date)))
+                    if seconds > 0 {
+                        HStack {
+                            Label("组间休息 \(seconds) 秒", systemImage: "timer").monospacedDigit()
+                            Spacer()
+                            Button("跳过") { store.skipRest(in: workoutID) }
+                        }
+                    }
+                }
             }
             if !records.isEmpty {
                 Panel {
@@ -120,6 +148,14 @@ private struct WorkoutRecorder: View {
             Text(recordedClips > 0 ? "保留后可从首页继续。放弃会清除本次组数，已保存的录像仍在录像库。" : "已记录的组数可以留到下次继续。")
         }
         .sheet(isPresented: $showCapture) { NavigationStack { CaptureView(workoutID: workoutID) } }
+        .sheet(isPresented: $showMovements) {
+            MovementPicker(actionTitle: "记录这个动作") { move in
+                manualName = move.name
+                manualUnit = move.unit
+                reps = move.startingAmount
+                weight = ""
+            }
+        }
         .sheet(item: $saved, onDismiss: { dismiss() }) { log in
             NavigationStack {
                 ReportView(log: log, presented: true)
@@ -135,7 +171,7 @@ private struct WorkoutRecorder: View {
             exerciseIndex = current.exerciseIndex
             loadExercise()
             if session.exercises.isEmpty, let last = current.sets.last {
-                manualName = last.exercise; manualTimed = last.timed == true
+                manualName = last.exercise; manualUnit = last.unit
                 reps = last.reps
                 weight = last.kilograms.map { String($0) } ?? ""
             }
@@ -153,7 +189,15 @@ private struct WorkoutRecorder: View {
     private var canRecord: Bool {
         isActive && !exerciseName.isEmpty && (isTimed || !MeasurementInput.invalid(weight, range: 0...1000))
     }
-    private var isTimed: Bool { exercise.map { $0.timed == true } ?? manualTimed }
+    private var unit: String { exercise?.unit ?? manualUnit }
+    private var isTimed: Bool { unit != "次" }
+    private var previousSet: SetRecord? {
+        guard !exerciseName.isEmpty else { return nil }
+        let matches: (SetRecord) -> Bool = { $0.exercise == exerciseName && $0.unit == unit }
+        guard let log = store.data.logs.first(where: { $0.sets.contains(where: matches) }) else { return nil }
+        let previous = log.sets.filter(matches)
+        return previous[min(records.filter(matches).count, previous.count - 1)]
+    }
 
     private func loadExercise() {
         if let exercise {
@@ -184,9 +228,13 @@ struct ReportView: View {
                     if !log.sets.isEmpty { metric(log.sets.count, "手记组数") }
                     if log.repetitions > 0 { metric(log.repetitions, "完成次数") }
                     if log.activityMinutes > 0 { metric(log.activityMinutes, "活动分钟") }
+                    if log.activitySeconds > 0 { metric(log.activitySeconds, "活动秒数") }
                     if let count = log.capturedClips, count > 0 { metric(count, "录制片段") }
                 }
                 if !log.sets.isEmpty {
+                    if log.weightedVolume > 0 {
+                        Text("已填负重的训练容量 · \(log.weightedVolume.formatted()) kg").font(.subheadline)
+                    }
                     Label("组次和重量来自手动记录。", systemImage: "pencil")
                         .font(.footnote).foregroundStyle(Ink.muted)
                 }
@@ -248,7 +296,7 @@ struct ReportView: View {
 }
 
 private func recordLabel(_ record: SetRecord) -> String {
-    if record.timed == true { return "\(record.reps) 分钟" }
+    if record.timed == true { return "\(record.reps) \(record.unit)" }
     guard let kg = record.kilograms else { return "\(record.reps) 次" }
     return "\(record.reps) 次 · " + kg.formatted(.number.precision(.fractionLength(0...2))) + " kg"
 }

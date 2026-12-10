@@ -396,6 +396,7 @@ struct SessionEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State var session: TrainingSession
     @State private var newExercise = ""
+    @State private var showMovements = false
     let onSave: (TrainingSession) -> Void
 
     var body: some View {
@@ -408,8 +409,12 @@ struct SessionEditor: View {
                 Panel {
                     TextField("动作名称", text: $exercise.name).font(.headline)
                     Stepper("\(exercise.sets) 组", value: $exercise.sets, in: 1...15)
-                    Toggle("按分钟记录", isOn: Binding(get: { exercise.timed == true }, set: { exercise.timed = $0; if $0 { exercise.kilograms = nil } }))
-                    Stepper("每组 \(exercise.reps) \(exercise.unit)", value: $exercise.reps, in: 1...100)
+                    Picker("记录单位", selection: Binding(get: { exercise.unit }, set: { unit in
+                        exercise.timed = unit != "次"
+                        exercise.timeUnit = unit
+                        if exercise.timed == true { exercise.kilograms = nil }
+                    })) { ForEach(["次","秒","分钟"], id: \.self) { Text($0).tag($0) } }
+                    Stepper("每组 \(exercise.reps) \(exercise.unit)", value: $exercise.reps, in: 1...3600)
                     if exercise.timed != true { HStack {
                         Text("计划重量（kg）").font(.subheadline)
                         Spacer()
@@ -424,6 +429,7 @@ struct SessionEditor: View {
                 }
             }
             Panel {
+                Button("从动作库添加") { showMovements = true }
                 TextField("添加动作，例如 卧推", text: $newExercise)
                     .onSubmit(addExercise)
                 Button("添加动作", action: addExercise)
@@ -440,6 +446,9 @@ struct SessionEditor: View {
                               ($0.kilograms.map { !$0.isFinite || $0 < 0 } ?? false) })
         }
         .navigationTitle("训练日")
+        .sheet(isPresented: $showMovements) {
+            MovementPicker(actionTitle: "加入训练日") { session.exercises.append($0.exercise) }
+        }
         .navigationBarTitleDisplayMode(.inline)
     }
 

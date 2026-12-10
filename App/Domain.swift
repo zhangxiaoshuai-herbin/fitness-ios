@@ -70,7 +70,8 @@ struct Exercise: Codable, Equatable, Identifiable {
     var reps = 8
     var kilograms: Double?
     var timed: Bool?
-    var unit: String { timed == true ? "分钟" : "次" }
+    var timeUnit: String?
+    var unit: String { timed == true ? (timeUnit == "秒" ? "秒" : "分钟") : "次" }
 }
 
 struct TrainingSession: Codable, Equatable, Identifiable {
@@ -365,6 +366,8 @@ struct SetRecord: Codable, Equatable, Identifiable {
     let reps: Int
     let kilograms: Double?
     var timed: Bool?
+    var timeUnit: String?
+    var unit: String { timed == true ? (timeUnit == "秒" ? "秒" : "分钟") : "次" }
 }
 
 struct WorkoutDraft: Codable, Equatable, Identifiable {
@@ -374,6 +377,7 @@ struct WorkoutDraft: Codable, Equatable, Identifiable {
     let withinPlan: Bool
     var sets: [SetRecord] = []
     var exerciseIndex = 0
+    var restEndsAt: Date?
 }
 
 struct WorkoutLog: Codable, Equatable, Identifiable {
@@ -385,12 +389,15 @@ struct WorkoutLog: Codable, Equatable, Identifiable {
     var capturedClips: Int?
 
     var repetitions: Int { sets.filter { $0.timed != true }.reduce(0) { $0 + $1.reps } }
-    var activityMinutes: Int { sets.filter { $0.timed == true }.reduce(0) { $0 + $1.reps } }
+    var activityMinutes: Int { sets.filter { $0.unit == "分钟" }.reduce(0) { $0 + $1.reps } }
+    var activitySeconds: Int { sets.filter { $0.unit == "秒" }.reduce(0) { $0 + $1.reps } }
+    var weightedVolume: Double { sets.filter { $0.unit == "次" }.reduce(0) { $0 + Double($1.reps) * ($1.kilograms ?? 0) } }
     var summary: String {
         var parts: [String] = []
         if !sets.isEmpty { parts.append("\(sets.count) 组") }
         if repetitions > 0 { parts.append("\(repetitions) 次") }
         if activityMinutes > 0 { parts.append("\(activityMinutes) 分钟") }
+        if activitySeconds > 0 { parts.append("\(activitySeconds) 秒") }
         if let count = capturedClips, count > 0 { parts.append("录制 \(count) 段") }
         return parts.joined(separator: " · ")
     }
