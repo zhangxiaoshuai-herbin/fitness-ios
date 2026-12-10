@@ -4,7 +4,9 @@ import XCTest
 final class PlannerTests: XCTestCase {
     func testBundledLibrarySearchUnitsAndLoggedVolume() throws {
         let moves = LibraryMovement.all
-        XCTAssertGreaterThanOrEqual(moves.count, 180)
+        XCTAssertGreaterThanOrEqual(moves.count, 210)
+        XCTAssertEqual(moves.first { $0.matches("山羊挺身") }?.name, "罗马椅背伸")
+        XCTAssertEqual(moves.first { $0.matches("sled push") }?.exercise.unit, "秒")
         XCTAssertEqual(Set(moves.map(\.name)).count, moves.count)
         XCTAssertEqual(Set(moves.map(\.area)).count, 9)
         let pulldown = try XCTUnwrap(moves.first { $0.name == "高位下拉" })

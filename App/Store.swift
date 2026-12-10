@@ -44,7 +44,11 @@ final class FitnessStore: ObservableObject {
 
     var profile: Athlete { data.profile ?? Athlete() }
     var plan: Plan { data.plan }
-    var movements: [LibraryMovement] { (data.personalMovements ?? []) + LibraryMovement.all }
+    var movements: [LibraryMovement] {
+        let personal = data.personalMovements ?? []
+        let names = Set(personal.map { LibraryMovement.nameKey($0.name) })
+        return personal + LibraryMovement.all.filter { !names.contains(LibraryMovement.nameKey($0.name)) }
+    }
 
     func addPersonalMovement(_ move: LibraryMovement) -> String? {
         let key = LibraryMovement.nameKey(move.name)
