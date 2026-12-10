@@ -1,0 +1,180 @@
+import AVFoundation
+import SwiftUI
+import UniformTypeIdentifiers
+import VisionKit
+
+struct ExternalCaptureView: View {
+    let source: CaptureSource
+    let workoutID: UUID?
+    @EnvironmentObject private var store: FitnessStore
+    @Environment(\.openURL) private var openURL
+    @State private var text = ""
+    @State private var scanning = false
+    @State private var browsing = false
+    @State private var picking = false
+    @State private var invitation: URL?
+    @State private var exercise = ImportedExercise.other
+    @State private var processing = false
+    @State private var status = ""
+    @State private var browserProblem = ""
+    @State private var saved: TrainingClip?
+
+    var body: some View {
+        Screen {
+            if source == .gym {
+                Panel {
+                    Label("器械旁的工位", systemImage: "qrcode.viewfinder").font(.headline)
+                    Text("手机与工位连到同一可互访的 Wi-Fi。扫码后在工位页面确认连接，按虚线摆正器械。")
+                    Button("扫描工位二维码") { Task { await startScan() } }.buttonStyle(ActionButton())
+                    DisclosureGroup("使用工位连接链接") {
+                        TextField("粘贴设备屏幕上的连接链接", text: $text)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                            .onChange(of: text) { _, _ in invitation = nil }
+                        Button("识别链接") { accept(text) }.disabled(text.isEmpty)
+                    }
+                    if let invitation {
+                        Button("打开工位取景") { browserProblem = ""; browsing = true }.buttonStyle(ActionButton())
+                        Button("改用 Safari 打开") { openURL(invitation) }
+                    }
+                }
+            }
+            Panel {
+                Text(source == .owned ? "相机录像" : "保存本组").font(.headline)
+                Picker("录像里的动作", selection: $exercise) {
+                    ForEach(ImportedExercise.allCases) { Text($0.rawValue).tag($0) }
+                }
+                Text(workoutID == nil ? "录像将存入本机录像库。" : "录像将附到本次训练，完成后可从训练报告回看。")
+                    .font(.footnote).foregroundStyle(Ink.muted)
+                if source == .owned {
+                    Text("先在相机配套应用中把片段导出到 iPhone 的「文件」。推荐 MP4 或 MOV。")
+                } else {
+                    Text("录完点「保存到健身日历」。用 Safari 拍摄时，可先下载，再从「文件」导入。")
+                }
+                Button("从文件导入录像") { picking = true }.buttonStyle(ActionButton(prominent: source == .owned))
+            }
+            if processing { ProgressView("正在整理静音录像…") }
+            if !status.isEmpty { Text(status).font(.footnote).accessibilityLabel(status) }
+            if let saved {
+                NavigationLink {
+                    if saved.canAnalyze { ClipAnalysisView(clip: saved) }
+                    else { ClipPlayer(url: store.clipURL(saved)) }
+                } label: {
+                    ChoiceRow(title: saved.canAnalyze ? "选择训练者并分析" : "回看刚保存的录像",
+                              subtitle: saved.station, icon: "film")
+                }
+            }
+        }
+        .disabled(processing)
+        .navigationTitle(source.rawValue)
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(processing)
+        .interactiveDismissDisabled(processing)
+        .sheet(isPresented: $scanning) {
+            NavigationStack {
+                InvitationScanner { value in scanning = false; accept(value) } failed: {
+                    scanning = false; status = "扫码暂不可用，可粘贴工位链接。"
+                }.navigationTitle("轻点画面中的二维码")
+                    .toolbar { Button("取消") { scanning = false } }
+            }
+        }
+        .fullScreenCover(isPresented: $browsing) {
+            if let invitation {
+                NavigationStack {
+                    VStack(spacing: 0) {
+                        if !browserProblem.isEmpty { Text(browserProblem).font(.footnote).padding(8) }
+                        StationBrowser(invitation: invitation) { url in
+                            browsing = false
+                            self.invitation = nil
+                            text = ""
+                            receive(url, temporary: true)
+                        } problem: { browserProblem = $0 }
+                    }.navigationTitle("工位取景").navigationBarTitleDisplayMode(.inline)
+                        .toolbar { Button("退出工位") { browsing = false; self.invitation = nil; text = "" } }
+                }
+            }
+        }
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.movie], allowsMultipleSelection: false) { result in
+            switch result {
+            case .success(let urls): if let url = urls.first { receive(url, temporary: false) }
+            case .failure(let error):
+                if (error as NSError).code != NSUserCancelledError { status = "文件未能打开，请重新选择。" }
+            }
+        }
+    }
+
+    private func accept(_ value: String) {
+        invitation = StationInvitation.parse(value)
+        status = invitation == nil ? "未识别为健身日历工位码，请扫描工位屏幕上的最新二维码。" : "已识别工位。选好动作后打开取景。"
+    }
+    @MainActor private func startScan() async {
+        guard DataScannerViewController.isSupported else { status = "这台设备不支持相机扫码，可粘贴工位链接。"; return }
+        guard await AVCaptureDevice.requestAccess(for: .video), DataScannerViewController.isAvailable else {
+            status = "当前无法使用相机扫码，可在设置中允许相机权限，或粘贴工位链接。"
+            return
+        }
+        scanning = true
+    }
+    private func receive(_ input: URL, temporary: Bool) {
+        guard !processing else {
+            if temporary { try? FileManager.default.removeItem(at: input) }
+            return
+        }
+        processing = true
+        status = ""
+        saved = nil
+        let station = exercise.station
+        Task { @MainActor in
+            let scoped = !temporary && input.startAccessingSecurityScopedResource()
+            defer {
+                if scoped { input.stopAccessingSecurityScopedResource() }
+                if temporary { try? FileManager.default.removeItem(at: input) }
+                processing = false
+            }
+            do {
+                let output = try await ExternalRecording.silentMovie(from: input)
+                defer { try? FileManager.default.removeItem(at: output) }
+                if store.saveClip(file: output, station: station, workoutID: workoutID, source: source) {
+                    saved = store.clips.first
+                    status = workoutID == nil ? "录像已存入本机录像库。" : "录像已保存到本次训练。"
+                }
+            } catch {
+                status = (error as? ExternalRecording.Failure)?.errorDescription ?? "导入失败，请确认文件已下载且能在 iPhone 上播放。"
+            }
+        }
+    }
+}
+
+private struct InvitationScanner: UIViewControllerRepresentable {
+    let picked: (String) -> Void
+    let failed: () -> Void
+    func makeCoordinator() -> Coordinator { Coordinator(picked: picked, failed: failed) }
+    func makeUIViewController(context: Context) -> DataScannerViewController {
+        let scanner = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])],
+                                                recognizesMultipleItems: false, isHighlightingEnabled: true)
+        scanner.delegate = context.coordinator
+        Task { @MainActor in
+            do { try scanner.startScanning() } catch { failed() }
+        }
+        return scanner
+    }
+    func updateUIViewController(_ uiViewController: DataScannerViewController, context: Context) {}
+    static func dismantleUIViewController(_ scanner: DataScannerViewController, coordinator: Coordinator) {
+        scanner.stopScanning()
+    }
+    final class Coordinator: NSObject, DataScannerViewControllerDelegate {
+        let picked: (String) -> Void
+        let failed: () -> Void
+        init(picked: @escaping (String) -> Void, failed: @escaping () -> Void) {
+            self.picked = picked
+            self.failed = failed
+        }
+        func dataScanner(_ scanner: DataScannerViewController, didTapOn item: RecognizedItem) {
+            guard case .barcode(let barcode) = item, let text = barcode.payloadStringValue else { return }
+            scanner.stopScanning()
+            picked(text)
+        }
+        func dataScanner(_ scanner: DataScannerViewController, becameUnavailableWithError error: DataScannerViewController.ScanningUnavailable) {
+            failed()
+        }
+    }
+}

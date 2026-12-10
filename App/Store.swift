@@ -212,8 +212,12 @@ final class FitnessStore: ObservableObject {
         stateURL.deletingLastPathComponent().appending(path: "Clips").appending(path: clip.id.uuidString + ".mov")
     }
 
-    func saveClip(file: URL, station: String, workoutID: UUID?) -> Bool {
-        let clip = TrainingClip(station: station, workoutID: workoutID)
+    func saveClip(file: URL, station: String, workoutID: UUID?, source: CaptureSource = .phone) -> Bool {
+        if source != .phone, let workoutID, data.workoutDraft?.id != workoutID {
+            storageError = "这次训练已结束。请从录像库入口重新保存这段录像。"
+            return false
+        }
+        let clip = TrainingClip(station: station, workoutID: workoutID, source: source)
         let destination = clipURL(clip)
         do {
             try prepareDirectory(destination.deletingLastPathComponent())

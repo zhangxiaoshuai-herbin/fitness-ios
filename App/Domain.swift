@@ -223,6 +223,8 @@ struct TrainingClip: Codable, Equatable, Identifiable {
     var date = Date.now
     let station: String
     let workoutID: UUID?
+    var source: CaptureSource?
+    var canAnalyze: Bool { GymStation(rawValue: station) != nil }
     var review: MotionReview?
     var confirmedRepetitions: Int?
 }

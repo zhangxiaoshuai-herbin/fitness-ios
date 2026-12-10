@@ -100,9 +100,12 @@ struct ClipLibrary: View {
                     } label: {
                         ChoiceRow(title: clip.station, subtitle: clip.date.formatted(date: .abbreviated, time: .shortened), icon: "play.circle")
                     }.buttonStyle(.plain)
-                    NavigationLink {
-                        ClipAnalysisView(clip: clip)
-                    } label: { Text(store.analysisLabel(for: clip)) }
+                    if clip.canAnalyze {
+                        NavigationLink {
+                            ClipAnalysisView(clip: clip)
+                        } label: { Text(store.analysisLabel(for: clip)) }
+                    }
+                    if let source = clip.source { Text(source.rawValue).font(.caption).foregroundStyle(Ink.muted) }
                     Button("删除录像", role: .destructive) { deleting = clip }
                 }
             }

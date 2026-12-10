@@ -300,9 +300,10 @@ struct ReportView: View {
                     Text("录像分析").font(.headline)
                     ForEach(clips) { clip in
                         NavigationLink {
-                            ClipAnalysisView(clip: clip)
+                            if clip.canAnalyze { ClipAnalysisView(clip: clip) }
+                            else { ClipPlayer(url: store.clipURL(clip)) }
                         } label: {
-                            ChoiceRow(title: clip.station, subtitle: store.analysisLabel(for: clip),
+                            ChoiceRow(title: clip.station, subtitle: clip.canAnalyze ? store.analysisLabel(for: clip) : "回看整段录像",
                                       icon: "figure.strengthtraining.traditional")
                         }.buttonStyle(.plain)
                     }
@@ -351,7 +352,7 @@ struct CaptureView: View {
             ForEach(CaptureSource.allCases) { source in
                 NavigationLink {
                     if source == .phone { PhoneCaptureView(workoutID: workoutID) }
-                    else { CaptureDetails(source: source) }
+                    else { ExternalCaptureView(source: source, workoutID: workoutID) }
                 } label: {
                     Panel {
                         ChoiceRow(title: source.rawValue, subtitle: subtitle(source), icon: source.icon)
@@ -368,27 +369,8 @@ struct CaptureView: View {
     private func subtitle(_ source: CaptureSource) -> String {
         switch source {
         case .phone: "按器械虚线校准，在本机录下训练"
-        case .gym: "工位扫码与临时绑定待联调"
-        case .owned: "设备配对与录像同步待联调"
+        case .gym: "扫描器械旁的二维码，校准并接收本组录像"
+        case .owned: "导入设备导出的训练录像，回看或分析动作"
         }
-    }
-}
-
-struct CaptureDetails: View {
-    let source: CaptureSource
-
-    var body: some View {
-        Screen {
-            switch source {
-            case .phone:
-                PhoneCaptureView(workoutID: nil)
-            case .gym:
-                EmptyMessage(title: "合作工位待联调", message: "将来可扫器械旁屏幕上的二维码，临时使用共享相机。", icon: source.icon)
-            case .owned:
-                EmptyMessage(title: "自购设备待联调", message: "将来可在首次配对后，从这里连接自己的训练相机。", icon: source.icon)
-            }
-        }
-        .navigationTitle(source.rawValue)
-        .navigationBarTitleDisplayMode(.inline)
     }
 }

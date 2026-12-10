@@ -23,7 +23,9 @@
     <key>LSRequiresIPhoneOS</key>
     <true/>
     <key>NSCameraUsageDescription</key>
-    <string>用后置摄像头对齐器械并录下自己的训练，录像默认保存在本机。</string>
+    <string>用于扫描器械旁的工位码，或用后置摄像头对齐器械并录下自己的训练。</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>与同一无线网络中的训练工位连接，在 iPhone 上接收本组录像画面。</string>
     <key>NSMotionUsageDescription</key>
     <string>检测手机三脚架是否摆正，帮助校准拍摄角度。</string>
     <key>UIApplicationSupportsIndirectInputEvents</key>

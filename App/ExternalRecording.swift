@@ -1,0 +1,72 @@
+import AVFoundation
+import Foundation
+
+enum StationInvitation {
+    static let host = "fitness-calendar-training.zhw445611.chatgpt.site"
+    static func parse(_ text: String) -> URL? {
+        guard let parts = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+              parts.scheme?.lowercased() == "https", parts.host?.lowercased() == host,
+              parts.user == nil, parts.password == nil, parts.port == nil,
+              parts.path == "/" || parts.path.isEmpty, parts.query == nil,
+              let fragment = parts.percentEncodedFragment else { return nil }
+        let fields = fragment.split(separator: "/", omittingEmptySubsequences: false)
+        guard fields.count == 3, fields[0] == "pair",
+              let station = UUID(uuidString: String(fields[1])),
+              let ticket = UUID(uuidString: String(fields[2])) else { return nil }
+        return URL(string: "https://\(host)/#pair/\(station.uuidString.lowercased())/\(ticket.uuidString.lowercased())")
+    }
+}
+
+enum ImportedExercise: String, CaseIterable, Identifiable {
+    case other = "仅保存录像", squat = "杠铃背蹲", bench = "杠铃卧推", pulldown = "高位下拉"
+    var id: Self { self }
+    var station: String {
+        switch self {
+        case .other: "训练录像"
+        case .squat: GymStation.rack.rawValue
+        case .bench: GymStation.bench.rawValue
+        case .pulldown: GymStation.cable.rawValue
+        }
+    }
+}
+
+enum ExternalRecording {
+    enum Failure: LocalizedError {
+        case invalid, unsupported, exportFailed
+        var errorDescription: String? {
+            switch self {
+            case .invalid: "文件没有可读取的视频画面，请重新选择原始录像。"
+            case .unsupported: "iPhone 无法读取此视频编码，请从设备导出 H.264 或 HEVC 的 MP4/MOV 文件。"
+            case .exportFailed: "未能保存录像，请检查本机空间后重试。"
+            }
+        }
+    }
+
+    // Rebuild from the video track alone, preserving rotation and removing sound and source metadata.
+    static func silentMovie(from url: URL) async throws -> URL {
+        guard url.isFileURL else { throw Failure.invalid }
+        let asset = AVURLAsset(url: url)
+        guard let video = try await asset.loadTracks(withMediaType: .video).first,
+              try await asset.load(.isPlayable) else { throw Failure.unsupported }
+        let range = try await video.load(.timeRange)
+        guard range.duration.seconds.isFinite, range.duration.seconds > 0 else { throw Failure.invalid }
+        let composition = AVMutableComposition()
+        guard let track = composition.addMutableTrack(withMediaType: .video,
+                  preferredTrackID: kCMPersistentTrackID_Invalid) else { throw Failure.exportFailed }
+        try track.insertTimeRange(range, of: video, at: .zero)
+        track.preferredTransform = try await video.load(.preferredTransform)
+        guard let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough),
+              exporter.supportedFileTypes.contains(.mov) else { throw Failure.unsupported }
+        let destination = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".mov")
+        exporter.outputFileType = .mov
+        exporter.outputURL = destination
+        exporter.metadata = []
+        await exporter.export()
+        guard exporter.status == .completed, !Task.isCancelled else {
+            try? FileManager.default.removeItem(at: destination)
+            if Task.isCancelled { throw CancellationError() }
+            throw Failure.exportFailed
+        }
+        return destination
+    }
+}

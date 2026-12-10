@@ -1,0 +1,94 @@
+import AVFoundation
+import WebKit
+import XCTest
+@testable import Fitness
+
+final class ExternalRecordingTests: XCTestCase {
+    func testInvitationAcceptsOnlyOneTimeTicketsFromTheConfiguredStation() throws {
+        let host = StationInvitation.host
+        let path = "/#pair/" + UUID().uuidString.lowercased() + "/" + UUID().uuidString.lowercased()
+        XCTAssertEqual(StationInvitation.parse("https://" + host + path)?.absoluteString, "https://" + host + path)
+        for invalid in ["http://" + host + path, "https://" + host + ".example.org" + path,
+                        "https://user@" + host + path, "https://" + host + ":8080" + path,
+                        "https://" + host + path + "/extra", "https://" + host + "/#station",
+                        "https://" + host + "/?next=x" + path, "file:///clip.mp4"] {
+            XCTAssertNil(StationInvitation.parse(invalid))
+        }
+    }
+
+    @MainActor
+    func testWebKitRecordingIsSavedSilentAndLinkedOnlyToItsWorkout() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = FitnessStore(stateURL: root.appending(path: "state.json"))
+        let draft = try XCTUnwrap(store.openWorkout(TrainingSession(name: "工位试录", exercises: []), withinPlan: false))
+        let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "camera-import", withExtension: "mp4"))
+        let bytes = try Data(contentsOf: fixture)
+        let fromCamera = AVURLAsset(url: fixture)
+        let audio = try await fromCamera.loadTracks(withMediaType: .audio)
+        XCTAssertFalse(audio.isEmpty)
+        let sent = expectation(description: "WebKit delivers the recording from the first-party blob")
+        var received: URL?
+        let delegate = StationBrowser.Coordinator(received: { url in received = url; sent.fulfill() },
+                                                  problem: { XCTFail($0); sent.fulfill() })
+        let web = WKWebView(frame: CGRect(x: 0,y: 0,width: 400,height: 600))
+        web.navigationDelegate = delegate
+        defer { delegate.stop(); web.navigationDelegate = nil }
+        let url = try XCTUnwrap(URL(string: "https://" + StationInvitation.host + "/"))
+        let html = """
+        <html><body><a id="clip" download="training.mp4">保存到健身日历</a>
+        <script>clip.href=URL.createObjectURL(new Blob([Uint8Array.from(atob('\(bytes.base64EncodedString())'),c=>c.charCodeAt(0))],{type:'video/mp4'}));</script>
+        </body></html>
+        """
+        web.loadSimulatedRequest(URLRequest(url: url), responseHTML: html)
+        var ready = false
+        for _ in 0..<100 {
+            if let value = try? await web.evaluateJavaScript("!!document.getElementById('clip')"), value as? Bool == true {
+                ready = true
+                break
+            }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        XCTAssertTrue(ready)
+        _ = try await web.evaluateJavaScript("document.getElementById('clip').click(); true")
+        await fulfillment(of: [sent], timeout: 16)
+        let downloaded = try XCTUnwrap(received)
+        defer { try? FileManager.default.removeItem(at: downloaded) }
+        XCTAssertEqual(try Data(contentsOf: downloaded), bytes)
+        let movie = try await ExternalRecording.silentMovie(from: downloaded)
+        defer { try? FileManager.default.removeItem(at: movie) }
+        XCTAssertFalse(store.saveClip(file: movie, station: ImportedExercise.bench.station, workoutID: UUID(), source: .gym))
+        XCTAssertTrue(store.saveClip(file: movie, station: ImportedExercise.bench.station, workoutID: draft.id, source: .gym))
+        let log = try XCTUnwrap(store.finishWorkout(draft.id))
+        let restored = FitnessStore(stateURL: root.appending(path: "state.json"))
+        let clip = try XCTUnwrap(restored.clips.first)
+        XCTAssertEqual(clip.source, .gym)
+        XCTAssertTrue(clip.canAnalyze)
+        XCTAssertEqual(clip.workoutID, log.id)
+        XCTAssertEqual(log.capturedClips, 1)
+        let saved = AVURLAsset(url: restored.clipURL(clip))
+        let afterAudio = try await saved.loadTracks(withMediaType: .audio)
+        let outputTracks = try await saved.loadTracks(withMediaType: .video)
+        let inputTracks = try await fromCamera.loadTracks(withMediaType: .video)
+        let a = try XCTUnwrap(outputTracks.first), b = try XCTUnwrap(inputTracks.first)
+        let exportedTransform = try await a.load(.preferredTransform)
+        let originalTransform = try await b.load(.preferredTransform)
+        XCTAssertTrue(afterAudio.isEmpty)
+        XCTAssertEqual(exportedTransform, originalTransform)
+        let duration = try await saved.load(.duration).seconds
+        XCTAssertEqual(duration, 1, accuracy: 0.1)
+    }
+
+    func testCorruptRecordingIsRejectedAndOtherExerciseIsPlaybackOnly() async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".mp4")
+        try Data("bad input".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        do {
+            let result = try await ExternalRecording.silentMovie(from: url)
+            try? FileManager.default.removeItem(at: result)
+            XCTFail("Corrupt video must not be imported")
+        } catch {}
+        let other = TrainingClip(station: ImportedExercise.other.station, workoutID: nil, source: .owned)
+        XCTAssertFalse(other.canAnalyze)
+    }
+}
