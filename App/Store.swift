@@ -13,6 +13,7 @@ struct AppData: Codable {
     var mealSelections: [String: String] = [:]
     var mealCity: MealCity?
     var mealShops: MealShopDirectory?
+    var personalMovements: [LibraryMovement]?
 }
 
 @MainActor
@@ -43,6 +44,31 @@ final class FitnessStore: ObservableObject {
 
     var profile: Athlete { data.profile ?? Athlete() }
     var plan: Plan { data.plan }
+    var movements: [LibraryMovement] { (data.personalMovements ?? []) + LibraryMovement.all }
+
+    func addPersonalMovement(_ move: LibraryMovement) -> String? {
+        let key = LibraryMovement.nameKey(move.name)
+        guard !key.isEmpty, move.name.count <= 48 else { return "动作名称请填写 1 至 48 个字。" }
+        guard move.cue.count <= 160 else { return "动作提示最多 160 个字。" }
+        guard LibraryMovement.units.contains(move.unit), LibraryMovement.areas.contains(move.area),
+              LibraryMovement.equipment.contains(move.gear) else { return "请选择部位、器械和记录单位。" }
+        guard !movements.contains(where: { LibraryMovement.nameKey($0.name) == key }) else {
+            return "动作库已有同名动作，可返回搜索并使用。"
+        }
+        guard mutate({ $0.personalMovements = [move] + ($0.personalMovements ?? []) }) else { return storageError }
+        return nil
+    }
+
+    func selectMovement(_ move: LibraryMovement, in workoutID: UUID) -> Int? {
+        guard var draft = data.workoutDraft, draft.id == workoutID else { return nil }
+        if let i = draft.session.exercises.firstIndex(where: { $0.name == move.name && $0.unit == move.unit }) {
+            draft.exerciseIndex = i
+        } else {
+            draft.exerciseIndex = draft.session.exercises.count
+            draft.session.exercises.append(move.exercise)
+        }
+        return mutate { $0.workoutDraft = draft } ? draft.exerciseIndex : nil
+    }
 
     func completeOnboarding(profile: Athlete, plan: Plan) {
         mutate { model in

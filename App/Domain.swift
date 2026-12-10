@@ -403,7 +403,7 @@ struct SetRecord: Codable, Equatable, Identifiable {
 struct WorkoutDraft: Codable, Equatable, Identifiable {
     let id: UUID
     let startedAt: Date
-    let session: TrainingSession
+    var session: TrainingSession
     let withinPlan: Bool
     var sets: [SetRecord] = []
     var exerciseIndex = 0

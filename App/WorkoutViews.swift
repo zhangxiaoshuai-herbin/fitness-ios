@@ -23,7 +23,10 @@ private struct WorkoutRecorder: View {
     @Environment(\.dismiss) private var dismiss
     let draft: WorkoutDraft
     private var workoutID: UUID { draft.id }
-    private var session: TrainingSession { draft.session }
+    private var session: TrainingSession {
+        guard let current = store.data.workoutDraft, current.id == draft.id else { return draft.session }
+        return current.session
+    }
     private var records: [SetRecord] { store.data.workoutDraft?.id == draft.id ? (store.data.workoutDraft?.sets ?? []) : [] }
     @State private var exerciseIndex = 0
     @State private var manualName = ""
@@ -68,6 +71,7 @@ private struct WorkoutRecorder: View {
                         }
                     }
                     .onChange(of: exerciseIndex) { _, _ in loadExercise() }
+                    Button("从动作库添加") { showMovements = true }
                 }
                 if exercise == nil {
                     Picker("记录单位", selection: $manualUnit) {
@@ -148,6 +152,13 @@ private struct WorkoutRecorder: View {
         .sheet(isPresented: $showCapture) { NavigationStack { CaptureView(workoutID: workoutID) } }
         .sheet(isPresented: $showMovements) {
             MovementPicker(actionTitle: "记录这个动作") { move in
+                if !session.exercises.isEmpty {
+                    if let index = store.selectMovement(move, in: workoutID) {
+                        exerciseIndex = index
+                        loadExercise()
+                    }
+                    return
+                }
                 manualName = move.name
                 manualUnit = move.unit
                 reps = move.startingAmount
