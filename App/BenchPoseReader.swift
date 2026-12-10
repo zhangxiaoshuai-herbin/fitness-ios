@@ -16,6 +16,12 @@ struct BenchCrop {
         rect = CGRect(x: center.x - size.width/2, y: center.y - size.height/2, width: size.width, height: size.height)
     }
 
+    private init(rect: CGRect) { self.rect = rect }
+
+    func expandedForClippedJoints() -> Self {
+        BenchCrop(rect: rect.insetBy(dx: -0.225 * rect.width, dy: -0.225 * rect.height))
+    }
+
     func pixels(_ image: CGImage) throws -> [UInt8] {
         let scale = 256 / rect.height
         var rgba = [UInt8](repeating: 0, count: 192 * 256 * 4)
@@ -44,6 +50,12 @@ private struct BenchJoint {
 
 private struct BenchPose {
     let joints: [BenchJoint]
+
+    var touchesCropEdge: Bool {
+        joints.contains { joint in
+            joint.score >= 0.35 && (joint.point.x < 8 || joint.point.x > 184 || joint.point.y < 10 || joint.point.y > 246)
+        }
+    }
 
     var torso: CGPoint? {
         let core = [5, 6, 11, 12].map { joints[$0] }
@@ -109,6 +121,8 @@ struct BenchArmTrack {
     private var previousTime: Double?
     private var lastVisible: Double?
     private(set) var longestGap = 0.0
+    private var returnOnset: Double?
+    private var returnPeak = 0.0
 
     mutating func add(_ value: (angle: Double, score: Double)?, at time: Double) {
         if let value {
@@ -121,8 +135,20 @@ struct BenchArmTrack {
             longestGap = max(longestGap, time - start)
         }
         previousTime = time
+        // The first extension threshold marks entry into the return, not always
+        // the top of the press. Refine the playback timestamp on this same arm.
+        if let onset = returnOnset {
+            if let value, time - onset <= 0.375, value.angle >= returnPeak - 3 {
+                if value.angle > returnPeak + 2, let previous = cycles.last {
+                    cycles[cycles.count-1] = ObservedCycle(start: previous.start, bent: previous.bent, end: time)
+                    returnPeak = value.angle
+                }
+            } else { returnOnset = nil }
+        }
         if counter.add(angle: value?.angle, at: time), let cycle = counter.lastCompletion {
             cycles.append(cycle)
+            returnOnset = time
+            returnPeak = value?.angle ?? 180
         }
     }
 
@@ -159,8 +185,17 @@ extension ClipPoseReader {
                       trace: ((String) -> Void)?,
                       progress: @escaping @Sendable (Double) async -> Void) async throws -> MotionReview {
         let started = ProcessInfo.processInfo.systemUptime
-        let selected = seed.people[index], crop = BenchCrop(person: selected, image: seed.image)
+        let selected = seed.people[index]
         let model = try BenchPoseModel()
+        var crop = BenchCrop(person: selected, image: seed.image)
+        var seedPixels = try crop.pixels(seed.image)
+        var seedPose = try model.pose(seedPixels)
+        if seedPose.touchesCropEdge {
+            // Enlarge only at selection, never when a different person enters.
+            crop = crop.expandedForClippedJoints()
+            seedPixels = try crop.pixels(seed.image)
+            seedPose = try model.pose(seedPixels)
+        }
         var leftArm = BenchArmTrack(), rightArm = BenchArmTrack()
         var samples = 0, end = seed.time, stop: TrackingStop?
         var anchor: CGPoint?, appearance: BenchAppearance?
@@ -179,7 +214,8 @@ extension ClipPoseReader {
             guard time > lastTime else { continue }
             lastTime = time
             let issue: TrackingStop? = try autoreleasepool {
-                let rgba = try crop.pixels(input), pose = try model.pose(rgba)
+                let rgba = time == seed.time ? seedPixels : try crop.pixels(input)
+                let pose = time == seed.time ? seedPose : try model.pose(rgba)
                 guard let torso = pose.torso, let current = BenchAppearance(rgba,at:torso) else {
                     if let trace {
                         let core = [5,6,11,12].map { String(describing: pose.joints[$0]) }
