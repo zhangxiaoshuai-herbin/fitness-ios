@@ -75,37 +75,44 @@ struct ClipPoseReader {
     }
 
     func analyze(seed: PoseFrame, index: Int, duration: Double,
+                 trace: ((String) -> Void)? = nil,
                  progress: @escaping @Sendable (Double) async -> Void) async throws -> MotionReview {
         let started = ProcessInfo.processInfo.systemUptime
+        guard seed.people.indices.contains(index) else { throw PoseSelectionError.overlappingPeople }
         let person = seed.people[index]
-        var previous = seed.association
+        var previous = seed
         var previousIndex = index
-        guard previous.isDistinct(index) else { throw PoseSelectionError.overlappingPeople }
+        guard seed.association.isDistinct(index) else { throw PoseSelectionError.overlappingPeople }
         let left = angle(person, side: .left, image: seed.image)
         let right = angle(person, side: .right, image: seed.image)
         let side: PoseSide = (left?.confidence ?? 0) >= (right?.confidence ?? 0) ? .left : .right
-        let sequence = VNSequenceRequestHandler()
-        let tracker = VNTrackObjectRequest(detectedObjectObservation: VNDetectedObjectObservation(boundingBox: person.box))
-        tracker.trackingLevel = .accurate
-        try sequence.perform([tracker], on: seed.image)
         var counter = MovementCycle()
         let initial = angle(person, side: side, image: seed.image)
         _ = counter.add(angle: initial?.angle, at: seed.time)
         var visible = initial == nil ? 0 : 1
         var samples = 1, end = seed.time, interrupted = false
         var cycles: [ObservedCycle] = []
-        var requested = seed.time + 0.25
-        while requested < duration - 0.12 {
+        let interval = 0.125
+        var requested = seed.time + interval
+        while requested < duration - 0.05 {
             let next = try await frame(requested)
+            requested += interval
             try Task.checkCancellation()
-            try sequence.perform([tracker], on: next.image)
+            guard next.time > previous.time else { continue }
+            let tracked = try trackingObservation(from: previous, index: previousIndex, to: next)
             let association = next.association
-            guard let tracked = tracker.results?.first as? VNDetectedObjectObservation, tracked.confidence >= 0.6,
-                  let match = previous.successor(of: previousIndex, in: association, tracked: tracked.boundingBox)
-            else { interrupted = true; break }
-            tracker.inputObservation = tracked
+            let match = tracked.flatMap { optical in
+                optical.confidence >= 0.6
+                    ? previous.association.successor(of: previousIndex, in: association, tracked: optical.boundingBox)
+                    : nil
+            }
+            if let trace {
+                let centers = next.people.map { String(describing: $0.torso.center) + " span=" + String(describing: $0.torso.span) }
+                trace("time=\(next.time) previous=\(previous.people[previousIndex].torso.center) confidence=\(tracked?.confidence ?? 0) tracked=\(String(describing: tracked?.boundingBox)) candidates=\(centers) chosen=\(String(describing: match))")
+            }
+            guard let match else { interrupted = true; break }
             let target = next.people[match]
-            previous = association
+            previous = next
             previousIndex = match
             end = next.time
             samples += 1
@@ -114,11 +121,27 @@ struct ClipPoseReader {
             if counter.add(angle: value?.angle, at: end), let cycle = counter.lastCompletion {
                 cycles.append(cycle)
             }
-            if samples.isMultiple(of: 4) { await progress(min(1, (end-seed.time)/max(0.25,duration-seed.time))) }
-            requested += 0.25
+            if samples.isMultiple(of: 4) { await progress(min(1, (end-seed.time)/max(interval,duration-seed.time))) }
         }
         return MotionReview(start: seed.time, end: end, completions: cycles.map(\.end),
                             visibleSamples: visible, samples: samples, interrupted: interrupted,
                             processingSeconds: ProcessInfo.processInfo.systemUptime - started, cycles: cycles)
+    }
+
+    // Start each optical match on the last torso confirmed by both Vision requests.
+    // Carrying the optical rectangle indefinitely lets it drift onto stationary equipment.
+    private func trackingObservation(from previous: PoseFrame, index: Int, to next: PoseFrame) throws -> VNDetectedObjectObservation? {
+        try autoreleasepool {
+            let box = previous.people[index].box
+            let seed = VNDetectedObjectObservation(boundingBox: box)
+            let tracker = VNTrackObjectRequest(detectedObjectObservation: seed)
+            tracker.trackingLevel = .accurate
+            let sequence = VNSequenceRequestHandler()
+            try sequence.perform([tracker], on: previous.image)
+            guard let initial = tracker.results?.first as? VNDetectedObjectObservation else { return nil }
+            tracker.inputObservation = initial
+            try sequence.perform([tracker], on: next.image)
+            return tracker.results?.first as? VNDetectedObjectObservation
+        }
     }
 }

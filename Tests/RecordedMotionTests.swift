@@ -41,7 +41,29 @@ final class RecordedMotionTests: XCTestCase {
         }.sorted { $0.distance < $1.distance }
         let chosen = try XCTUnwrap(choices.first, "Vision 没有在起始画面检测到训练者")
         XCTAssertLessThan(chosen.distance, 0.24, "检测到的人偏离人工标注的训练者")
-        let review = try await reader.analyze(seed: seed, index: chosen.index, duration: duration) { _ in }
+        var steps = [String]()
+        let review = try await reader.analyze(seed: seed, index: chosen.index, duration: duration,
+                                              trace: { steps.append($0) }) { _ in }
+        if review.interrupted || review.completions.count != completionWindows.count {
+            // Inspect all detected people, including the remainder after an interruption,
+            // without ever assigning these extra observations to the user's report.
+            for quarter in 0..<Int(ceil(duration * 4)) {
+                let time = Double(quarter) / 4
+                guard let frame = try? await reader.frame(time) else { continue }
+                let observed = frame.people.map { person -> String in
+                    let left = reader.angle(person, side: .left, image: frame.image)?.angle
+                    let right = reader.angle(person, side: .right, image: frame.image)?.angle
+                    return "\(person.torso.center) L=\(left.map { Int($0) } ?? -1) R=\(right.map { Int($0) } ?? -1)"
+                }
+                steps.append("probe time=\(frame.time) poses=\(observed)")
+            }
+            print("FITNESS_MOTION_LAST_MATCH \(name) " + (steps.last(where: { $0.hasPrefix("time=") }) ?? "no step"))
+            print("FITNESS_MOTION_POSES \(name) " + steps.filter { $0.hasPrefix("probe") }.joined(separator:" | "))
+        }
+        let diagnostics = XCTAttachment(string: steps.joined(separator: "\n"))
+        diagnostics.name = name + "-tracking.txt"
+        diagnostics.lifetime = .keepAlways
+        add(diagnostics)
         let encoded = try JSONEncoder().encode(review)
         let attachment = XCTAttachment(data: encoded, uniformTypeIdentifier: "public.json")
         attachment.name = name + "-review.json"

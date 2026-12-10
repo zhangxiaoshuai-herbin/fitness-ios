@@ -83,7 +83,7 @@ private struct WorkoutRecorder: View {
                 Stepper("本组 \(reps) \(unit)", value: $reps, in: 1...3600)
                 if !isTimed {
                     TextField("重量（kg，选填）", text: $weight).keyboardType(.decimalPad)
-                    Picker("记组后休息", selection: Binding(get: { store.data.restSeconds ?? 90 }, set: { store.setRestSeconds($0) })) {
+                    Picker("组间休息", selection: Binding(get: { store.data.restSeconds ?? 90 }, set: { store.setRestSeconds($0) })) {
                         Text("关闭").tag(0)
                         ForEach([30,60,90,120,180], id: \.self) { Text("\($0) 秒").tag($0) }
                     }
@@ -95,17 +95,11 @@ private struct WorkoutRecorder: View {
                 }.buttonStyle(ActionButton())
                     .disabled(!canRecord).opacity(canRecord ? 1 : 0.5)
             }
-            if let end = store.data.workoutDraft?.restEndsAt {
-                TimelineView(.periodic(from: .now, by: 1)) { tick in
-                    let seconds = Int(ceil(end.timeIntervalSince(tick.date)))
-                    if seconds > 0 {
-                        HStack {
-                            Label("组间休息 \(seconds) 秒", systemImage: "timer").monospacedDigit()
-                            Spacer()
-                            Button("跳过") { store.skipRest(in: workoutID) }
-                        }
-                    }
+            if isActive, let end = store.data.workoutDraft?.restEndsAt, end > .now {
+                RestCountdown(end: end) {
+                    store.skipRest(in: workoutID)
                 }
+                .id(end)
             }
             if !records.isEmpty {
                 Panel {
@@ -193,7 +187,8 @@ private struct WorkoutRecorder: View {
     private var isTimed: Bool { unit != "次" }
     private var previousSet: SetRecord? {
         guard !exerciseName.isEmpty else { return nil }
-        let matches: (SetRecord) -> Bool = { $0.exercise == exerciseName && $0.unit == unit }
+        let name = LibraryMovement.recordName(exerciseName)
+        let matches: (SetRecord) -> Bool = { LibraryMovement.recordName($0.exercise) == name && $0.unit == unit }
         guard let log = store.data.logs.first(where: { $0.sets.contains(where: matches) }) else { return nil }
         let previous = log.sets.filter(matches)
         return previous[min(records.filter(matches).count, previous.count - 1)]
@@ -209,6 +204,37 @@ private struct WorkoutRecorder: View {
     private func finish() {
         guard saved == nil, canFinish else { return }
         saved = store.finishWorkout(workoutID)
+    }
+}
+
+private struct RestCountdown: View {
+    let end: Date
+    let skip: () -> Void
+    @State private var expired = false
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        let now = Date.now
+        Group {
+            if !expired && now < end {
+                HStack {
+                    Label("组间休息", systemImage: "timer")
+                    Text(timerInterval: now...end, countsDown: true, showsHours: false)
+                        .monospacedDigit()
+                        .foregroundStyle(Ink.accent)
+                    Spacer()
+                    Button("跳过休息", action: skip)
+                }
+            }
+        }
+        .task(id: phase) {
+            guard phase == .active else { return }
+            let remaining = end.timeIntervalSinceNow
+            if remaining > 0 {
+                do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+            }
+            expired = true
+        }
     }
 }
 

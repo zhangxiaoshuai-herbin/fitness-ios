@@ -3,6 +3,13 @@ import SwiftUI
 struct LibraryMovement: Decodable, Identifiable {
     let name, area, gear, aliases, cue, unit: String
     var id: String { name }
+    static func recordName(_ name: String) -> String {
+        switch name {
+        case "俯卧 Y 提拉": return "俯卧Y提拉"
+        case "提踵": return "站姿提踵"
+        default: return name
+        }
+    }
     var startingAmount: Int { unit == "秒" ? 20 : unit == "分钟" ? 15 : 8 }
     var exercise: Exercise {
         Exercise(name: name, reps: startingAmount, timed: unit != "次", timeUnit: unit)

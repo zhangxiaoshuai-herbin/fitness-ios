@@ -96,12 +96,12 @@ struct Plan: Codable, Equatable {
         let squat = profile.equipment == .dumbbell ? "哑铃杯式深蹲" : "徒手深蹲"
         let push = profile.equipment == .gym ? "器械推胸" : "斜面俯卧撑"
         let pull = profile.equipment == .gym ? "高位下拉" :
-            (profile.equipment == .dumbbell ? "单臂哑铃划船" : "俯卧 Y 提拉")
+            (profile.equipment == .dumbbell ? "单臂哑铃划船" : "俯卧Y提拉")
         let hinge = profile.equipment == .bodyweight ? "臀桥" : "哑铃罗马尼亚硬拉"
         let count = profile.minutes <= 20 || profile.experience == .beginner ? 2 : 3
         let full = [squat, push, pull, hinge]
         let upper = [push, pull, "上举练习"]
-        let lower = [squat, hinge, "提踵"]
+        let lower = [squat, hinge, "站姿提踵"]
         let week = Weekday.allCases
         let available = week.indices.filter { days.contains(week[$0]) }
         func distance(_ a: Int, _ b: Int) -> Int { min(abs(a-b), 7-abs(a-b)) }
@@ -259,7 +259,12 @@ struct MotionReview: Codable, Equatable {
         end - start >= 1 && samples > 0 && Double(visibleSamples)/Double(samples) >= 0.6
     }
     var headline: String {
-        hasUsableCoverage ? "识别到 \(completions.count) 次完整往返" : "有效画面不足，建议回看录像"
+        if interrupted {
+            guard hasUsableCoverage, !completions.isEmpty else { return "跟踪中断，本组次数待核对" }
+            return "中断前确认 \(completions.count) 次完整往返"
+        }
+        guard hasUsableCoverage else { return "有效画面不足，建议回看录像" }
+        return completions.isEmpty ? "所选片段未识别到完整往返" : "所选片段识别到 \(completions.count) 次完整往返"
     }
 }
 

@@ -2,6 +2,12 @@ import XCTest
 @testable import Fitness
 
 final class PoseAssociationTests: XCTestCase {
+    func testInterruptedAnalysisDescribesOnlyObservedRepetitions() {
+        let missing = MotionReview(start: 0, end: 2.5, completions: [], visibleSamples: 11, samples: 11, interrupted: true)
+        XCTAssertEqual(missing.headline, "跟踪中断，本组次数待核对")
+        let partial = MotionReview(start: 2, end: 5, completions: [4], visibleSamples: 11, samples: 11, interrupted: true)
+        XCTAssertEqual(partial.headline, "中断前确认 1 次完整往返")
+    }
     func testAnglesUseDegreesAndIgnoreCoincidentJoints() throws {
         let a = CGPoint(x: 10, y: 10), joint = CGPoint(x: 20, y: 10)
         XCTAssertEqual(try XCTUnwrap(JointGeometry.angle(from: a, through: joint, to: CGPoint(x: 20, y: 35))), 90, accuracy: 1e-8)

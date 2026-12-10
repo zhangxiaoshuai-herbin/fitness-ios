@@ -103,10 +103,17 @@ final class FitnessStore: ObservableObject {
         }
     }
 
-    func setRestSeconds(_ seconds: Int) {
-        _ = mutate {
-            $0.restSeconds = seconds
-            if seconds == 0 { $0.workoutDraft?.restEndsAt = nil }
+    func setRestSeconds(_ seconds: Int, now: Date = .now) {
+        guard seconds >= 0 else { return }
+        _ = mutate { model in
+            let previousSeconds = model.restSeconds ?? 90
+            model.restSeconds = seconds
+            guard seconds > 0, let end = model.workoutDraft?.restEndsAt, end > now else {
+                model.workoutDraft?.restEndsAt = nil
+                return
+            }
+            let adjustedEnd = end.addingTimeInterval(Double(seconds) - Double(previousSeconds))
+            model.workoutDraft?.restEndsAt = adjustedEnd > now ? adjustedEnd : nil
         }
     }
 
