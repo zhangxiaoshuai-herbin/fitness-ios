@@ -39,7 +39,9 @@ struct CommunityBrowser: UIViewRepresentable {
         content.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: "communityDraft")
         let bootstrap = """
         if (location.origin === 'https://\(StationInvitation.host)' && ['/', '/index.html'].includes(location.pathname)) {
-          document.documentElement.dataset.fitnessCommunity = '\(draft == nil ? "feed" : "draft")';
+          window.fitnessCommunitySurface = '\(draft == nil ? "feed" : "draft")';
+          const mark = () => { document.documentElement.dataset.fitnessCommunity = window.fitnessCommunitySurface; };
+          if (document.documentElement) mark(); else document.addEventListener('DOMContentLoaded', mark, {once:true});
           if (location.hash !== '#feed') location.replace('#feed');
         }
         """

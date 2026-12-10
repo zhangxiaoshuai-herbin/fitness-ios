@@ -2,6 +2,29 @@ import XCTest
 
 final class TrainingFlowTests: XCTestCase {
     @MainActor
+    func testLocalJournalCanOpenCommunityDraftAndReturnWithoutPublishing() {
+        let app = XCUIApplication()
+        app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
+        app.launch()
+        app.buttons["先逛逛"].tap()
+        app.tabBars.buttons["社区"].tap()
+        app.buttons["本机手记"].tap()
+        app.buttons["写一条训练心得"].tap()
+        let text = app.textViews["训练心得"]
+        text.tap()
+        text.typeText("Today")
+        let save = app.buttons["保存到本机"]
+        if !save.isHittable { app.swipeUp() }
+        save.tap()
+        XCTAssertTrue(app.staticTexts["Today"].waitForExistence(timeout: 10))
+        app.buttons["心得选项"].first.tap()
+        app.buttons["发到社区"].tap()
+        XCTAssertTrue(app.navigationBars["发布训练心得"].waitForExistence(timeout: 10))
+        app.navigationBars.buttons["完成"].tap()
+        XCTAssertTrue(app.staticTexts["Today"].waitForExistence(timeout: 10))
+    }
+
+    @MainActor
     func testExternalCameraSourcesOpenFromActiveWorkout() {
         continueAfterFailure = false
         let app = XCUIApplication()
