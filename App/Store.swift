@@ -251,6 +251,7 @@ final class FitnessStore: ObservableObject {
     }
 
     func analysisLabel(for clip: TrainingClip) -> String {
+        if let count = clip.confirmedRepetitions { return "本人核对 · \(count) 次" }
         if analyzingClip == clip.id { return "正在分析 · " + analysisProgress.formatted(.percent.precision(.fractionLength(0))) }
         if let failure = analysisFailures[clip.id] { return failure }
         return clip.review?.headline ?? "点选训练者，分析本段动作"
@@ -259,6 +260,12 @@ final class FitnessStore: ObservableObject {
     func saveReview(_ review: MotionReview, for id: UUID) -> Bool {
         guard let index = clips.firstIndex(where: { $0.id == id }) else { return false }
         return mutate { $0.clips?[index].review = review }
+    }
+
+    func confirmRepetitions(_ count: Int?, for id: UUID) -> Bool {
+        guard count.map({ (0...999).contains($0) }) ?? true,
+              let index = clips.firstIndex(where: { $0.id == id }) else { return false }
+        return mutate { $0.clips?[index].confirmedRepetitions = count }
     }
 
     private func cleanUnusedClips() {

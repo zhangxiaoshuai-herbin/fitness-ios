@@ -20,11 +20,16 @@ final class ClipAnalysisJobTests: XCTestCase {
         })
         XCTAssertNil(store.startAnalysis(for: clip.id) { _ in review })
         XCTAssertEqual(store.analyzingClip, clip.id)
+        XCTAssertFalse(store.confirmRepetitions(-1, for: clip.id))
+        XCTAssertTrue(store.confirmRepetitions(3, for: clip.id))
         XCTAssertEqual(store.finishWorkout(draft.id)?.id, draft.id)
         await job.value
         XCTAssertNil(store.analyzingClip)
         let reopened = FitnessStore(stateURL: state)
         XCTAssertEqual(reopened.clips.first?.review, review)
+        XCTAssertEqual(reopened.clips.first?.confirmedRepetitions, 3)
+        XCTAssertTrue(reopened.confirmRepetitions(nil, for: clip.id))
+        XCTAssertNil(reopened.clips.first?.confirmedRepetitions)
         XCTAssertEqual(reopened.clips.first?.workoutID, reopened.data.logs.first?.id)
     }
 

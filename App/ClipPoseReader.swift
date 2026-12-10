@@ -90,7 +90,8 @@ struct ClipPoseReader {
         let initial = angle(person, side: side, image: seed.image)
         _ = counter.add(angle: initial?.angle, at: seed.time)
         var visible = initial == nil ? 0 : 1
-        var samples = 1, end = seed.time, interrupted = false
+        var samples = 1, end = seed.time
+        var stopReason: TrackingStop?
         var cycles: [ObservedCycle] = []
         let interval = 0.125
         var requested = seed.time + interval
@@ -110,7 +111,12 @@ struct ClipPoseReader {
                 let centers = next.people.map { String(describing: $0.torso.center) + " span=" + String(describing: $0.torso.span) }
                 trace("time=\(next.time) previous=\(previous.people[previousIndex].torso.center) confidence=\(tracked?.confidence ?? 0) tracked=\(String(describing: tracked?.boundingBox)) candidates=\(centers) chosen=\(String(describing: match))")
             }
-            guard let match else { interrupted = true; break }
+            guard let match else {
+                if next.people.isEmpty { stopReason = .personMissing }
+                else if (tracked?.confidence ?? 0) < 0.6 { stopReason = .weakTrack }
+                else { stopReason = .uncertainMatch }
+                break
+            }
             let target = next.people[match]
             previous = next
             previousIndex = match
@@ -124,8 +130,9 @@ struct ClipPoseReader {
             if samples.isMultiple(of: 4) { await progress(min(1, (end-seed.time)/max(interval,duration-seed.time))) }
         }
         return MotionReview(start: seed.time, end: end, completions: cycles.map(\.end),
-                            visibleSamples: visible, samples: samples, interrupted: interrupted,
-                            processingSeconds: ProcessInfo.processInfo.systemUptime - started, cycles: cycles)
+                            visibleSamples: visible, samples: samples, interrupted: stopReason != nil,
+                            processingSeconds: ProcessInfo.processInfo.systemUptime - started,
+                            cycles: cycles, stopReason: stopReason)
     }
 
     // Start each optical match on the last torso confirmed by both Vision requests.

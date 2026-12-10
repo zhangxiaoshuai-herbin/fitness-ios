@@ -12,6 +12,9 @@ struct ClipAnalysisView: View {
     private var analyzing: Bool { store.analyzingClip == clip.id }
     @State private var message: String?
     @State private var reselecting = false
+    @State private var editingCount = false
+    @State private var enteredCount = ""
+    private var confirmed: Int? { store.clips.first { $0.id == clip.id }?.confirmedRepetitions }
     private var choosing: Bool { review == nil || reselecting }
     private var review: MotionReview? { store.clips.first { $0.id == clip.id }?.review }
     var body: some View {
@@ -21,7 +24,7 @@ struct ClipAnalysisView: View {
                     Text(review.headline).font(.title2.bold())
                     Text("片段 \(stamp(review.start))–\(stamp(review.end)) · 关节可见 \(review.visibleSamples)/\(review.samples) 帧")
                         .font(.footnote).foregroundStyle(Ink.muted)
-                    Text(review.interrupted ? "训练者被遮挡或与旁人难以区分，统计到最后一次确认的位置。" : "已分析至片段结尾。可回看录像核对次数。")
+                    Text(review.stopReason?.guidance ?? (review.interrupted ? "跟踪到最后一次确认的位置。可回看中断处核对次数。" : "已分析至片段结尾。可回看录像核对次数。"))
                     if let seconds = review.processingSeconds {
                         Text("本机分析用时 " + seconds.formatted(.number.precision(.fractionLength(1))) + " 秒")
                             .font(.footnote).foregroundStyle(Ink.muted)
@@ -67,6 +70,14 @@ struct ClipAnalysisView: View {
                 }
             }
             if let failure = store.analysisFailures[clip.id] { Text(failure).foregroundStyle(Ink.warning) }
+            Panel {
+                if let confirmed { Text("本人核对 · \(confirmed) 次").font(.headline) }
+                NavigationLink("回看整段录像") { ClipPlayer(url: store.clipURL(clip), startTime: 0) }
+                Button(confirmed == nil ? "手动核对本段次数" : "修改核对次数") {
+                    enteredCount = confirmed.map(String.init) ?? ""
+                    editingCount = true
+                }
+            }
             if analyzing {
                 ProgressView("正在分析，可以返回继续训练", value: store.analysisProgress)
                 Button("取消分析") { store.cancelAnalysis(for: clip.id) }.buttonStyle(ActionButton(prominent: false))
@@ -111,6 +122,23 @@ struct ClipAnalysisView: View {
                 Button("重新选择训练者") { reselecting = true }.buttonStyle(ActionButton(prominent: false))
             }
         }.navigationTitle("训练录像分析")
+        .sheet(isPresented: $editingCount) {
+            NavigationStack {
+                Form {
+                    TextField("实际完成次数", text: $enteredCount).keyboardType(.numberPad)
+                    Text("核对结果保存在这段录像中。已手记的组数和重量单独统计。").font(.footnote)
+                    Button("保存核对结果") {
+                        if let count = Int(enteredCount), store.confirmRepetitions(count, for: clip.id) { editingCount = false }
+                    }.disabled(Int(enteredCount).map { !(0...999).contains($0) } ?? true)
+                    if confirmed != nil {
+                        Button("清除核对次数", role: .destructive) {
+                            if store.confirmRepetitions(nil, for: clip.id) { editingCount = false }
+                        }
+                    }
+                }.navigationTitle("核对录像次数")
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { editingCount = false } } }
+            }
+        }
         .task(id: choosing && !analyzing ? seedTime : nil) {
             guard choosing && !analyzing else { return }
             selection = nil; seed = nil; message = nil

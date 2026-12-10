@@ -224,6 +224,19 @@ struct TrainingClip: Codable, Equatable, Identifiable {
     let station: String
     let workoutID: UUID?
     var review: MotionReview?
+    var confirmedRepetitions: Int?
+}
+
+enum TrackingStop: String, Codable {
+    case personMissing, weakTrack, uncertainMatch
+
+    var guidance: String {
+        switch self {
+        case .personMissing: "画面中未能定位训练者。请回看到中断处，检查躯干是否被器械遮挡。"
+        case .weakTrack: "画面跟踪置信度不足。请回看到中断处，检查光线、拍摄距离和镜头晃动。"
+        case .uncertainMatch: "前后画面无法确认是同一人。请在人物轮廓分开、躯干清楚的位置重新选择。"
+        }
+    }
 }
 
 struct MotionReview: Codable, Equatable {
@@ -235,6 +248,7 @@ struct MotionReview: Codable, Equatable {
     let interrupted: Bool
     var processingSeconds: Double?
     var cycles: [ObservedCycle]?
+    var stopReason: TrackingStop?
 
     func playbackStart(for index: Int) -> Double {
         guard completions.indices.contains(index) else { return start }
