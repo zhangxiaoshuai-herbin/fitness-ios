@@ -5,6 +5,12 @@ import WebKit
 struct StationBrowser: UIViewRepresentable {
     // Reuse the private-site login when a QR expires during sign-in. Everything is in memory.
     @MainActor private static var session: WKWebsiteDataStore?
+    @MainActor static var accountSession: WKWebsiteDataStore {
+        if let session { return session }
+        let fresh = WKWebsiteDataStore.nonPersistent()
+        session = fresh
+        return fresh
+    }
     @MainActor static func clearSession() { session = nil }
     let invitation: URL
     let received: (URL) -> Void
@@ -13,8 +19,7 @@ struct StationBrowser: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(received: received, problem: problem) }
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
-        if Self.session == nil { Self.session = .nonPersistent() }
-        if let session = Self.session { configuration.websiteDataStore = session }
+        configuration.websiteDataStore = Self.accountSession
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
         let label = """

@@ -159,13 +159,35 @@ struct DietSettings: View {
 
 struct CommunityView: View {
     @EnvironmentObject private var store: FitnessStore
+    @State private var local = false
     @State private var composing = false
     @State private var sharing: Post?
+    @State private var publishing: Post?
     @State private var deleteID: UUID?
 
     var body: some View {
+        VStack(spacing: 0) {
+            Picker("社区内容", selection: $local) {
+                Text("社区动态").tag(false)
+                Text("本机手记").tag(true)
+            }.pickerStyle(.segmented).padding(.horizontal).padding(.bottom, 6)
+            if local { journal } else { CommunityTimeline() }
+        }
+        .background(Ink.background)
+        .navigationTitle("社区")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $publishing) { post in
+            NavigationStack {
+                CommunityTimeline(draft: CommunityDraft(post: post, photoURL: post.hasPhoto == true ? store.photoURL(for: post) : nil))
+                    .navigationTitle("发布训练心得")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { publishing = nil } } }
+            }
+        }
+    }
+
+    private var journal: some View {
         Screen {
-            Text("照片和心得先存入本机，由你选择分享给谁。").font(.subheadline).foregroundStyle(Ink.muted)
             Button("写一条训练心得") { composing = true }.buttonStyle(ActionButton())
             if store.data.posts.isEmpty {
                 EmptyMessage(title: "还没有训练心得", message: "可以记录今天练了什么，或从训练报告附上一张训练卡。", icon: "text.bubble")
@@ -176,7 +198,8 @@ struct CommunityView: View {
                         Text(TodayView.dateLabel(post.date)).font(.caption).foregroundStyle(Ink.muted)
                         Spacer()
                         SwiftUI.Menu {
-                            Button("分享图文") { sharing = post }
+                            Button("发到社区") { publishing = post }
+                            Button("系统分享") { sharing = post }
                             Button("删除心得", role: .destructive) { deleteID = post.id }
                         } label: {
                             Image(systemName: "ellipsis").frame(minWidth: 44, minHeight: 44)
@@ -192,7 +215,6 @@ struct CommunityView: View {
                 }
             } }
         }
-        .navigationTitle("社区")
         .sheet(isPresented: $composing) { NavigationStack { PostEditor() } }
         .sheet(item: $sharing) { post in
             JournalShare(post: post, photo: post.hasPhoto == true ? store.photoURL(for: post) : nil)
@@ -329,12 +351,12 @@ private struct PrivacyView: View {
             }
             Panel {
                 Text("照片与分享").font(.headline)
-                Text("从系统相册选图后，应用保存一份缩小的照片副本。只有你在心得菜单中操作系统分享面板时，所选图文才会交给你指定的接收方。")
+                Text("从系统相册选图后，应用保存一份缩小的照片副本。本机手记里的「发到社区」可以预览和编辑所选图文。确认发布后，有社区访问权限的人可以查看昵称和图文。也可以通过系统分享面板自行选择接收方。")
             }
             Panel {
                 Text("管理本机数据").font(.headline)
                 Text("\(store.data.logs.count) 次训练 · \(store.clips.count) 段录像 · \(store.data.posts.count) 条心得")
-                Text("可在训练历史、录像库和心得菜单中逐项删除。清空会同时重置计划、身体资料和饮食偏好。")
+                Text("可在训练历史、录像库和心得菜单中逐项删除。清空会同时重置计划、身体资料和饮食偏好。已经发布的笔记可在社区动态里打开并点「撤下笔记」。")
                 Button("清空本机训练数据", role: .destructive) { confirming = true }
             }
         }.navigationTitle("隐私与本机数据")
