@@ -110,7 +110,8 @@ final class FitnessStore: ObservableObject {
 
     func openWorkout(_ session: TrainingSession, withinPlan: Bool) -> WorkoutDraft? {
         if let current = data.workoutDraft { return current }
-        let draft = WorkoutDraft(id: UUID(), startedAt: .now, session: session, withinPlan: withinPlan)
+        let draft = WorkoutDraft(id: UUID(), startedAt: .now, session: session, withinPlan: withinPlan,
+                                 plannedExercises: withinPlan ? session.exercises : nil)
         return mutate { $0.workoutDraft = draft } ? draft : nil
     }
 
@@ -165,7 +166,8 @@ final class FitnessStore: ObservableObject {
         guard !draft.sets.isEmpty || count > 0 else { return nil }
         let planned = draft.withinPlan && plan.session(on: draft.startedAt, today: draft.startedAt)?.id == draft.session.id
         let log = WorkoutLog(id: id, date: draft.startedAt, name: draft.session.name, sets: draft.sets,
-                             withinPlan: planned, capturedClips: count, finishedAt: now)
+                             withinPlan: planned, capturedClips: count, finishedAt: now,
+                             plannedExercises: draft.plannedExercises)
         let saved = mutate {
             $0.logs.insert(log, at: 0)
             $0.workoutDraft = nil

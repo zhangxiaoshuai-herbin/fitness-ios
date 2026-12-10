@@ -497,6 +497,7 @@ struct WorkoutDraft: Codable, Equatable, Identifiable {
     var sets: [SetRecord] = []
     var exerciseIndex = 0
     var restEndsAt: Date?
+    var plannedExercises: [Exercise]?
 }
 
 struct WorkoutLog: Codable, Equatable, Identifiable {
@@ -507,6 +508,7 @@ struct WorkoutLog: Codable, Equatable, Identifiable {
     let withinPlan: Bool
     var capturedClips: Int?
     var finishedAt: Date?
+    var plannedExercises: [Exercise]?
 
     var repetitions: Int { sets.filter { $0.timed != true }.reduce(0) { $0 + $1.reps } }
     var activityMinutes: Int { sets.filter { $0.unit == "分钟" }.reduce(0) { $0 + $1.reps } }

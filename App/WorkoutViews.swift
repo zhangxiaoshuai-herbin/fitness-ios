@@ -280,10 +280,25 @@ struct ReportView: View {
                         .font(.footnote).foregroundStyle(Ink.muted)
                 }
             }
-            ForEach(exercises, id: \.self) { exercise in
+            let review = TrainingReview(log: log, history: store.data.logs)
+            if let next = review.next {
                 Panel {
-                    Text(exercise).font(.headline)
-                    let entries = log.sets.filter { $0.exercise == exercise }
+                    Text("下次训练参考").font(.headline)
+                    Text(next).font(.subheadline)
+                }
+            }
+            ForEach(review.rows) { row in
+                Panel {
+                    Text(row.id.name).font(.headline)
+                    if let target = row.target {
+                        Text("开练时的计划 · " + target.label(unit: row.id.unit)).font(.subheadline)
+                    }
+                    Text("本次手记 · " + row.actual.label(unit: row.id.unit)).font(.subheadline)
+                    if let previous = row.prior, let date = row.priorDate {
+                        Text("上次（" + TodayView.dateLabel(date) + "）· " + previous.label(unit: row.id.unit))
+                            .font(.footnote).foregroundStyle(Ink.muted)
+                    }
+                    let entries = log.sets.filter { TrainingReview.Action($0.exercise, $0.unit) == row.id }
                     ForEach(entries.indices, id: \.self) { index in
                         let record = entries[index]
                         HStack {
@@ -306,6 +321,18 @@ struct ReportView: View {
                             ChoiceRow(title: clip.station, subtitle: clip.canAnalyze ? store.analysisLabel(for: clip) : "回看整段录像",
                                       icon: "figure.strengthtraining.traditional")
                         }.buttonStyle(.plain)
+                        if let motion = clip.review {
+                            if let stop = motion.stopReason {
+                                Text(stop.guidance).font(.footnote).foregroundStyle(Ink.muted)
+                            } else if motion.needsCoverageReview || !motion.hasUsableCoverage {
+                                Text("请回看并核对整组次数。下次拍摄前先试做一次，检查同侧关节是否全程入画。")
+                                    .font(.footnote).foregroundStyle(Ink.muted)
+                            } else if !motion.interrupted, let tempo = motion.tempo, tempo.longest - tempo.shortest >= 0.5 {
+                                NavigationLink("回看第 \(tempo.longestIndex + 1) 次 · 本组往返用时最长") {
+                                    ClipPlayer(url: store.clipURL(clip), startTime: motion.playbackStart(for: tempo.longestIndex))
+                                }
+                            }
+                        }
                     }
                 }
                 NavigationLink { ClipLibrary(workoutID: log.id) } label: { Text("回看本次录像") }
@@ -320,12 +347,6 @@ struct ReportView: View {
             if presented { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
         }
         .sheet(isPresented: $showShare) { NavigationStack { PostEditor(workout: log) } }
-    }
-
-    private var exercises: [String] {
-        log.sets.reduce(into: [String]()) { names, record in
-            if !names.contains(record.exercise) { names.append(record.exercise) }
-        }
     }
 
     private func metric(_ value: Int, _ label: String) -> some View {
