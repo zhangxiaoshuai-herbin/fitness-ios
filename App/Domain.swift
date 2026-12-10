@@ -228,10 +228,11 @@ struct TrainingClip: Codable, Equatable, Identifiable {
 }
 
 enum TrackingStop: String, Codable {
-    case personMissing, weakTrack, uncertainMatch
+    case personMissing, weakTrack, uncertainMatch, inconsistentArms
 
     var guidance: String {
         switch self {
+        case .inconsistentArms: "两侧手臂的往返次数不一致，请回看整组录像核对次数。"
         case .personMissing: "画面中未能定位训练者。请回看到中断处，检查躯干是否被器械遮挡。"
         case .weakTrack: "画面跟踪置信度不足。请回看到中断处，检查光线、拍摄距离和镜头晃动。"
         case .uncertainMatch: "前后画面无法确认是同一人。请在人物轮廓分开、躯干清楚的位置重新选择。"
@@ -249,6 +250,12 @@ struct MotionReview: Codable, Equatable {
     var processingSeconds: Double?
     var cycles: [ObservedCycle]?
     var stopReason: TrackingStop?
+    var longestJointGap: Double?
+
+    var needsCoverageReview: Bool {
+        guard samples > 0, !interrupted else { return false }
+        return Double(visibleSamples) / Double(samples) < 0.85 || (longestJointGap ?? 0) >= 0.375
+    }
 
     func playbackStart(for index: Int) -> Double {
         guard completions.indices.contains(index) else { return start }
@@ -273,11 +280,15 @@ struct MotionReview: Codable, Equatable {
         end - start >= 1 && samples > 0 && Double(visibleSamples)/Double(samples) >= 0.6
     }
     var headline: String {
+        if stopReason == .inconsistentArms { return "两侧计数不一致，本组待核对" }
         if interrupted {
             guard hasUsableCoverage, !completions.isEmpty else { return "跟踪中断，本组次数待核对" }
             return "中断前确认 \(completions.count) 次完整往返"
         }
         guard hasUsableCoverage else { return "有效画面不足，建议回看录像" }
+        if needsCoverageReview {
+            return completions.isEmpty ? "关节画面有缺失，本组次数待核对" : "可见片段确认 \(completions.count) 次，整组待核对"
+        }
         return completions.isEmpty ? "所选片段未识别到完整往返" : "所选片段识别到 \(completions.count) 次完整往返"
     }
 }

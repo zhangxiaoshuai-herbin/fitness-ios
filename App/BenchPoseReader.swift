@@ -99,6 +99,39 @@ private final class BenchPoseModel {
     }
 }
 
+/// Each elbow has its own cycle state. Visibility across the observed interval
+/// decides which track supplies the report, independently of its rep count.
+struct BenchArmTrack {
+    private var counter = MovementCycle()
+    private(set) var cycles: [ObservedCycle] = []
+    private(set) var visible = 0
+    private var confidenceSum = 0.0
+    private var previousTime: Double?
+    private var lastVisible: Double?
+    private(set) var longestGap = 0.0
+
+    mutating func add(_ value: (angle: Double, score: Double)?, at time: Double) {
+        if let value {
+            visible += 1
+            confidenceSum += value.score
+            lastVisible = time
+        } else {
+            let start = lastVisible ?? previousTime ?? time
+            lastVisible = start
+            longestGap = max(longestGap, time - start)
+        }
+        previousTime = time
+        if counter.add(angle: value?.angle, at: time), let cycle = counter.lastCompletion {
+            cycles.append(cycle)
+        }
+    }
+
+    func preferred(over other: Self) -> Bool {
+        if visible != other.visible { return visible > other.visible }
+        return confidenceSum >= other.confidenceSum
+    }
+}
+
 /// Compare the user's shirt at several locations relative to the original torso.
 /// The reference is fixed throughout a set, so gradual drift cannot replace it.
 private struct BenchAppearance {
@@ -128,9 +161,9 @@ extension ClipPoseReader {
         let started = ProcessInfo.processInfo.systemUptime
         let selected = seed.people[index], crop = BenchCrop(person: selected, image: seed.image)
         let model = try BenchPoseModel()
-        var counter = MovementCycle(), cycles: [ObservedCycle] = []
-        var samples = 0, visible = 0, end = seed.time, stop: TrackingStop?
-        var anchor: CGPoint?, appearance: BenchAppearance?, left = true
+        var leftArm = BenchArmTrack(), rightArm = BenchArmTrack()
+        var samples = 0, end = seed.time, stop: TrackingStop?
+        var anchor: CGPoint?, appearance: BenchAppearance?
         trace?("bench crop in source pixels=\(crop.rect), dimensions=\(seed.image.width)x\(seed.image.height)")
         var requested = seed.time
         var lastTime = -Double.infinity
@@ -159,7 +192,6 @@ extension ClipPoseReader {
                           !seed.people.indices.contains(where:{ $0 != index && seed.people[$0].box.contains(at) }) else { return .uncertainMatch }
                     anchor = torso
                     appearance = current
-                    left = (pose.arm(true)?.score ?? 0) >= (pose.arm(false)?.score ?? 0)
                 }
                 // Reject people overlapping the selected torso, including a spotter
                 // entering from outside the fixed crop.
@@ -172,11 +204,10 @@ extension ClipPoseReader {
                 if overOwner.count > 1 { return .uncertainMatch }
                 if let box = overOwner.first, box.maxY > owner.y + crop.rect.height/CGFloat(input.height)*0.45,
                    box.height > crop.rect.height/CGFloat(input.height)*0.8 { return .uncertainMatch }
-                let value = pose.arm(left)
+                leftArm.add(pose.arm(true), at: time)
+                rightArm.add(pose.arm(false), at: time)
                 samples += 1
                 end = time
-                if value != nil { visible += 1 }
-                if counter.add(angle:value?.angle,at:time), let cycle = counter.lastCompletion { cycles.append(cycle) }
                 return nil
             }
             if let issue {
@@ -186,8 +217,13 @@ extension ClipPoseReader {
             }
             if samples.isMultiple(of:4) { await progress((end-seed.time)/max(0.125,duration-seed.time)) }
         }
-        return MotionReview(start:seed.time,end:end,completions:cycles.map(\.end),visibleSamples:visible,samples:samples,
+        let arm = leftArm.preferred(over: rightArm) ? leftArm : rightArm
+        let conflicting = samples >= 8 && min(leftArm.visible,rightArm.visible) >= Int(ceil(Double(samples) * 0.9))
+            && leftArm.cycles.count != rightArm.cycles.count
+        let cycles = conflicting ? [] : arm.cycles
+        if conflicting && stop == nil { stop = .inconsistentArms }
+        return MotionReview(start:seed.time,end:end,completions:cycles.map(\.end),visibleSamples:arm.visible,samples:samples,
                             interrupted:stop != nil,processingSeconds:ProcessInfo.processInfo.systemUptime-started,
-                            cycles:cycles,stopReason:stop)
+                            cycles:cycles,stopReason:stop,longestJointGap:arm.longestGap)
     }
 }

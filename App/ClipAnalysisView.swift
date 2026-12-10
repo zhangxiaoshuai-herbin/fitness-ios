@@ -25,6 +25,10 @@ struct ClipAnalysisView: View {
                     Text("片段 \(stamp(review.start))–\(stamp(review.end)) · 关节可见 \(review.visibleSamples)/\(review.samples) 帧")
                         .font(.footnote).foregroundStyle(Ink.muted)
                     Text(review.stopReason?.guidance ?? (review.interrupted ? "跟踪到最后一次确认的位置。可回看中断处核对次数。" : "已分析至片段结尾。可回看录像核对次数。"))
+                    if review.needsCoverageReview {
+                        Text("部分画面中关节位置不清，自动次数只覆盖能确认的往返。可回看整组并保存自己核对的次数。")
+                            .font(.footnote).foregroundStyle(Ink.warning)
+                    }
                     if let seconds = review.processingSeconds {
                         Text("本机分析用时 " + seconds.formatted(.number.precision(.fractionLength(1))) + " 秒")
                             .font(.footnote).foregroundStyle(Ink.muted)
@@ -64,8 +68,8 @@ struct ClipAnalysisView: View {
                             }
                         }
                     }
-                    NavigationLink(review.interrupted ? "回看跟踪中断处" : "回看分析片段") {
-                        ClipPlayer(url: store.clipURL(clip), startTime: review.interrupted ? max(review.start, review.end - 1) : review.start)
+                    NavigationLink(review.stopReason == .inconsistentArms ? "回看整组核对次数" : review.interrupted ? "回看跟踪中断处" : "回看分析片段") {
+                        ClipPlayer(url: store.clipURL(clip), startTime: review.interrupted && review.stopReason != .inconsistentArms ? max(review.start, review.end - 1) : review.start)
                     }
                 }
             }

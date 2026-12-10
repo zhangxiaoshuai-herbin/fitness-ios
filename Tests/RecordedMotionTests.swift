@@ -20,8 +20,15 @@ final class RecordedMotionTests: XCTestCase {
                         completionWindows: [2.1...2.6], interruptedAt: 2.75...3.65)
     }
 
+    func testForeshortenedBenchCountsOnlyObservedReturnsOrRequestsReview() async throws {
+        try await check("bench-front-view", station: .bench, target: CGPoint(x: 0.55, y: 0.34),
+                        completionWindows: [1.2...1.75, 2.95...3.6, 4.65...5.25, 6.3...6.71],
+                        allowExplicitReview: true)
+    }
+
     private func check(_ name: String, station: GymStation, target: CGPoint,
-                       completionWindows: [ClosedRange<Double>], interruptedAt: ClosedRange<Double>? = nil) async throws {
+                       completionWindows: [ClosedRange<Double>], interruptedAt: ClosedRange<Double>? = nil,
+                       allowExplicitReview: Bool = false) async throws {
         let url = try XCTUnwrap(Bundle(for: RecordedMotionTests.self).url(forResource: name, withExtension: "mp4"))
         let asset = AVURLAsset(url: url)
         let duration = try await asset.load(.duration).seconds
@@ -44,6 +51,10 @@ final class RecordedMotionTests: XCTestCase {
         let choices = seed.people.indices.map { i in
             (index: i, distance: hypot(seed.people[i].torso.center.x - target.x, seed.people[i].torso.center.y - target.y))
         }.sorted { $0.distance < $1.distance }
+        if allowExplicitReview && choices.isEmpty {
+            print("FITNESS_RECORDED_MOTION \(name) declined at selection: no distinct person")
+            return
+        }
         let chosen = try XCTUnwrap(choices.first, "Vision 没有在起始画面检测到训练者")
         XCTAssertLessThan(chosen.distance, 0.24, "检测到的人偏离人工标注的训练者")
         var steps = [String]()
@@ -76,6 +87,18 @@ final class RecordedMotionTests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
         print("FITNESS_RECORDED_MOTION \(name) expected=\(completionWindows.count) \(String(decoding: encoded, as: UTF8.self))")
+        if allowExplicitReview {
+            var windows = completionWindows[...]
+            for time in review.completions {
+                let match = try XCTUnwrap(windows.firstIndex { $0.contains(time) }, "未经人工对应的回位：\(time)")
+                windows = windows.suffix(from: windows.index(after: match))
+            }
+            if review.completions.count != completionWindows.count {
+                XCTAssertTrue(review.interrupted || !review.hasUsableCoverage || review.needsCoverageReview,
+                              "部分计数必须在用户看到的报告中明确要求复核")
+            }
+            return
+        }
         XCTAssertTrue(review.hasUsableCoverage)
         XCTAssertEqual(review.interrupted, interruptedAt != nil)
         if let interruptedAt { XCTAssertTrue(interruptedAt.contains(review.end), "中断位置不在遮挡区间内：\(review.end)") }
