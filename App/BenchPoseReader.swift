@@ -121,69 +121,6 @@ private final class BenchPoseModel {
     }
 }
 
-/// Each elbow has its own cycle state. Visibility across the observed interval
-/// decides which track supplies the report, independently of its rep count.
-struct BenchArmTrack {
-    private var counter = MovementCycle()
-    private(set) var cycles: [ObservedCycle] = []
-    private(set) var visible = 0
-    private var confidenceSum = 0.0
-    private var previousTime: Double?
-    private var lastVisible: Double?
-    private var lastAngle: Double?
-    private var jointMissing = false
-    private(set) var longestGap = 0.0
-    private var returnOnset: Double?
-    private var returnPeak = 0.0
-
-    mutating func add(_ value: (angle: Double, score: Double)?, at time: Double) {
-        if let value {
-            if jointMissing {
-                // Retain an already observed phase across a single sample only
-                // when the same arm is still visibly in that same end position.
-                let samePhase = lastAngle.map { ($0 <= 105 && value.angle <= 105) || ($0 >= 150 && value.angle >= 150) } ?? false
-                if !samePhase || time - (lastVisible ?? time) > 0.26 {
-                    _ = counter.add(angle: nil, at: time)
-                }
-                jointMissing = false
-            }
-            visible += 1
-            confidenceSum += value.score
-            lastVisible = time
-            lastAngle = value.angle
-        } else {
-            let start = lastVisible ?? previousTime ?? time
-            lastVisible = start
-            longestGap = max(longestGap, time - start)
-            jointMissing = true
-            returnOnset = nil
-            previousTime = time
-            return
-        }
-        previousTime = time
-        // The first extension threshold marks entry into the return, not always
-        // the top of the press. Refine the playback timestamp on this same arm.
-        if let onset = returnOnset {
-            if let value, time - onset <= 0.375, value.angle >= returnPeak - 3 {
-                if value.angle > returnPeak + 2, let previous = cycles.last {
-                    cycles[cycles.count-1] = ObservedCycle(start: previous.start, bent: previous.bent, end: time)
-                    returnPeak = value.angle
-                }
-            } else { returnOnset = nil }
-        }
-        if counter.add(angle: value?.angle, at: time), let cycle = counter.lastCompletion {
-            cycles.append(cycle)
-            returnOnset = time
-            returnPeak = value?.angle ?? 180
-        }
-    }
-
-    func preferred(over other: Self) -> Bool {
-        if visible != other.visible { return visible > other.visible }
-        return confidenceSum >= other.confidenceSum
-    }
-}
-
 /// Compare the user's shirt at several locations relative to the original torso.
 /// The reference is fixed throughout a set, so gradual drift cannot replace it.
 private struct BenchAppearance {
@@ -222,7 +159,7 @@ extension ClipPoseReader {
             seedPixels = try crop.pixels(seed.image)
             seedPose = try model.pose(seedPixels)
         }
-        var leftArm = BenchArmTrack(), rightArm = BenchArmTrack()
+        var movement = BilateralMovementTrack()
         var samples = 0, end = seed.time, stop: TrackingStop?
         var anchor: CGPoint?, appearance: BenchAppearance?
         trace?("bench crop in source pixels=\(crop.rect), dimensions=\(seed.image.width)x\(seed.image.height)")
@@ -273,8 +210,7 @@ extension ClipPoseReader {
                 if overOwner.count > 1 { return .uncertainMatch }
                 if let box = overOwner.first, box.maxY > owner.y + crop.rect.height/CGFloat(input.height)*0.45,
                    box.height > crop.rect.height/CGFloat(input.height)*0.8 { return .uncertainMatch }
-                leftArm.add(pose.arm(true), at: time)
-                rightArm.add(pose.arm(false), at: time)
+                movement.add(left: pose.arm(true), right: pose.arm(false), at: time)
                 samples += 1
                 end = time
                 return nil
@@ -286,13 +222,7 @@ extension ClipPoseReader {
             }
             if samples.isMultiple(of:4) { await progress((end-seed.time)/max(0.125,duration-seed.time)) }
         }
-        let arm = leftArm.preferred(over: rightArm) ? leftArm : rightArm
-        let conflicting = samples >= 8 && min(leftArm.visible,rightArm.visible) >= Int(ceil(Double(samples) * 0.9))
-            && leftArm.cycles.count != rightArm.cycles.count
-        let cycles = conflicting ? [] : arm.cycles
-        if conflicting && stop == nil { stop = .inconsistentArms }
-        return MotionReview(start:seed.time,end:end,completions:cycles.map(\.end),visibleSamples:arm.visible,samples:samples,
-                            interrupted:stop != nil,processingSeconds:ProcessInfo.processInfo.systemUptime-started,
-                            cycles:cycles,stopReason:stop,longestJointGap:arm.longestGap)
+        return movement.review(start: seed.time, end: end, samples: samples, stop: stop,
+                               processingSeconds: ProcessInfo.processInfo.systemUptime - started)
     }
 }

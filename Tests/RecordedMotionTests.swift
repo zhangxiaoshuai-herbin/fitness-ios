@@ -5,6 +5,11 @@ import XCTest
 #endif
 
 final class RecordedMotionTests: XCTestCase {
+    func testCablePulldownAgainstTwoObservedReturns() async throws {
+        try await check("pulldown-observed", station: .cable, target: CGPoint(x: 0.39, y: 0.29),
+                        completionWindows: [3.9...4.55, 7.35...7.95])
+    }
+
     func testBarbellSquatAgainstThreeObservedCycles() async throws {
         try await check("squat-observed", station: .rack, target: CGPoint(x: 0.55, y: 0.57),
                         completionWindows: [2.75...3.75, 5.75...6.75, 8.75...9.75])

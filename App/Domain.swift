@@ -228,11 +228,12 @@ struct TrainingClip: Codable, Equatable, Identifiable {
 }
 
 enum TrackingStop: String, Codable {
-    case personMissing, weakTrack, uncertainMatch, inconsistentArms
+    case personMissing, weakTrack, uncertainMatch, inconsistentArms, inconsistentLegs
 
     var guidance: String {
         switch self {
         case .inconsistentArms: "两侧手臂的往返次数不一致，请回看整组录像核对次数。"
+        case .inconsistentLegs: "两侧膝关节的往返次数不一致，请回看整组录像核对次数。"
         case .personMissing: "画面中未能定位训练者。请回看到中断处，检查躯干是否被器械遮挡。"
         case .weakTrack: "画面跟踪置信度不足。请回看到中断处，检查光线、拍摄距离和镜头晃动。"
         case .uncertainMatch: "前后画面无法确认是同一人。请在人物轮廓分开、躯干清楚的位置重新选择。"
@@ -280,7 +281,7 @@ struct MotionReview: Codable, Equatable {
         end - start >= 1 && samples > 0 && Double(visibleSamples)/Double(samples) >= 0.6
     }
     var headline: String {
-        if stopReason == .inconsistentArms { return "两侧计数不一致，本组待核对" }
+        if stopReason == .inconsistentArms || stopReason == .inconsistentLegs { return "两侧计数不一致，本组待核对" }
         if interrupted {
             guard hasUsableCoverage, !completions.isEmpty else { return "跟踪中断，本组次数待核对" }
             return "中断前确认 \(completions.count) 次完整往返"
@@ -339,6 +340,92 @@ struct MovementCycle {
             }
         }
         return false
+    }
+}
+
+/// Each side has its own cycle state. Visibility across the observed interval
+/// decides which track supplies the report, independently of its rep count.
+struct JointCycleTrack {
+    private var counter = MovementCycle()
+    private(set) var cycles: [ObservedCycle] = []
+    private(set) var visible = 0
+    private var confidenceSum = 0.0
+    private var previousTime: Double?
+    private var lastVisible: Double?
+    private var lastAngle: Double?
+    private var jointMissing = false
+    private(set) var longestGap = 0.0
+    private var returnOnset: Double?
+    private var returnPeak = 0.0
+
+    mutating func add(_ value: (angle: Double, score: Double)?, at time: Double) {
+        if let value {
+            if jointMissing {
+                // Retain an already observed phase across a single sample only
+                // when the same side is still visibly in that same end position.
+                let samePhase = lastAngle.map { ($0 <= 105 && value.angle <= 105) || ($0 >= 150 && value.angle >= 150) } ?? false
+                if !samePhase || time - (lastVisible ?? time) > 0.26 {
+                    _ = counter.add(angle: nil, at: time)
+                }
+                jointMissing = false
+            }
+            visible += 1
+            confidenceSum += value.score
+            lastVisible = time
+            lastAngle = value.angle
+        } else {
+            let start = lastVisible ?? previousTime ?? time
+            lastVisible = start
+            longestGap = max(longestGap, time - start)
+            jointMissing = true
+            returnOnset = nil
+            previousTime = time
+            return
+        }
+        previousTime = time
+        // The first extension threshold marks entry into the return, not always
+        // the end of the movement. Refine the playback timestamp on this same side.
+        if let onset = returnOnset {
+            if let value, time - onset <= 0.375, value.angle >= returnPeak - 3 {
+                if value.angle > returnPeak + 2, let previous = cycles.last {
+                    cycles[cycles.count-1] = ObservedCycle(start: previous.start, bent: previous.bent, end: time)
+                    returnPeak = value.angle
+                }
+            } else { returnOnset = nil }
+        }
+        if counter.add(angle: value?.angle, at: time), let cycle = counter.lastCompletion {
+            cycles.append(cycle)
+            returnOnset = time
+            returnPeak = value?.angle ?? 180
+        }
+    }
+
+    func preferred(over other: Self) -> Bool {
+        if visible != other.visible { return visible > other.visible }
+        return confidenceSum >= other.confidenceSum
+    }
+}
+
+struct BilateralMovementTrack {
+    private var left = JointCycleTrack()
+    private var right = JointCycleTrack()
+
+    mutating func add(left lhs: (angle: Double, score: Double)?, right rhs: (angle: Double, score: Double)?, at time: Double) {
+        left.add(lhs, at: time)
+        right.add(rhs, at: time)
+    }
+
+    func review(start: Double, end: Double, samples: Int, stop: TrackingStop?,
+                processingSeconds: Double, usesKnee: Bool = false) -> MotionReview {
+        let side = left.preferred(over: right) ? left : right
+        let conflicting = samples >= 8 && min(left.visible, right.visible) >= Int(ceil(Double(samples) * 0.9))
+            && left.cycles.count != right.cycles.count
+        let reason = stop ?? (conflicting ? (usesKnee ? TrackingStop.inconsistentLegs : .inconsistentArms) : nil)
+        let cycles = conflicting ? [] : side.cycles
+        return MotionReview(start: start, end: end, completions: cycles.map(\.end),
+                            visibleSamples: side.visible, samples: samples, interrupted: reason != nil,
+                            processingSeconds: processingSeconds, cycles: cycles, stopReason: reason,
+                            longestJointGap: side.longestGap)
     }
 }
 

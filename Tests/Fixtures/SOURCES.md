@@ -1,6 +1,6 @@
 # 实拍计数样本
 
-以下短片用于开发测试。App 的安装包不包含测试资源。原片由美国海军陆战队训练与教育司令部发布，DVIDS 将两项作品标记为 Public Domain。公开视频及人物不代表对本产品的认可。[DVIDS 使用说明](https://www.dvidshub.net/about/copyright)
+以下短片仅随测试工程提供。卧推与深蹲素材来自 DVIDS 的 Public Domain 作品，高位下拉素材来自 wger。出处和改编情况见下表。[DVIDS 使用说明](https://www.dvidshub.net/about/copyright)
 
 | 样本 | 原片与制作方 | 取段和编辑 | 本项目人工复核 |
 | --- | --- | --- | --- |
@@ -9,4 +9,6 @@
 | bench-occluded.mp4 | 同上两段实拍的合成干扰样本 | 将深蹲训练者的画面置于卧推训练者左侧，2.75 秒开始横移，3.5 秒覆盖其躯干。 | 遮挡前可确认卧推 1 次，遮挡后应中断，旁人的动作不计入。 |
 | bench-front-view.mp4 | [Close Grip Bench Press，DVIDS 679638](https://www.dvidshub.net/video/679638/close-grip-bench-press)，Capt. Matthew Holfinger；页面标为 Public Domain | 取原片 3.60–10.30 秒，保留凳尾正面全画幅，静音并转为 24 fps。 | 4 次回位约在片内 1.50、3.33、5.00、6.67 秒。躯干与肩肘容易相互遮挡，此角度允许明确提示复核。所有显示的自动回位均须与真实推起对应。 |
 
-次数和时刻由本项目检查连续画面得出。原发布者没有提供次数标注。测试从人工指定的训练者位置进入与 App 相同的 Vision 读帧、跟踪和计数代码，并将结果、采样帧数和处理用时写入 XCTest 附件。原片只能验证这两个动作实例。多人交叉、完全遮挡、手机热状态与器械型号需要另外评估。
+| pulldown-observed.mp4 | Goulart，[Lat Pull Down (Straight Back)，wger 录像 104](https://wger.de/api/v2/video/104/) | 取原片 2.00 至 10.10 秒，保持全画幅，静音、缩放至宽 640 像素并转为 24 fps H.264。原片与本改编均依 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 提供。 | 前景坐姿训练者完整下拉、上放两次。片内第一次回位在 3.90–4.55 秒，第二次在 7.35–7.95 秒。 |
+
+次数和时刻来自本项目对连续画面的复核。测试从人工指定的训练者位置进入与 App 相同的读帧、跟踪和计数代码，将结果、采样帧数和处理用时写入 XCTest 附件。这些样本可验证特定录像中的表现，更多机位、训练者和实际 iPhone 的处理速度仍需分别测试。

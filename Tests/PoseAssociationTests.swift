@@ -3,7 +3,7 @@ import XCTest
 
 final class PoseAssociationTests: XCTestCase {
     func testBenchArmSelectionUsesCoverageWithoutCombiningOrMaximizingCounts() {
-        var near = BenchArmTrack(), far = BenchArmTrack()
+        var near = JointCycleTrack(), far = JointCycleTrack()
         for (i, angle) in [160.0, 90, 90, 165, 160, 160].enumerated() {
             near.add((angle, i == 0 ? 0.40 : 0.55), at: Double(i)/4)
             far.add(i == 1 ? nil : (angle, 0.65), at: Double(i)/4)
@@ -11,14 +11,14 @@ final class PoseAssociationTests: XCTestCase {
         XCTAssertTrue(near.preferred(over: far))
         XCTAssertEqual(near.cycles.count, 1)
         XCTAssertTrue(far.cycles.isEmpty)
-        var still = BenchArmTrack()
+        var still = JointCycleTrack()
         for i in 0..<6 { still.add((160, 0.8), at: Double(i)/4) }
         XCTAssertTrue(still.preferred(over: near))
         XCTAssertTrue(still.cycles.isEmpty)
     }
 
     func testShortOcclusionInAnOtherwiseClearSetMarksTheCountAsPartial() {
-        var arm = BenchArmTrack()
+        var arm = JointCycleTrack()
         for i in 0..<40 { arm.add((8...10).contains(i) ? nil : (160, 0.8), at: Double(i)/8) }
         var result = MotionReview(start: 0, end: 5, completions: [2.0], visibleSamples: arm.visible,
                                   samples: 40, interrupted: false, longestJointGap: arm.longestGap)
@@ -31,7 +31,7 @@ final class PoseAssociationTests: XCTestCase {
 
     func testMissingElbowCanPreserveAnObservedHoldButCannotSupplyAMissingTransition() {
         func count(_ angles: [Double?]) -> Int {
-            var track = BenchArmTrack()
+            var track = JointCycleTrack()
             for (i, angle) in angles.enumerated() {
                 track.add(angle.map { ($0, 0.8) }, at: Double(i)/8)
             }

@@ -61,7 +61,7 @@ struct ClipPoseReader {
         }
     }
 
-    func angle(_ person: PosePerson, side: PoseSide, image: CGImage) -> (angle: Double, confidence: Float)? {
+    func angle(_ person: PosePerson, side: PoseSide, image: CGImage) -> (angle: Double, score: Double)? {
         let joints: [VNHumanBodyPoseObservation.JointName]
         switch (usesKnee, side) {
         case (true, .left): joints = [.leftHip, .leftKnee, .leftAnkle]
@@ -73,7 +73,7 @@ struct ClipPoseReader {
         guard points.count == 3, let score = points.map(\.confidence).min(), score >= 0.4 else { return nil }
         let p = points.map { CGPoint(x: $0.location.x * CGFloat(image.width), y: $0.location.y * CGFloat(image.height)) }
         guard let degrees = JointGeometry.angle(from: p[0], through: p[1], to: p[2]) else { return nil }
-        return (degrees, score)
+        return (degrees, Double(score))
     }
 
     func analyze(seed: PoseFrame, index: Int, duration: Double,
@@ -88,16 +88,11 @@ struct ClipPoseReader {
         if usesBench {
             return try await analyzeBench(seed: seed, index: index, duration: duration, trace: trace, progress: progress)
         }
-        let left = angle(person, side: .left, image: seed.image)
-        let right = angle(person, side: .right, image: seed.image)
-        let side: PoseSide = (left?.confidence ?? 0) >= (right?.confidence ?? 0) ? .left : .right
-        var counter = MovementCycle()
-        let initial = angle(person, side: side, image: seed.image)
-        _ = counter.add(angle: initial?.angle, at: seed.time)
-        var visible = initial == nil ? 0 : 1
+        var movement = BilateralMovementTrack()
+        movement.add(left: angle(person, side: .left, image: seed.image),
+                     right: angle(person, side: .right, image: seed.image), at: seed.time)
         var samples = 1, end = seed.time
         var stopReason: TrackingStop?
-        var cycles: [ObservedCycle] = []
         let interval = 0.125
         var requested = seed.time + interval
         while requested < duration - 0.05 {
@@ -127,17 +122,12 @@ struct ClipPoseReader {
             previousIndex = match
             end = next.time
             samples += 1
-            let value = angle(target, side: side, image: next.image)
-            if value != nil { visible += 1 }
-            if counter.add(angle: value?.angle, at: end), let cycle = counter.lastCompletion {
-                cycles.append(cycle)
-            }
+            movement.add(left: angle(target, side: .left, image: next.image),
+                         right: angle(target, side: .right, image: next.image), at: end)
             if samples.isMultiple(of: 4) { await progress(min(1, (end-seed.time)/max(interval,duration-seed.time))) }
         }
-        return MotionReview(start: seed.time, end: end, completions: cycles.map(\.end),
-                            visibleSamples: visible, samples: samples, interrupted: stopReason != nil,
-                            processingSeconds: ProcessInfo.processInfo.systemUptime - started,
-                            cycles: cycles, stopReason: stopReason)
+        return movement.review(start: seed.time, end: end, samples: samples, stop: stopReason,
+                               processingSeconds: ProcessInfo.processInfo.systemUptime - started, usesKnee: usesKnee)
     }
 
     // Start each optical match on the last torso confirmed by both Vision requests.
