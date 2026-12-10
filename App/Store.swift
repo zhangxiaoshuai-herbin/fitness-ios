@@ -127,14 +127,14 @@ final class FitnessStore: ObservableObject {
         return mutate { $0.workoutDraft = nil }
     }
 
-    func finishWorkout(_ id: UUID) -> WorkoutLog? {
+    func finishWorkout(_ id: UUID, now: Date = .now) -> WorkoutLog? {
         if let existing = data.logs.first(where: { $0.id == id }) { return existing }
         guard let draft = data.workoutDraft, draft.id == id else { return nil }
         let count = clips.filter { $0.workoutID == id }.count
         guard !draft.sets.isEmpty || count > 0 else { return nil }
         let planned = draft.withinPlan && plan.session(on: draft.startedAt, today: draft.startedAt)?.id == draft.session.id
         let log = WorkoutLog(id: id, date: draft.startedAt, name: draft.session.name, sets: draft.sets,
-                             withinPlan: planned, capturedClips: count)
+                             withinPlan: planned, capturedClips: count, finishedAt: now)
         let saved = mutate {
             $0.logs.insert(log, at: 0)
             $0.workoutDraft = nil
@@ -315,14 +315,35 @@ final class FitnessStore: ObservableObject {
         }
     }
 
-    func selectedMeal(_ meal: Meal, date: Date) -> MealOption? {
+    func trainingBeforeMeal(_ meal: Meal, on date: Date) -> WorkoutLog? {
+        data.logs.first { log in
+            guard let finish = log.finishedAt else { return false }
+            return Calendar.current.isDate(finish, inSameDayAs: date) && Meal.current(at: finish) == meal
+        }
+    }
+
+    func mealChoices(_ meal: Meal, date: Date) -> [MealOption] {
         let choices = Menu.ranked(meal, profile: profile, date: date)
+        guard trainingBeforeMeal(meal, on: date) != nil, let city = data.mealCity else { return choices }
+        let high = profile.highCarbDays.contains(Weekday.on(date))
+        return choices.sorted { left, right in
+            if high && left.higherCarbOption != right.higherCarbOption { return left.higherCarbOption }
+            let a = MealShops.match(food: left.id, city: city, personal: data.mealShops) != nil
+            let b = MealShops.match(food: right.id, city: city, personal: data.mealShops) != nil
+            if a != b { return a }
+            if left.price != right.price { return left.price < right.price }
+            return left.id < right.id
+        }
+    }
+
+    func selectedMeal(_ meal: Meal, date: Date) -> MealOption? {
+        let choices = mealChoices(meal, date: date)
         let selection = data.mealSelections[mealKey(meal, date)]
         return choices.first { $0.id == selection } ?? choices.first
     }
 
     func switchMeal(_ meal: Meal, date: Date) {
-        let choices = Menu.ranked(meal, profile: profile, date: date)
+        let choices = mealChoices(meal, date: date)
         guard choices.count > 1 else { return }
         let current = choices.firstIndex { $0.id == selectedMeal(meal, date: date)?.id } ?? 0
         mutate { $0.mealSelections[mealKey(meal, date)] = choices[(current + 1) % choices.count].id }

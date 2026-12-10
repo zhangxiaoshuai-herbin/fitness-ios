@@ -3,6 +3,32 @@ import XCTest
 
 final class MealShopTests: XCTestCase {
     @MainActor
+    func testMealAfterFinishRespectsDatePreferenceAndCity() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = FitnessStore(stateURL: folder.appending(path: "state.json"))
+        let noon = try XCTUnwrap(Calendar.current.date(bySettingHour: 12, minute: 30, second: 0, of: .now))
+        store.chooseMealCity(.beijing)
+        XCTAssertTrue(store.setMealShop(MealShop(name: "测试门店", url: "https://example.com/menu"), food: "chicken", city: .beijing))
+        let draft = try XCTUnwrap(store.openWorkout(TrainingSession(name: "背部训练"), withinPlan: false))
+        XCTAssertTrue(store.addSet(SetRecord(exercise: "划船", reps: 8, kilograms: 20), to: draft.id, exerciseIndex: 0))
+        XCTAssertNil(store.trainingBeforeMeal(.lunch, on: noon))
+        XCTAssertEqual(store.selectedMeal(.lunch, date: noon)?.id, "tofu")
+        XCTAssertNotNil(store.finishWorkout(draft.id, now: noon))
+        XCTAssertEqual(store.selectedMeal(.lunch, date: noon)?.id, "chicken")
+        XCTAssertNil(store.trainingBeforeMeal(.breakfast, on: noon))
+        XCTAssertNil(store.trainingBeforeMeal(.lunch, on: noon.addingTimeInterval(86400)))
+        store.switchMeal(.lunch, date: noon)
+        XCTAssertEqual(store.selectedMeal(.lunch, date: noon)?.id, "tofu")
+        var profile = store.profile
+        profile.exclusions = ["大豆"]
+        XCTAssertTrue(store.updateDiet(profile))
+        XCTAssertEqual(store.selectedMeal(.lunch, date: noon)?.id, "chicken")
+        profile.mealBudget = 10
+        XCTAssertTrue(store.updateDiet(profile))
+        XCTAssertNil(store.selectedMeal(.lunch, date: noon))
+    }
+    @MainActor
     func testCityAndDishAreIndependentAndPersistOnRelaunch() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

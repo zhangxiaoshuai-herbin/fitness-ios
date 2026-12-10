@@ -32,11 +32,10 @@ struct MealsView: View {
                     if let item = store.selectedMeal(meal, date: day) {
                         Text(item.name).font(.title2.bold())
                         Text(item.ingredients).foregroundStyle(Ink.muted)
-                        if store.data.logs.contains(where: { Calendar.current.isDate($0.date, inSameDayAs: day) }),
-                           let protein = item.ingredients.components(separatedBy: "、").first(where: {
-                               ingredient in ["豆", "鸡", "肉", "鱼", "酸奶"].contains(where: { ingredient.contains($0) })
-                           }) {
-                            Text("当天已完成训练，这餐可用" + protein + "搭配主食。").font(.footnote)
+                        if let training = store.trainingBeforeMeal(meal, on: day), let finish = training.finishedAt {
+                            Text("\(finish.formatted(date: .omitted, time: .shortened)) 完成\(training.name) · \(training.summary)")
+                                .font(.subheadline)
+                            Text("练后这餐 · " + item.pairing).font(.footnote)
                         }
                         if !item.allergens.isEmpty {
                             Text("含 " + item.allergens.sorted().joined(separator: "、"))
@@ -45,7 +44,7 @@ struct MealsView: View {
                         HStack {
                             Text("示例 ¥\(item.price)").font(.subheadline.weight(.semibold))
                             Spacer()
-                            if Menu.ranked(meal, profile: store.profile, date: day).count > 1 {
+                            if store.mealChoices(meal, date: day).count > 1 {
                                 Button("换一份") { store.switchMeal(meal, date: day) }
                                     .frame(minHeight: 44)
                             }

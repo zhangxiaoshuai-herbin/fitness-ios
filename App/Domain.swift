@@ -406,6 +406,7 @@ struct WorkoutLog: Codable, Equatable, Identifiable {
     let sets: [SetRecord]
     let withinPlan: Bool
     var capturedClips: Int?
+    var finishedAt: Date?
 
     var repetitions: Int { sets.filter { $0.timed != true }.reduce(0) { $0 + $1.reps } }
     var activityMinutes: Int { sets.filter { $0.unit == "分钟" }.reduce(0) { $0 + $1.reps } }
@@ -435,6 +436,7 @@ struct MealOption: Identifiable {
     let meal: Meal
     let name: String
     let ingredients: String
+    let pairing: String
     let price: Int
     let allergens: Set<String>
     let higherCarbOption: Bool
@@ -442,15 +444,15 @@ struct MealOption: Identifiable {
 
 enum Menu {
     static let options: [MealOption] = [
-        .init(id: "yogurt", meal: .breakfast, name: "原味酸奶燕麦碗", ingredients: "燕麦、原味酸奶、蓝莓", price: 19, allergens: ["乳制品"], higherCarbOption: false),
-        .init(id: "egg", meal: .breakfast, name: "鸡蛋玉米早餐", ingredients: "鸡蛋、玉米、香蕉", price: 16, allergens: ["鸡蛋"], higherCarbOption: true),
-        .init(id: "bean", meal: .breakfast, name: "豆浆燕麦套餐", ingredients: "无糖豆浆、燕麦、香蕉", price: 15, allergens: ["大豆"], higherCarbOption: true),
-        .init(id: "chicken", meal: .lunch, name: "鸡腿饭配时蔬", ingredients: "去骨鸡腿、米饭、西兰花", price: 28, allergens: [], higherCarbOption: false),
-        .init(id: "beef", meal: .lunch, name: "牛肉杂粮饭", ingredients: "牛肉、杂粮饭、胡萝卜", price: 34, allergens: [], higherCarbOption: true),
-        .init(id: "tofu", meal: .lunch, name: "香菇豆腐饭", ingredients: "豆腐、香菇、米饭", price: 23, allergens: ["大豆"], higherCarbOption: false),
-        .init(id: "fish", meal: .dinner, name: "清蒸鱼配南瓜和青菜", ingredients: "鱼、南瓜、时蔬", price: 32, allergens: ["鱼"], higherCarbOption: false),
-        .init(id: "turkey", meal: .dinner, name: "鸡肉红薯饭", ingredients: "鸡肉、红薯、米饭、青菜", price: 29, allergens: [], higherCarbOption: true),
-        .init(id: "lentil", meal: .dinner, name: "扁豆蔬菜饭", ingredients: "扁豆、米饭、时蔬", price: 24, allergens: [], higherCarbOption: false)
+        .init(id: "yogurt", meal: .breakfast, name: "原味酸奶燕麦碗", ingredients: "燕麦、原味酸奶、蓝莓", pairing: "酸奶配燕麦和蓝莓", price: 19, allergens: ["乳制品"], higherCarbOption: false),
+        .init(id: "egg", meal: .breakfast, name: "鸡蛋玉米早餐", ingredients: "鸡蛋、玉米、香蕉", pairing: "鸡蛋配玉米和香蕉", price: 16, allergens: ["鸡蛋"], higherCarbOption: true),
+        .init(id: "bean", meal: .breakfast, name: "豆浆燕麦套餐", ingredients: "无糖豆浆、燕麦、香蕉", pairing: "无糖豆浆配燕麦和香蕉", price: 15, allergens: ["大豆"], higherCarbOption: true),
+        .init(id: "chicken", meal: .lunch, name: "鸡腿饭配时蔬", ingredients: "去骨鸡腿、米饭、西兰花", pairing: "鸡腿配米饭和西兰花", price: 28, allergens: [], higherCarbOption: false),
+        .init(id: "beef", meal: .lunch, name: "牛肉杂粮饭", ingredients: "牛肉、杂粮饭、胡萝卜", pairing: "牛肉配杂粮饭和胡萝卜", price: 34, allergens: [], higherCarbOption: true),
+        .init(id: "tofu", meal: .lunch, name: "香菇豆腐饭", ingredients: "豆腐、香菇、米饭", pairing: "豆腐配米饭和青菜", price: 23, allergens: ["大豆"], higherCarbOption: false),
+        .init(id: "fish", meal: .dinner, name: "清蒸鱼配南瓜和青菜", ingredients: "鱼、南瓜、时蔬", pairing: "鱼肉配南瓜和青菜", price: 32, allergens: ["鱼"], higherCarbOption: false),
+        .init(id: "turkey", meal: .dinner, name: "鸡肉红薯饭", ingredients: "鸡肉、红薯、米饭、青菜", pairing: "鸡肉配红薯、米饭和青菜", price: 29, allergens: [], higherCarbOption: true),
+        .init(id: "lentil", meal: .dinner, name: "扁豆蔬菜饭", ingredients: "扁豆、米饭、时蔬", pairing: "扁豆配糙米饭和蔬菜", price: 24, allergens: [], higherCarbOption: false)
     ]
 
     static func ranked(_ meal: Meal, profile: Athlete, date: Date = .now) -> [MealOption] {
