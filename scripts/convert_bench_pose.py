@@ -20,6 +20,9 @@ graph = onnx.load(src).graph
 def main(rgb):
     values = {i.name: numpy_helper.to_array(i) for i in graph.initializer}
     values[graph.input[0].name] = rgb
+    # Scale before squaring in the two RMS-normalization blocks. The original
+    # first sum can exceed 480,000 on a real frame; FP16 max is 65,504.
+    norm_scale = None
     for n in graph.node:
         op = n.op_type
         ins = [values[v] if v else None for v in n.input]
@@ -37,6 +40,16 @@ def main(rgb):
                 pad_type="custom",
                 pad=[top, bottom, left, right],
             )
+        elif n.name in ("Mul_154", "Mul_163"):
+            assert op == "Mul" and n.input[0] == n.input[1]
+            peak = mb.reduce_max(x=mb.abs(x=x), axes=[2], keep_dims=True)
+            norm_scale = mb.maximum(x=peak, y=np.float32(1))
+            unit = mb.real_div(x=x, y=norm_scale)
+            v = mb.mul(x=unit, y=unit)
+        elif n.name in ("Sqrt_156", "Sqrt_165"):
+            assert op == "Sqrt" and norm_scale is not None
+            v = mb.mul(x=mb.sqrt(x=x), y=norm_scale)
+            norm_scale = None
         elif op in ["Mul", "Add", "MatMul", "Div"]:
             v = {"Mul": mb.mul, "Add": mb.add, "MatMul": mb.matmul, "Div": mb.real_div}[
                 op

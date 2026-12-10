@@ -180,7 +180,13 @@ extension ClipPoseReader {
             lastTime = time
             let issue: TrackingStop? = try autoreleasepool {
                 let rgba = try crop.pixels(input), pose = try model.pose(rgba)
-                guard let torso = pose.torso, let current = BenchAppearance(rgba,at:torso) else { return .personMissing }
+                guard let torso = pose.torso, let current = BenchAppearance(rgba,at:torso) else {
+                    if let trace {
+                        let core = [5,6,11,12].map { String(describing: pose.joints[$0]) }
+                        trace("bench insufficient torso t=\(time), joints=\(core)")
+                    }
+                    return .personMissing
+                }
                 if let trace {
                     trace("bench frame t=\(time) torso=\(torso), left=\(String(describing: pose.arm(true))), right=\(String(describing: pose.arm(false)))")
                 }
