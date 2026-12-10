@@ -3,6 +3,9 @@ import WebKit
 
 // WebKit streams the browser's local recording to a temporary file without a server upload.
 struct StationBrowser: UIViewRepresentable {
+    // Reuse the private-site login when a QR expires during sign-in. Everything is in memory.
+    @MainActor private static var session: WKWebsiteDataStore?
+    @MainActor static func clearSession() { session = nil }
     let invitation: URL
     let received: (URL) -> Void
     let problem: (String) -> Void
@@ -10,7 +13,8 @@ struct StationBrowser: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(received: received, problem: problem) }
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
+        if Self.session == nil { Self.session = .nonPersistent() }
+        if let session = Self.session { configuration.websiteDataStore = session }
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
         let label = """

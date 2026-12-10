@@ -8,6 +8,9 @@ final class ExternalRecordingTests: XCTestCase {
         let host = StationInvitation.host
         let path = "/#pair/" + UUID().uuidString.lowercased() + "/" + UUID().uuidString.lowercased()
         XCTAssertEqual(StationInvitation.parse("https://" + host + path)?.absoluteString, "https://" + host + path)
+        let ticket = try XCTUnwrap(StationInvitation.parse("https://" + host + path))
+        XCTAssertEqual(ImportedExercise.squat.captureURL(ticket).absoluteString, ticket.absoluteString + "/squat")
+        XCTAssertEqual(ImportedExercise.other.captureURL(ticket), ticket)
         for invalid in ["http://" + host + path, "https://" + host + ".example.org" + path,
                         "https://user@" + host + path, "https://" + host + ":8080" + path,
                         "https://" + host + path + "/extra", "https://" + host + "/#station",

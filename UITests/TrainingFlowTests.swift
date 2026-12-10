@@ -2,6 +2,32 @@ import XCTest
 
 final class TrainingFlowTests: XCTestCase {
     @MainActor
+    func testExternalCameraSourcesOpenFromActiveWorkout() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
+        app.launch()
+        let skip = app.buttons["先逛逛"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 15))
+        skip.tap()
+        app.tabBars.buttons["训练"].tap()
+        app.buttons["training.openWorkout"].tap()
+        let capture = app.buttons["选择拍摄方式"]
+        XCTAssertTrue(capture.waitForExistence(timeout: 10))
+        if !capture.isHittable { app.swipeUp() }
+        capture.tap()
+        app.buttons["capture.source.合作健身房"].tap()
+        XCTAssertTrue(app.buttons["扫描工位二维码"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["录像将附到本次训练，完成后可从训练报告回看。"].exists)
+        let picture = XCTAttachment(screenshot: app.screenshot())
+        picture.name = "工位录像入口"
+        picture.lifetime = .keepAlways
+        add(picture)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["capture.source.自购设备"].tap()
+        XCTAssertTrue(app.buttons["从文件导入录像"].waitForExistence(timeout: 10))
+    }
+    @MainActor
     func testRecordedSetSurvivesTerminationAndCanFinishFromToday() throws {
         continueAfterFailure = false
         let app = XCUIApplication()

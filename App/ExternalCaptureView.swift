@@ -14,6 +14,7 @@ struct ExternalCaptureView: View {
     @State private var picking = false
     @State private var invitation: URL?
     @State private var exercise = ImportedExercise.other
+    @State private var selectedFromPlan = false
     @State private var processing = false
     @State private var status = ""
     @State private var browserProblem = ""
@@ -33,16 +34,15 @@ struct ExternalCaptureView: View {
                         Button("识别链接") { accept(text) }.disabled(text.isEmpty)
                     }
                     if let invitation {
+                        exercisePicker
                         Button("打开工位取景") { browserProblem = ""; browsing = true }.buttonStyle(ActionButton())
-                        Button("改用 Safari 打开") { openURL(invitation) }
+                        Button("改用 Safari 打开") { openURL(exercise.captureURL(invitation)) }
                     }
                 }
             }
             Panel {
                 Text(source == .owned ? "相机录像" : "保存本组").font(.headline)
-                Picker("录像里的动作", selection: $exercise) {
-                    ForEach(ImportedExercise.allCases) { Text($0.rawValue).tag($0) }
-                }
+                if source == .owned || invitation == nil { exercisePicker }
                 Text(workoutID == nil ? "录像将存入本机录像库。" : "录像将附到本次训练，完成后可从训练报告回看。")
                     .font(.footnote).foregroundStyle(Ink.muted)
                 if source == .owned {
@@ -69,6 +69,14 @@ struct ExternalCaptureView: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(processing)
         .interactiveDismissDisabled(processing)
+        .onAppear {
+            guard !selectedFromPlan else { return }
+            selectedFromPlan = true
+            if let draft = store.data.workoutDraft, draft.id == workoutID,
+               draft.session.exercises.indices.contains(draft.exerciseIndex) {
+                exercise = ImportedExercise(rawValue: draft.session.exercises[draft.exerciseIndex].name) ?? .other
+            }
+        }
         .sheet(isPresented: $scanning) {
             NavigationStack {
                 InvitationScanner { value in scanning = false; accept(value) } failed: {
@@ -82,14 +90,13 @@ struct ExternalCaptureView: View {
                 NavigationStack {
                     VStack(spacing: 0) {
                         if !browserProblem.isEmpty { Text(browserProblem).font(.footnote).padding(8) }
-                        StationBrowser(invitation: invitation) { url in
-                            browsing = false
-                            self.invitation = nil
-                            text = ""
+                        if processing { ProgressView("正在保存本组录像…") }
+                        StationBrowser(invitation: exercise.captureURL(invitation)) { url in
                             receive(url, temporary: true)
                         } problem: { browserProblem = $0 }
+                        .allowsHitTesting(!processing)
                     }.navigationTitle("工位取景").navigationBarTitleDisplayMode(.inline)
-                        .toolbar { Button("退出工位") { browsing = false; self.invitation = nil; text = "" } }
+                        .toolbar { Button("退出工位") { browsing = false; self.invitation = nil; text = "" }.disabled(processing) }
                 }
             }
         }
@@ -99,6 +106,12 @@ struct ExternalCaptureView: View {
             case .failure(let error):
                 if (error as NSError).code != NSUserCancelledError { status = "文件未能打开，请重新选择。" }
             }
+        }
+    }
+
+    private var exercisePicker: some View {
+        Picker("录像里的动作", selection: $exercise) {
+            ForEach(ImportedExercise.allCases) { Text($0.rawValue).tag($0) }
         }
     }
 
@@ -136,9 +149,13 @@ struct ExternalCaptureView: View {
                 if store.saveClip(file: output, station: station, workoutID: workoutID, source: source) {
                     saved = store.clips.first
                     status = workoutID == nil ? "录像已存入本机录像库。" : "录像已保存到本次训练。"
+                    if temporary { browsing = false; invitation = nil; text = ""; browserProblem = "" }
+                } else if temporary {
+                    browserProblem = store.storageError ?? "保存失败，可在当前工位页面重试。"
                 }
             } catch {
                 status = (error as? ExternalRecording.Failure)?.errorDescription ?? "导入失败，请确认文件已下载且能在 iPhone 上播放。"
+                if temporary { browserProblem = status + " 原录像仍在当前工位页面。" }
             }
         }
     }

@@ -358,6 +358,7 @@ struct CaptureView: View {
                         ChoiceRow(title: source.rawValue, subtitle: subtitle(source), icon: source.icon)
                     }
                 }.buttonStyle(.plain)
+                .accessibilityIdentifier("capture.source." + source.rawValue)
             }
             NavigationLink { ClipLibrary() } label: { Text("本机录像") }
                 .buttonStyle(ActionButton(prominent: false))

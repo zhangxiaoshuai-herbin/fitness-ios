@@ -86,6 +86,7 @@ final class FitnessStore: ObservableObject {
 
     func resetLocalData() -> Bool {
         guard mutate({ $0 = AppData() }) else { return false }
+        StationBrowser.clearSession()
         if let analyzingClip { cancelAnalysis(for: analyzingClip) }
         analysisFailures.removeAll()
         cleanUnusedPhotos()
