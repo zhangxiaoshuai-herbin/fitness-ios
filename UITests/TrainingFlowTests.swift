@@ -23,11 +23,8 @@ final class TrainingFlowTests: XCTestCase {
         XCTAssertTrue(resume.waitForExistence(timeout: 15))
         resume.tap()
         XCTAssertTrue(app.staticTexts["已完成 1 组"].waitForExistence(timeout: 10))
-        let finish = app.buttons["结束并查看报告"]
-        for _ in 0..<4 {
-            if finish.isHittable { break }
-            app.swipeUp()
-        }
+        let finish = app.navigationBars.buttons["workout.finish"]
+        XCTAssertTrue(finish.isHittable)
         finish.tap()
         XCTAssertTrue(app.navigationBars["训练报告"].waitForExistence(timeout: 10))
         app.terminate()

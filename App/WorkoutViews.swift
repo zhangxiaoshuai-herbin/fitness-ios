@@ -118,14 +118,18 @@ private struct WorkoutRecorder: View {
             }
             Button("选择拍摄方式") { showCapture = true }
                 .buttonStyle(ActionButton(prominent: false))
-            Button("结束并查看报告", action: finish).buttonStyle(ActionButton())
-                .disabled(!canFinish).opacity(canFinish ? 1 : 0.5)
         }
         .toolbar(.visible, for: .navigationBar)
         .navigationTitle("训练中")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("结束训练", action: finish)
+                    .accessibilityLabel("结束并查看报告")
+                    .accessibilityIdentifier("workout.finish")
+                    .disabled(!canFinish)
+            }
             ToolbarItem(placement: .topBarLeading) {
                 Button("返回") {
                     if !isActive { dismiss() }
