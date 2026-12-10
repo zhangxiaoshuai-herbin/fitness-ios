@@ -136,6 +136,30 @@
   "unit": "次"
  },
  {
+  "name": "弹力带站姿推胸",
+  "area": "胸部",
+  "gear": "弹力带",
+  "aliases": "band chest press 站姿推胸",
+  "cue": "确认胸高的固定点牢靠，前后脚站稳，将双手向前推出并慢慢收回。",
+  "unit": "次"
+ },
+ {
+  "name": "悬挂推胸",
+  "area": "胸部",
+  "gear": "悬挂训练带",
+  "aliases": "TRX chest press 悬吊俯卧撑",
+  "cue": "面朝固定点的反方向，身体保持直线，屈肘让胸靠近握把，再推起。",
+  "unit": "次"
+ },
+ {
+  "name": "下斜俯卧撑",
+  "area": "胸部",
+  "gear": "徒手",
+  "aliases": "decline push up 脚抬高俯卧撑",
+  "cue": "脚尖放稳在低台上，手掌撑地，让肩、髋和脚跟一同升降。",
+  "unit": "次"
+ },
+ {
   "name": "高位下拉",
   "area": "背部",
   "gear": "绳索",
@@ -296,6 +320,30 @@
   "unit": "次"
  },
  {
+  "name": "悬挂划船",
+  "area": "背部",
+  "gear": "悬挂训练带",
+  "aliases": "TRX row suspension row 悬吊划船",
+  "cue": "面对固定点握稳把手，脚踩实，屈肘把胸拉向把手，再缓慢伸臂。",
+  "unit": "次"
+ },
+ {
+  "name": "肩胛引体",
+  "area": "背部",
+  "gear": "单双杠",
+  "aliases": "scapular pull up 肩胛下沉引体",
+  "cue": "悬垂握稳，保持肘伸直，用肩胛的小幅下沉带起身体，再控制回落。",
+  "unit": "次"
+ },
+ {
+  "name": "器械上拉",
+  "area": "背部",
+  "gear": "固定器械",
+  "aliases": "machine pullover 鹦鹉螺上拉",
+  "cue": "按器械调好座高，手臂贴紧垫面，沿弧线向下压，再缓慢回位。",
+  "unit": "次"
+ },
+ {
   "name": "站姿杠铃推举",
   "area": "肩部",
   "gear": "杠铃",
@@ -413,6 +461,30 @@
   "gear": "哑铃",
   "aliases": "dumbbell shrug",
   "cue": "双臂自然垂下，双肩向上提起再放回。",
+  "unit": "次"
+ },
+ {
+  "name": "折刀俯卧撑",
+  "area": "肩部",
+  "gear": "徒手",
+  "aliases": "pike push up 屈体俯卧撑 派克俯卧撑",
+  "cue": "髋抬高形成倒V，双手撑稳，屈肘让头朝两手之间的前方下降，再推起。",
+  "unit": "次"
+ },
+ {
+  "name": "绳索肩外旋",
+  "area": "肩部",
+  "gear": "绳索",
+  "aliases": "cable external rotation 肩袖外旋",
+  "cue": "侧对低滑轮，肘弯曲贴近躯干，前臂向外转，保持躯干朝前。",
+  "unit": "次"
+ },
+ {
+  "name": "侧卧肩外旋",
+  "area": "肩部",
+  "gear": "哑铃",
+  "aliases": "side lying external rotation 侧卧外旋",
+  "cue": "侧卧，上臂贴身屈肘，托起轻哑铃转动前臂，控制回落。",
   "unit": "次"
  },
  {
@@ -549,6 +621,30 @@
   "gear": "哑铃",
   "aliases": "wrist curl",
   "cue": "前臂有支撑，仅让手腕屈伸。",
+  "unit": "次"
+ },
+ {
+  "name": "反向腕弯举",
+  "area": "手臂",
+  "gear": "哑铃",
+  "aliases": "reverse wrist curl 腕伸",
+  "cue": "前臂稳放在支撑面，手背朝上，手腕缓慢抬起并回落。",
+  "unit": "次"
+ },
+ {
+  "name": "弹力带弯举",
+  "area": "手臂",
+  "gear": "弹力带",
+  "aliases": "resistance band biceps curl 脚踩弹力带弯举",
+  "cue": "踩牢带子中段，肘靠近身侧，双手向肩弯举并控制还原。",
+  "unit": "次"
+ },
+ {
+  "name": "悬挂臂屈伸",
+  "area": "手臂",
+  "gear": "悬挂训练带",
+  "aliases": "TRX triceps extension 悬吊臂屈伸",
+  "cue": "背对固定点，双手握紧，弯肘让把手靠近额头，再伸肘推回。",
   "unit": "次"
  },
  {
@@ -728,6 +824,46 @@
   "unit": "次"
  },
  {
+  "name": "椅子坐站",
+  "area": "腿部",
+  "gear": "徒手",
+  "aliases": "chair sit to stand 椅子深蹲 坐站起立",
+  "cue": "将稳固的椅子抵墙，双脚踩实，起身站直，再控制坐下。",
+  "unit": "次"
+ },
+ {
+  "name": "健身球腿弯举",
+  "area": "腿部",
+  "gear": "健身球",
+  "aliases": "stability ball hamstring curl 瑞士球腿弯举",
+  "cue": "仰卧把脚跟搭在球上，抬髋，屈膝把球拉近，再控制滚回。",
+  "unit": "次"
+ },
+ {
+  "name": "台阶下蹲",
+  "area": "腿部",
+  "gear": "徒手",
+  "aliases": "step down 单腿下台阶",
+  "cue": "单脚站在低台边缘，缓慢屈膝，让另一侧脚跟轻触地面后起身。",
+  "unit": "次"
+ },
+ {
+  "name": "单腿提踵",
+  "area": "腿部",
+  "gear": "徒手",
+  "aliases": "single leg calf raise 单脚提踵",
+  "cue": "单手轻扶固定物，单脚站稳，脚跟缓慢抬起再落下，左右分别记录。",
+  "unit": "次"
+ },
+ {
+  "name": "前向箭步蹲",
+  "area": "腿部",
+  "gear": "徒手",
+  "aliases": "forward lunge 前弓步",
+  "cue": "向前迈出一步，两膝弯曲，前脚踩实推回站姿，左右分别记录。",
+  "unit": "次"
+ },
+ {
   "name": "传统硬拉",
   "area": "臀髋",
   "gear": "杠铃",
@@ -872,6 +1008,38 @@
   "unit": "次"
  },
  {
+  "name": "侧卧抬腿",
+  "area": "臀髋",
+  "gear": "徒手",
+  "aliases": "side lying hip abduction 侧卧髋外展",
+  "cue": "侧卧保持骨盆上下叠齐，上侧腿向侧上方抬起，再慢慢放下。",
+  "unit": "次"
+ },
+ {
+  "name": "四点跪姿后踢腿",
+  "area": "臀髋",
+  "gear": "徒手",
+  "aliases": "quadruped hip extension donkey kick 驴踢",
+  "cue": "双手双膝支撑，保持屈膝，脚跟向后上方推，腰部保持平稳。",
+  "unit": "次"
+ },
+ {
+  "name": "臀桥交替抬脚",
+  "area": "臀髋",
+  "gear": "徒手",
+  "aliases": "glute bridge march 行军臀桥",
+  "cue": "臀桥顶端保持髋稳定，两脚交替略微抬离地面，每次抬脚记一次。",
+  "unit": "次"
+ },
+ {
+  "name": "壶铃硬拉",
+  "area": "臀髋",
+  "gear": "壶铃",
+  "aliases": "kettlebell deadlift",
+  "cue": "壶铃放在双脚之间，屈髋握把，脚掌踩实后站直，再沿原路放回。",
+  "unit": "次"
+ },
+ {
   "name": "平板支撑",
   "area": "核心",
   "gear": "徒手",
@@ -992,6 +1160,46 @@
   "unit": "秒"
  },
  {
+  "name": "绳索伐木",
+  "area": "核心",
+  "gear": "绳索",
+  "aliases": "cable wood chop 砍柴式",
+  "cue": "侧对高滑轮，双手握柄斜向对侧髋前下拉，脚与髋随转动，左右分别记录。",
+  "unit": "次"
+ },
+ {
+  "name": "平板支撑摸肩",
+  "area": "核心",
+  "gear": "徒手",
+  "aliases": "plank shoulder tap 交替触肩",
+  "cue": "高位支撑，双脚分开，一手触碰对侧肩膀再撑回，每次触肩记一次。",
+  "unit": "次"
+ },
+ {
+  "name": "仰卧交替触踝",
+  "area": "核心",
+  "gear": "徒手",
+  "aliases": "alternating heel touch 侧向触踵",
+  "cue": "屈膝仰卧，略抬肩胛，交替向两侧脚跟伸手，每次触及记一次。",
+  "unit": "次"
+ },
+ {
+  "name": "健身球前滚",
+  "area": "核心",
+  "gear": "健身球",
+  "aliases": "stability ball rollout 瑞士球前滚",
+  "cue": "跪姿将前臂放在球上，缓慢向前滚球，在能保持腰背稳定的位置收回。",
+  "unit": "次"
+ },
+ {
+  "name": "熊爬",
+  "area": "核心",
+  "gear": "徒手",
+  "aliases": "bear crawl 熊式爬行",
+  "cue": "四点支撑，膝盖略离地，对侧手脚小步交替移动，保持背部平稳。",
+  "unit": "秒"
+ },
+ {
   "name": "轻松步行",
   "area": "全身与有氧",
   "gear": "徒手",
@@ -1096,6 +1304,46 @@
   "unit": "次"
  },
  {
+  "name": "风阻单车",
+  "area": "全身与有氧",
+  "gear": "有氧器械",
+  "aliases": "air bike assault bike 风扇车",
+  "cue": "先调好座位，双脚持续踩踏，双手自然推拉，按运动时间记录。",
+  "unit": "分钟"
+ },
+ {
+  "name": "滑雪机",
+  "area": "全身与有氧",
+  "gear": "有氧器械",
+  "aliases": "ski erg skierg 滑雪测功仪",
+  "cue": "面向机器握住两柄，屈髋把手柄拉向大腿两侧，再控制手柄回升。",
+  "unit": "分钟"
+ },
+ {
+  "name": "原地高抬腿",
+  "area": "全身与有氧",
+  "gear": "徒手",
+  "aliases": "high knees 原地高抬膝",
+  "cue": "躯干保持直立，左右膝交替抬起，按可以维持的节奏落脚。",
+  "unit": "秒"
+ },
+ {
+  "name": "踏步开合",
+  "area": "全身与有氧",
+  "gear": "徒手",
+  "aliases": "step jack 低冲击开合步",
+  "cue": "交替向侧方踏出一步，同时抬臂，再收脚回到中心。",
+  "unit": "秒"
+ },
+ {
+  "name": "户外跑步",
+  "area": "全身与有氧",
+  "gear": "徒手",
+  "aliases": "outdoor running 路跑 户外慢跑",
+  "cue": "选择平整路线，以能维持的节奏前进，按实际跑步时间记录。",
+  "unit": "分钟"
+ },
+ {
   "name": "猫牛式",
   "area": "活动度",
   "gear": "徒手",
@@ -1157,6 +1405,38 @@
   "gear": "徒手",
   "aliases": "wall calf stretch",
   "cue": "双手扶墙，后脚跟贴地，保持轻微牵拉感。",
+  "unit": "秒"
+ },
+ {
+  "name": "四点跪姿穿针",
+  "area": "活动度",
+  "gear": "徒手",
+  "aliases": "thread the needle 穿针引线 胸椎旋转",
+  "cue": "四点支撑，一手从另一臂下方穿过，缓慢转动上背，再回到中央。",
+  "unit": "次"
+ },
+ {
+  "name": "仰卧四字拉伸",
+  "area": "活动度",
+  "gear": "徒手",
+  "aliases": "supine figure four stretch 梨状肌拉伸",
+  "cue": "仰卧将脚踝搭在另一侧大腿上，轻轻拉近支撑腿，左右分别计时。",
+  "unit": "秒"
+ },
+ {
+  "name": "跪姿内收肌后坐",
+  "area": "活动度",
+  "gear": "徒手",
+  "aliases": "adductor rock back 大腿内侧后坐",
+  "cue": "一侧腿伸向侧方，双手支撑，髋缓慢后移再回到起点，左右分别记录。",
+  "unit": "次"
+ },
+ {
+  "name": "站姿股四头肌拉伸",
+  "area": "活动度",
+  "gear": "徒手",
+  "aliases": "standing quadriceps stretch 站姿大腿前侧拉伸",
+  "cue": "扶稳固定物，屈膝轻握脚踝，让两膝接近，在大腿前侧有轻微拉伸感处停留。",
   "unit": "秒"
  }
 ]
