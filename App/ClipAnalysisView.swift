@@ -115,6 +115,10 @@ struct ClipAnalysisView: View {
                         Text("卧推按所选人的肩、肘和手腕计数。建议从起杠后手臂伸直的位置开始。")
                             .font(.footnote).foregroundStyle(Ink.muted)
                     }
+                    if clip.station == GymStation.cable.rawValue, selection != nil {
+                        Text("建议从拉杆在高位、手臂伸展的画面开始。一次完整下拉并回到高位记为一次。")
+                            .font(.footnote).foregroundStyle(Ink.muted)
+                    }
                     if seed.people.isEmpty { Text("这帧没有清晰的训练者。拖动时间条换一帧。").foregroundStyle(Ink.muted) }
                 } else if message == nil { ProgressView("读取录像画面") }
                 if let message { Text(message).foregroundStyle(Ink.warning) }

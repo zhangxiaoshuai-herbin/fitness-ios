@@ -10,6 +10,11 @@ final class RecordedMotionTests: XCTestCase {
                         completionWindows: [3.9...4.55, 7.35...7.95])
     }
 
+    func testCablePulldownStopsWhenAnotherExerciserCrossesTheSeat() async throws {
+        try await check("pulldown-occluded", station: .cable, target: CGPoint(x: 0.39, y: 0.29),
+                        completionWindows: [3.9...4.55], interruptedAt: 4.75...5.65)
+    }
+
     func testBarbellSquatAgainstThreeObservedCycles() async throws {
         try await check("squat-observed", station: .rack, target: CGPoint(x: 0.55, y: 0.57),
                         completionWindows: [2.75...3.75, 5.75...6.75, 8.75...9.75])
@@ -78,7 +83,7 @@ final class RecordedMotionTests: XCTestCase {
                 }
                 steps.append("probe time=\(frame.time) poses=\(observed)")
             }
-            if station == .bench { print("FITNESS_BENCH_TRACK \(name) " + steps.filter { $0.hasPrefix("bench") }.suffix(6).joined(separator: " | ")) }
+            if station != .rack { print("FITNESS_STATION_TRACK \(name) " + steps.filter { $0.hasPrefix("station") }.suffix(6).joined(separator: " | ")) }
             print("FITNESS_MOTION_LAST_MATCH \(name) " + (steps.last(where: { $0.hasPrefix("time=") }) ?? "no step"))
             print("FITNESS_MOTION_POSES \(name) " + steps.filter { $0.hasPrefix("probe") }.joined(separator:" | "))
         }

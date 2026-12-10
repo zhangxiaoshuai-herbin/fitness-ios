@@ -8,7 +8,7 @@
 | bench-observed.mp4 | [Barbell Bench Press，DVIDS 639911](https://www.dvidshub.net/video/639911/barbell-bench-press)，Capt. Matthew Holfinger | 取 9.05 至 16.05 秒，裁出分屏上方的斜侧机位，静音并转为 24 fps H.264 | 逐帧复核仓库中的 167 帧短片（24 fps），共 3 次完整下放后推起。三次低位约在片内 1.50、3.38、5.25 秒，回位约在 2.38、4.25、6.12 秒。 |
 | bench-occluded.mp4 | 同上两段实拍的合成干扰样本 | 将深蹲训练者的画面置于卧推训练者左侧，2.75 秒开始横移，3.5 秒覆盖其躯干。 | 遮挡前可确认卧推 1 次，遮挡后应中断，旁人的动作不计入。 |
 | bench-front-view.mp4 | [Close Grip Bench Press，DVIDS 679638](https://www.dvidshub.net/video/679638/close-grip-bench-press)，Capt. Matthew Holfinger；页面标为 Public Domain | 取原片 3.60–10.30 秒，保留凳尾正面全画幅，静音并转为 24 fps。 | 4 次回位约在片内 1.50、3.33、5.00、6.67 秒。躯干与肩肘容易相互遮挡，此角度允许明确提示复核。所有显示的自动回位均须与真实推起对应。 |
-
 | pulldown-observed.mp4 | Goulart，[Lat Pull Down (Straight Back)，wger 录像 104](https://wger.de/api/v2/video/104/) | 取原片 2.00 至 10.10 秒，保持全画幅，静音、缩放至宽 640 像素并转为 24 fps H.264。原片与本改编均依 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 提供。 | 前景坐姿训练者完整下拉、上放两次。片内第一次回位在 3.90–4.55 秒，第二次在 7.35–7.95 秒。 |
+| pulldown-occluded.mp4 | 同上 Goulart 的 wger 动作示范，合成前景为上表 DVIDS 深蹲录像 | 从第 4.75 秒起叠入另一名训练者，使其从右侧经过坐姿训练者。改编短片采用 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)。 | 遮挡前可确认一次完整往返。后续跟踪应在遮挡时中止。 |
 
 次数和时刻来自本项目对连续画面的复核。测试从人工指定的训练者位置进入与 App 相同的读帧、跟踪和计数代码，将结果、采样帧数和处理用时写入 XCTest 附件。这些样本可验证特定录像中的表现，更多机位、训练者和实际 iPhone 的处理速度仍需分别测试。

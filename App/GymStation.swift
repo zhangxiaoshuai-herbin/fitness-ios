@@ -7,7 +7,7 @@ enum GymStation: String, CaseIterable, Identifiable {
         switch self {
         case .rack: "三脚架放在深蹲架侧面，将立柱和底座对准虚线，确认头、髋、脚都在画面内。"
         case .bench: "从卧推凳侧面把凳面和支架对准虚线。试推一次，确认握杠的手、肘和肩从下放到伸直都在画面里。"
-        case .cable: "从器械侧面取景，将顶梁、配重立柱和坐垫对准虚线，保留拉杆的完整行程。"
+        case .cable: "从侧面将顶梁、配重立柱和坐垫对准虚线。先试拉一次，确认靠镜头一侧的肩、肘、手腕全程可见，拉杆到最高点也在画面内。"
         }
     }
     var outline: [[CGPoint]] {

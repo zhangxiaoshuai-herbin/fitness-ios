@@ -2,24 +2,46 @@ import AVFoundation
 import CoreML
 import Vision
 
-/// The crop stays fixed to the lifter selected on a stationary bench. The pose
+/// The crop stays fixed around the selected lifter at the station. The pose
 /// network never chooses a new person or follows the most active region.
-struct BenchCrop {
+struct StationCrop {
     let rect: CGRect // source pixels, top-left origin
 
-    init(person: PosePerson, image: CGImage) {
+    init(person: PosePerson, image: CGImage, pulldown: Bool) {
         let w = CGFloat(image.width), h = CGFloat(image.height)
         let extent = max(person.box.width * w, person.box.height * h)
-        let height = min(h * 1.5, max(h * 0.30, extent * 5.6))
+        var height = min(h * 1.5, max(h * 0.30, extent * 5.6))
+        var center = CGPoint(x: person.torso.center.x * w, y: (1 - person.torso.center.y) * h)
+        if pulldown {
+            // A seated person's hips can be below frame. Size the fixed crop
+            // from the arms selected by the user, including a bent starting arm.
+            var shoulders: [CGPoint] = [], reach: CGFloat = 0
+            for arm in armJointNames {
+                let points = arm.compactMap { name -> CGPoint? in
+                    guard let p = try? person.body.recognizedPoint(name), p.confidence >= 0.4 else { return nil }
+                    return CGPoint(x: p.location.x * w, y: (1-p.location.y) * h)
+                }
+                if points.count == 3 {
+                    shoulders.append(points[0])
+                    let length = hypot(points[1].x-points[0].x, points[1].y-points[0].y)
+                        + hypot(points[2].x-points[1].x, points[2].y-points[1].y)
+                    reach = max(reach, length)
+                }
+            }
+            if !shoulders.isEmpty {
+                height = min(h * 1.55, max(h * 0.4, extent * 3.5, reach * 2.45))
+                center = CGPoint(x: shoulders.map(\.x).reduce(0,+)/CGFloat(shoulders.count),
+                                 y: shoulders.map(\.y).reduce(0,+)/CGFloat(shoulders.count) - reach*0.11)
+            }
+        }
         let size = CGSize(width: height * 0.75, height: height)
-        let center = CGPoint(x: person.torso.center.x * w, y: (1 - person.torso.center.y) * h)
         rect = CGRect(x: center.x - size.width/2, y: center.y - size.height/2, width: size.width, height: size.height)
     }
 
     private init(rect: CGRect) { self.rect = rect }
 
     func expandedForClippedJoints() -> Self {
-        BenchCrop(rect: rect.insetBy(dx: -0.225 * rect.width, dy: -0.225 * rect.height))
+        StationCrop(rect: rect.insetBy(dx: -0.225 * rect.width, dy: -0.225 * rect.height))
     }
 
     func pixels(_ image: CGImage) throws -> [UInt8] {
@@ -43,13 +65,31 @@ struct BenchCrop {
     }
 }
 
-private struct BenchJoint {
+private let armJointNames: [[VNHumanBodyPoseObservation.JointName]] = [
+    [.leftShoulder, .leftElbow, .leftWrist], [.rightShoulder, .rightElbow, .rightWrist]
+]
+
+private struct StationJoint {
     let point: CGPoint
     let score: Double
 }
 
-private struct BenchPose {
-    let joints: [BenchJoint]
+private struct StationPose {
+    let joints: [StationJoint]
+
+    func matchesSelectedArm(_ person: PosePerson, crop: StationCrop, image: CGImage) -> Bool {
+        for (side, names) in armJointNames.enumerated() {
+            let matches = zip(names, [5+side,7+side,9+side]).map { name, i -> Bool in
+                guard joints[i].score >= 0.35, let p = try? person.body.recognizedPoint(name),
+                      p.confidence >= 0.4 else { return false }
+                let q = crop.normalized(joints[i].point, image: image)
+                return hypot((q.x-p.location.x)*CGFloat(image.width), (q.y-p.location.y)*CGFloat(image.height))
+                    <= crop.rect.height * 0.10
+            }
+            if matches[0] && (matches[1] || matches[2]) { return true }
+        }
+        return false
+    }
 
     var touchesCropEdge: Bool {
         joints.contains { joint in
@@ -57,7 +97,7 @@ private struct BenchPose {
         }
     }
 
-    func torso(lockedTo seed: BenchPose?) -> CGPoint? {
+    func torso(lockedTo seed: StationPose?) -> CGPoint? {
         let core = [5, 6, 11, 12].map { joints[$0] }
         let clear = core.filter { $0.score >= 0.35 }.count >= 3 && core.allSatisfy { $0.score >= 0.17 }
         if !clear {
@@ -81,11 +121,11 @@ private struct BenchPose {
     }
 }
 
-private final class BenchPoseModel {
+private final class StationPoseModel {
     let model: MLModel
     let rgb: MLMultiArray
     init() throws {
-        guard let url = Bundle(for: BenchPoseModel.self).url(forResource: "BenchLandmarks", withExtension: "mlmodelc") else {
+        guard let url = Bundle(for: StationPoseModel.self).url(forResource: "BenchLandmarks", withExtension: "mlmodelc") else {
             throw CocoaError(.fileNoSuchFile)
         }
         let config = MLModelConfiguration()
@@ -94,7 +134,7 @@ private final class BenchPoseModel {
         rgb = try MLMultiArray(shape: [1,3,256,192], dataType: .float32)
     }
 
-    func pose(_ rgba: [UInt8]) throws -> BenchPose {
+    func pose(_ rgba: [UInt8]) throws -> StationPose {
         let size = 192 * 256
         let dest = rgb.dataPointer.assumingMemoryBound(to: Float.self)
         let means: [Float] = [123.675,116.28,103.53], deviations: [Float] = [58.395,57.12,57.375]
@@ -117,7 +157,7 @@ private final class BenchPoseModel {
             }
         }
         let xs = try coordinates("simcc_x",384), ys = try coordinates("simcc_y",512)
-        return BenchPose(joints: zip(xs,ys).map { x,y in BenchJoint(point: CGPoint(x:x.0,y:y.0),score:min(x.1,y.1)) })
+        return StationPose(joints: zip(xs,ys).map { x,y in StationJoint(point: CGPoint(x:x.0,y:y.0),score:min(x.1,y.1)) })
     }
 }
 
@@ -143,17 +183,43 @@ private struct BenchAppearance {
     }
 }
 
+/// A seated pull changes the part of a shirt facing the camera. Compare the
+/// color distribution inside its moving shoulder-to-hip quadrilateral.
+private struct SeatedAppearance {
+    let histogram: [Double]
+    let hips: CGPoint
+    init?(_ rgba: [UInt8], pose: StationPose) {
+        let p = pose.joints.map(\.point)
+        hips = CGPoint(x: (p[11].x+p[12].x)/2, y: (p[11].y+p[12].y)/2)
+        var counts = [Double](repeating: 0, count: 24)
+        for row in 0..<9 {
+            let a = CGFloat(0.18 + Double(row)*0.08)
+            for col in 0..<9 {
+                let b = CGFloat(0.18 + Double(col)*0.08)
+                let left = CGPoint(x: p[5].x*(1-a)+p[11].x*a, y: p[5].y*(1-a)+p[11].y*a)
+                let right = CGPoint(x: p[6].x*(1-a)+p[12].x*a, y: p[6].y*(1-a)+p[12].y*a)
+                let x = Int((left.x*(1-b)+right.x*b).rounded()), y = Int((left.y*(1-b)+right.y*b).rounded())
+                guard (0..<192).contains(x), (0..<256).contains(y) else { return nil }
+                for c in 0..<3 { counts[c*8 + Int(rgba[(y*192+x)*4+c])/32] += 1 }
+            }
+        }
+        histogram = counts.map { sqrt($0/243) }
+    }
+
+    func distance(to other: Self) -> Double { 1 - zip(histogram, other.histogram).reduce(0) { $0 + $1.0*$1.1 } }
+}
+
 extension ClipPoseReader {
-    func analyzeBench(seed: PoseFrame, index: Int, duration: Double,
+    func analyzeFixedStation(seed: PoseFrame, index: Int, duration: Double,
                       trace: ((String) -> Void)?,
                       progress: @escaping @Sendable (Double) async -> Void) async throws -> MotionReview {
         let started = ProcessInfo.processInfo.systemUptime
         let selected = seed.people[index]
-        let model = try BenchPoseModel()
-        var crop = BenchCrop(person: selected, image: seed.image)
+        let model = try StationPoseModel()
+        var crop = StationCrop(person: selected, image: seed.image, pulldown: usesPulldown)
         var seedPixels = try crop.pixels(seed.image)
         var seedPose = try model.pose(seedPixels)
-        if seedPose.touchesCropEdge {
+        if !usesPulldown && seedPose.touchesCropEdge {
             // Enlarge only at selection, never when a different person enters.
             crop = crop.expandedForClippedJoints()
             seedPixels = try crop.pixels(seed.image)
@@ -162,7 +228,8 @@ extension ClipPoseReader {
         var movement = BilateralMovementTrack()
         var samples = 0, end = seed.time, stop: TrackingStop?
         var anchor: CGPoint?, appearance: BenchAppearance?
-        trace?("bench crop in source pixels=\(crop.rect), dimensions=\(seed.image.width)x\(seed.image.height)")
+        var seatedSeed: SeatedAppearance?, seatedPrevious: SeatedAppearance?
+        trace?("station crop in source pixels=\(crop.rect), dimensions=\(seed.image.width)x\(seed.image.height)")
         var requested = seed.time
         var lastTime = -Double.infinity
         var input = seed.image, time = seed.time
@@ -179,25 +246,45 @@ extension ClipPoseReader {
             let issue: TrackingStop? = try autoreleasepool {
                 let rgba = time == seed.time ? seedPixels : try crop.pixels(input)
                 let pose = time == seed.time ? seedPose : try model.pose(rgba)
-                guard let torso = pose.torso(lockedTo: samples == 0 ? nil : seedPose),
-                      let current = BenchAppearance(rgba,at:torso) else {
+                guard let torso = pose.torso(lockedTo: samples == 0 ? nil : seedPose) else {
                     if let trace {
                         let core = [5,6,11,12].map { String(describing: pose.joints[$0]) }
-                        trace("bench insufficient torso t=\(time), joints=\(core)")
+                        trace("station insufficient torso t=\(time), joints=\(core)")
                     }
                     return .personMissing
                 }
                 if let trace {
-                    trace("bench frame t=\(time) torso=\(torso), left=\(String(describing: pose.arm(true))), right=\(String(describing: pose.arm(false)))")
+                    trace("station frame t=\(time) torso=\(torso), left=\(String(describing: pose.arm(true))), right=\(String(describing: pose.arm(false)))")
                 }
-                if let anchor, let appearance {
-                    guard hypot(torso.x-anchor.x,torso.y-anchor.y) <= 22, appearance.matches(current) else { return .weakTrack }
+                if usesPulldown {
+                    guard let current = SeatedAppearance(rgba, pose: pose) else { return .personMissing }
+                    if let anchor, let seatedSeed, let seatedPrevious {
+                        guard hypot(torso.x-anchor.x, torso.y-anchor.y) <= 24,
+                              hypot(current.hips.x-seatedSeed.hips.x, current.hips.y-seatedSeed.hips.y) <= 32,
+                              current.distance(to: seatedPrevious) < 0.18, current.distance(to: seatedSeed) < 0.60
+                        else {
+                            trace?("station seated identity at \(time): torso=\(torso), anchor=\(anchor), pelvis=\(current.hips), seed pelvis=\(seatedSeed.hips), appearance change=\(current.distance(to: seatedPrevious)), from seed=\(current.distance(to: seatedSeed))")
+                            return .weakTrack
+                        }
+                    } else {
+                        guard pose.matchesSelectedArm(selected, crop: crop, image: input),
+                              !seed.people.indices.contains(where: { $0 != index && pose.matchesSelectedArm(seed.people[$0], crop: crop, image: input) })
+                        else { return .uncertainMatch }
+                        seatedSeed = current
+                        anchor = torso
+                    }
+                    seatedPrevious = current
                 } else {
-                    let at = crop.normalized(torso,image: input)
-                    guard selected.box.insetBy(dx:-0.025,dy:-0.025).contains(at),
-                          !seed.people.indices.contains(where:{ $0 != index && seed.people[$0].box.contains(at) }) else { return .uncertainMatch }
-                    anchor = torso
-                    appearance = current
+                    guard let current = BenchAppearance(rgba, at: torso) else { return .personMissing }
+                    if let anchor, let appearance {
+                        guard hypot(torso.x-anchor.x,torso.y-anchor.y) <= 22, appearance.matches(current) else { return .weakTrack }
+                    } else {
+                        let at = crop.normalized(torso,image: input)
+                        guard selected.box.insetBy(dx:-0.025,dy:-0.025).contains(at),
+                              !seed.people.indices.contains(where:{ $0 != index && seed.people[$0].box.contains(at) }) else { return .uncertainMatch }
+                        anchor = torso
+                        appearance = current
+                    }
                 }
                 // Reject people overlapping the selected torso, including a spotter
                 // entering from outside the fixed crop.
@@ -208,7 +295,7 @@ extension ClipPoseReader {
                 let boxes = (request.results ?? []).filter { $0.confidence >= 0.5 }.map(\.boundingBox)
                 let overOwner = boxes.filter { $0.contains(owner) }
                 if overOwner.count > 1 { return .uncertainMatch }
-                if let box = overOwner.first, box.maxY > owner.y + crop.rect.height/CGFloat(input.height)*0.45,
+                if !usesPulldown, let box = overOwner.first, box.maxY > owner.y + crop.rect.height/CGFloat(input.height)*0.45,
                    box.height > crop.rect.height/CGFloat(input.height)*0.8 { return .uncertainMatch }
                 movement.add(left: pose.arm(true), right: pose.arm(false), at: time)
                 samples += 1
@@ -216,7 +303,7 @@ extension ClipPoseReader {
                 return nil
             }
             if let issue {
-                trace?("time=\(time) bench stopped: \(issue.rawValue), confirmed samples=\(samples)")
+                trace?("time=\(time) station stopped: \(issue.rawValue), confirmed samples=\(samples)")
                 stop = issue
                 break
             }
