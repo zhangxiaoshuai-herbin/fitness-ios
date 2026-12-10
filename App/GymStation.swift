@@ -6,7 +6,7 @@ enum GymStation: String, CaseIterable, Identifiable {
     var guide: String {
         switch self {
         case .rack: "三脚架放在深蹲架侧面，将立柱和底座对准虚线，确认头、髋、脚都在画面内。"
-        case .bench: "从卧推凳侧面取景，将凳面和支架对准虚线，留出推举时的手部空间。"
+        case .bench: "从卧推凳侧面把凳面和支架对准虚线。试推一次，确认握杠的手、肘和肩从下放到伸直都在画面里。"
         case .cable: "从器械侧面取景，将顶梁、配重立柱和坐垫对准虚线，保留拉杆的完整行程。"
         }
     }

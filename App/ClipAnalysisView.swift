@@ -107,6 +107,10 @@ struct ClipAnalysisView: View {
                             }
                         }
                     }.aspectRatio(CGFloat(seed.image.width)/CGFloat(seed.image.height), contentMode: .fit)
+                    if clip.station == GymStation.bench.rawValue, selection != nil {
+                        Text("卧推按所选人的肩、肘和手腕计数。建议从起杠后手臂伸直的位置开始。")
+                            .font(.footnote).foregroundStyle(Ink.muted)
+                    }
                     if seed.people.isEmpty { Text("这帧没有清晰的训练者。拖动时间条换一帧。").foregroundStyle(Ink.muted) }
                 } else if message == nil { ProgressView("读取录像画面") }
                 if let message { Text(message).foregroundStyle(Ink.warning) }
@@ -166,7 +170,7 @@ struct ClipAnalysisView: View {
             message = "你和旁人的身体轮廓重叠了。请换到两人分开的画面，再点选自己。"
             return
         }
-        guard reader.angle(frame.people[index], side: .left, image: frame.image) != nil ||
+        guard reader.usesBench || reader.angle(frame.people[index], side: .left, image: frame.image) != nil ||
               reader.angle(frame.people[index], side: .right, image: frame.image) != nil else {
             message = "当前侧面的动作关节不清晰，请换一帧。"; return
         }

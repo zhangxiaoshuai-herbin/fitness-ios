@@ -20,6 +20,7 @@ private enum PoseSelectionError: Error { case overlappingPeople }
 struct ClipPoseReader {
     let generator: AVAssetImageGenerator
     let usesKnee: Bool
+    let usesBench: Bool
 
     init(asset: AVAsset, station: String) {
         generator = AVAssetImageGenerator(asset: asset)
@@ -27,6 +28,7 @@ struct ClipPoseReader {
         generator.maximumSize = CGSize(width: 720, height: 720)
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = CMTime(seconds: 0.08, preferredTimescale: 600)
+        usesBench = station == GymStation.bench.rawValue
         usesKnee = station == GymStation.rack.rawValue
     }
 
@@ -83,6 +85,9 @@ struct ClipPoseReader {
         var previous = seed
         var previousIndex = index
         guard seed.association.isDistinct(index) else { throw PoseSelectionError.overlappingPeople }
+        if usesBench {
+            return try await analyzeBench(seed: seed, index: index, duration: duration, trace: trace, progress: progress)
+        }
         let left = angle(person, side: .left, image: seed.image)
         let right = angle(person, side: .right, image: seed.image)
         let side: PoseSide = (left?.confidence ?? 0) >= (right?.confidence ?? 0) ? .left : .right

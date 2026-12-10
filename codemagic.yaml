@@ -22,7 +22,7 @@ workflows:
           fi
           xcodegen generate
           xcodebuild -list -project Fitness.xcodeproj
-      - name: 在原生 macOS 核对两段录像的计数与时间
+      - name: 在原生 macOS 验证计数、时间和遮挡
         script: |
           set -uo pipefail
           mkdir -p build

@@ -10,13 +10,18 @@ final class RecordedMotionTests: XCTestCase {
                         completionWindows: [2.75...3.75, 5.75...6.75, 8.75...9.75])
     }
 
-    func testBarbellBenchAgainstTwoObservedCycles() async throws {
+    func testBarbellBenchAgainstThreeObservedCycles() async throws {
         try await check("bench-observed", station: .bench, target: CGPoint(x: 0.53, y: 0.45),
-                        completionWindows: [2.15...3.45, 5.5...6.9])
+                        completionWindows: [2.1...2.6, 3.95...4.5, 5.85...6.4])
+    }
+
+    func testBenchStopsWhenAnotherExerciserCoversTheSelectedPerson() async throws {
+        try await check("bench-occluded", station: .bench, target: CGPoint(x: 0.53, y: 0.45),
+                        completionWindows: [2.1...2.6], interruptedAt: 2.75...3.65)
     }
 
     private func check(_ name: String, station: GymStation, target: CGPoint,
-                       completionWindows: [ClosedRange<Double>]) async throws {
+                       completionWindows: [ClosedRange<Double>], interruptedAt: ClosedRange<Double>? = nil) async throws {
         let url = try XCTUnwrap(Bundle(for: RecordedMotionTests.self).url(forResource: name, withExtension: "mp4"))
         let asset = AVURLAsset(url: url)
         let duration = try await asset.load(.duration).seconds
@@ -44,7 +49,7 @@ final class RecordedMotionTests: XCTestCase {
         var steps = [String]()
         let review = try await reader.analyze(seed: seed, index: chosen.index, duration: duration,
                                               trace: { steps.append($0) }) { _ in }
-        if review.interrupted || review.completions.count != completionWindows.count {
+        if review.interrupted != (interruptedAt != nil) || review.completions.count != completionWindows.count {
             // Inspect all detected people, including the remainder after an interruption,
             // without ever assigning these extra observations to the user's report.
             for quarter in 0..<Int(ceil(duration * 4)) {
@@ -57,6 +62,7 @@ final class RecordedMotionTests: XCTestCase {
                 }
                 steps.append("probe time=\(frame.time) poses=\(observed)")
             }
+            if station == .bench { print("FITNESS_BENCH_TRACK \(name) " + steps.filter { $0.hasPrefix("bench") }.suffix(6).joined(separator: " | ")) }
             print("FITNESS_MOTION_LAST_MATCH \(name) " + (steps.last(where: { $0.hasPrefix("time=") }) ?? "no step"))
             print("FITNESS_MOTION_POSES \(name) " + steps.filter { $0.hasPrefix("probe") }.joined(separator:" | "))
         }
@@ -71,7 +77,8 @@ final class RecordedMotionTests: XCTestCase {
         add(attachment)
         print("FITNESS_RECORDED_MOTION \(name) expected=\(completionWindows.count) \(String(decoding: encoded, as: UTF8.self))")
         XCTAssertTrue(review.hasUsableCoverage)
-        XCTAssertFalse(review.interrupted)
+        XCTAssertEqual(review.interrupted, interruptedAt != nil)
+        if let interruptedAt { XCTAssertTrue(interruptedAt.contains(review.end), "中断位置不在遮挡区间内：\(review.end)") }
         XCTAssertEqual(review.completions.count, completionWindows.count)
         for (time, window) in zip(review.completions, completionWindows) {
             XCTAssertTrue(window.contains(time), "回位时间 \(time) 不在人工核对区间 \(window)")

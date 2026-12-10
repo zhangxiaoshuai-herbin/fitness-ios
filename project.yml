@@ -18,6 +18,10 @@ targets:
       - App/Domain.swift
       - App/GymStation.swift
       - App/ClipPoseReader.swift
+      - App/BenchPoseReader.swift
+      - path: App/BenchLandmarks.mlpackage
+        type: file
+        buildPhase: sources
       - Tests/RecordedMotionTests.swift
       - path: Tests/Fixtures
         excludes:
@@ -33,6 +37,10 @@ targets:
       - path: App
         excludes:
           - Info.plist
+          - BenchLandmarks.mlpackage
+      - path: App/BenchLandmarks.mlpackage
+        type: file
+        buildPhase: sources
     settings:
       base:
         INFOPLIST_FILE: App/Info.plist
