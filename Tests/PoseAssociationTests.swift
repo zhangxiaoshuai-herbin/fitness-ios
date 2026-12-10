@@ -29,6 +29,19 @@ final class PoseAssociationTests: XCTestCase {
         XCTAssertFalse(result.needsCoverageReview)
     }
 
+    func testMissingElbowCanPreserveAnObservedHoldButCannotSupplyAMissingTransition() {
+        func count(_ angles: [Double?]) -> Int {
+            var track = BenchArmTrack()
+            for (i, angle) in angles.enumerated() {
+                track.add(angle.map { ($0, 0.8) }, at: Double(i)/8)
+            }
+            return track.cycles.count
+        }
+        XCTAssertEqual(count([165, 95, nil, 85, 165]), 1)
+        XCTAssertEqual(count([165, 95, nil, 165]), 0)
+        XCTAssertEqual(count([165, 95, nil, nil, 85, 165]), 0)
+    }
+
     func testInterruptedAnalysisDescribesOnlyObservedRepetitions() {
         let missing = MotionReview(start: 0, end: 2.5, completions: [], visibleSamples: 11, samples: 11, interrupted: true)
         XCTAssertEqual(missing.headline, "跟踪中断，本组次数待核对")

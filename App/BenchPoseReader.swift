@@ -57,9 +57,19 @@ private struct BenchPose {
         }
     }
 
-    var torso: CGPoint? {
+    func torso(lockedTo seed: BenchPose?) -> CGPoint? {
         let core = [5, 6, 11, 12].map { joints[$0] }
-        guard core.filter({ $0.score >= 0.35 }).count >= 3, core.allSatisfy({ $0.score >= 0.17 }) else { return nil }
+        let clear = core.filter { $0.score >= 0.35 }.count >= 3 && core.allSatisfy { $0.score >= 0.17 }
+        if !clear {
+            // A lowered bar can obscure one shoulder. Both hips must still be
+            // confidently on the originally selected bench at the same position.
+            guard let seed, max(joints[5].score, joints[6].score) >= 0.27,
+                  [11, 12].allSatisfy({ i in
+                      let hip = joints[i], original = seed.joints[i]
+                      return hip.score >= 0.4 && original.score >= 0.4 &&
+                          hypot(hip.point.x - original.point.x, hip.point.y - original.point.y) < 16
+                  }) else { return nil }
+        }
         return CGPoint(x: core.map { $0.point.x }.reduce(0,+)/4, y: core.map { $0.point.y }.reduce(0,+)/4)
     }
 
@@ -120,19 +130,35 @@ struct BenchArmTrack {
     private var confidenceSum = 0.0
     private var previousTime: Double?
     private var lastVisible: Double?
+    private var lastAngle: Double?
+    private var jointMissing = false
     private(set) var longestGap = 0.0
     private var returnOnset: Double?
     private var returnPeak = 0.0
 
     mutating func add(_ value: (angle: Double, score: Double)?, at time: Double) {
         if let value {
+            if jointMissing {
+                // Retain an already observed phase across a single sample only
+                // when the same arm is still visibly in that same end position.
+                let samePhase = lastAngle.map { ($0 <= 105 && value.angle <= 105) || ($0 >= 150 && value.angle >= 150) } ?? false
+                if !samePhase || time - (lastVisible ?? time) > 0.26 {
+                    _ = counter.add(angle: nil, at: time)
+                }
+                jointMissing = false
+            }
             visible += 1
             confidenceSum += value.score
             lastVisible = time
+            lastAngle = value.angle
         } else {
             let start = lastVisible ?? previousTime ?? time
             lastVisible = start
             longestGap = max(longestGap, time - start)
+            jointMissing = true
+            returnOnset = nil
+            previousTime = time
+            return
         }
         previousTime = time
         // The first extension threshold marks entry into the return, not always
@@ -216,7 +242,8 @@ extension ClipPoseReader {
             let issue: TrackingStop? = try autoreleasepool {
                 let rgba = time == seed.time ? seedPixels : try crop.pixels(input)
                 let pose = time == seed.time ? seedPose : try model.pose(rgba)
-                guard let torso = pose.torso, let current = BenchAppearance(rgba,at:torso) else {
+                guard let torso = pose.torso(lockedTo: samples == 0 ? nil : seedPose),
+                      let current = BenchAppearance(rgba,at:torso) else {
                     if let trace {
                         let core = [5,6,11,12].map { String(describing: pose.joints[$0]) }
                         trace("bench insufficient torso t=\(time), joints=\(core)")
