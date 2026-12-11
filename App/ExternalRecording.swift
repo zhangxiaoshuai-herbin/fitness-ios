@@ -18,7 +18,7 @@ enum StationInvitation {
 }
 
 enum ImportedExercise: String, CaseIterable, Identifiable {
-    case other = "仅保存录像", squat = "杠铃背蹲", bench = "杠铃卧推", pulldown = "高位下拉"
+    case other = "仅保存录像", squat = "杠铃背蹲", bench = "杠铃卧推", pulldown = "高位下拉", pushup = "俯卧撑"
     var id: Self { self }
     func captureURL(_ invitation: URL) -> URL {
         let preset: String
@@ -27,6 +27,7 @@ enum ImportedExercise: String, CaseIterable, Identifiable {
         case .squat: preset = "squat"
         case .bench: preset = "bench"
         case .pulldown: preset = "pulldown"
+        case .pushup: preset = "pushup"
         }
         var parts = URLComponents(url: invitation, resolvingAgainstBaseURL: false)
         let fragment = parts?.fragment ?? ""
@@ -39,6 +40,7 @@ enum ImportedExercise: String, CaseIterable, Identifiable {
         case .squat: GymStation.rack.rawValue
         case .bench: GymStation.bench.rawValue
         case .pulldown: GymStation.cable.rawValue
+        case .pushup: GymStation.pushup.rawValue
         }
     }
 }

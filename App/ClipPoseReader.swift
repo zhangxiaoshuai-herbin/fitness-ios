@@ -22,6 +22,7 @@ struct ClipPoseReader {
     let usesKnee: Bool
     let usesBench: Bool
     let usesPulldown: Bool
+    let usesPushup: Bool
 
     init(asset: AVAsset, station: String) {
         generator = AVAssetImageGenerator(asset: asset)
@@ -32,6 +33,7 @@ struct ClipPoseReader {
         usesBench = station == GymStation.bench.rawValue
         usesPulldown = station == GymStation.cable.rawValue
         usesKnee = station == GymStation.rack.rawValue
+        usesPushup = station == GymStation.pushup.rawValue
     }
 
     func frame(_ seconds: Double) async throws -> PoseFrame {
@@ -74,6 +76,13 @@ struct ClipPoseReader {
         let points = joints.compactMap { try? person.body.recognizedPoint($0) }
         guard points.count == 3, let score = points.map(\.confidence).min(), score >= 0.4 else { return nil }
         let p = points.map { CGPoint(x: $0.location.x * CGFloat(image.width), y: $0.location.y * CGFloat(image.height)) }
+        if usesPushup {
+            let ankle = side == .left ? VNHumanBodyPoseObservation.JointName.leftAnkle : .rightAnkle
+            guard let foot = try? person.body.recognizedPoint(ankle), foot.confidence >= 0.3 else { return nil }
+            let span = abs(foot.location.x * CGFloat(image.width) - p[0].x)
+            let rise = abs(foot.location.y * CGFloat(image.height) - p[0].y)
+            guard span >= CGFloat(image.width) * 0.18, span >= rise * 1.15 else { return nil }
+        }
         guard let degrees = JointGeometry.angle(from: p[0], through: p[1], to: p[2]) else { return nil }
         return (degrees, Double(score))
     }

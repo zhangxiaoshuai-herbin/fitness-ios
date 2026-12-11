@@ -9,6 +9,7 @@ struct PhoneCaptureView: View {
     @State private var station: GymStation = .rack
     @State private var confirmed = false
     @State private var savedClipID: UUID?
+    @State private var selectedFromWorkout = false
     let workoutID: UUID?
     private var busy: Bool { camera.state == .recording || camera.state == .saving }
     var body: some View {
@@ -44,9 +45,9 @@ struct PhoneCaptureView: View {
                 } else {
                     Label(camera.level ? "手机已摆正" : "请竖放手机，调平左右和前后倾角",
                           systemImage: camera.level ? "checkmark.circle" : "level")
-                    Text(camera.outlineReady ? "主要轮廓已对齐" : "轮廓覆盖 \(camera.fitPercent)% · 移动三脚架，使器械边缘贴合虚线")
+                    Text(camera.outlineReady ? "主要轮廓已对齐" : "轮廓覆盖 \(camera.fitPercent)% · 让\(station == .pushup ? "训练垫" : "器械")边缘贴合虚线")
                         .font(.subheadline).foregroundStyle(camera.outlineReady ? Ink.accent : Ink.muted)
-                    Toggle("器械已与虚线重合，训练者已完整入画", isOn: $confirmed)
+                    Toggle("\(station == .pushup ? "训练垫" : "器械")已与虚线重合，训练者已完整入画", isOn: $confirmed)
                         .disabled(!camera.level || !camera.outlineReady)
                     Button("开始录像") {
                         let name = station.rawValue
@@ -73,6 +74,15 @@ struct PhoneCaptureView: View {
         }.navigationTitle("三脚架取景")
         .navigationBarBackButtonHidden(busy)
         .interactiveDismissDisabled(busy)
+        .onAppear {
+            guard !selectedFromWorkout else { return }
+            selectedFromWorkout = true
+            guard let draft = store.data.workoutDraft, draft.id == workoutID,
+                  draft.session.exercises.indices.contains(draft.exerciseIndex),
+                  let exercise = ImportedExercise(rawValue: draft.session.exercises[draft.exerciseIndex].name),
+                  let suggested = GymStation(rawValue: exercise.station) else { return }
+            station = suggested
+        }
         .onChange(of: station) { _, next in confirmed = false; camera.select(next) }
         .onChange(of: camera.level) { _, aligned in if !aligned { confirmed = false } }
         .onChange(of: camera.outlineReady) { _, aligned in if !aligned { confirmed = false } }

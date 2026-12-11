@@ -119,6 +119,10 @@ struct ClipAnalysisView: View {
                         Text("建议从拉杆在高位、手臂伸展的画面开始。一次完整下拉并回到高位记为一次。")
                             .font(.footnote).foregroundStyle(Ink.muted)
                     }
+                    if clip.station == GymStation.pushup.rawValue, selection != nil {
+                        Text("从侧面拍到完整身体，在手臂伸展的准备画面点选自己。一次可见的下放和撑回记为一次。")
+                            .font(.footnote).foregroundStyle(Ink.muted)
+                    }
                     if seed.people.isEmpty { Text("这帧没有清晰的训练者。拖动时间条换一帧。").foregroundStyle(Ink.muted) }
                 } else if message == nil { ProgressView("读取录像画面") }
                 if let message { Text(message).foregroundStyle(Ink.warning) }

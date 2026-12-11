@@ -66,7 +66,7 @@ struct MovementPicker: View {
                         DisclosureGroup {
                             if !move.cue.isEmpty { Text(move.cue) }
                             Text("\(move.area) · \(move.gear) · 按\(move.unit)记录").font(.footnote)
-                            if ["杠铃背蹲", "杠铃卧推", "高位下拉"].contains(move.name) {
+                            if let exercise = ImportedExercise(rawValue: move.name), exercise != .other {
                                 Text("支持器械取景辅助，自动计数待真机验证。").font(.footnote)
                             }
                             Button(actionTitle) { onPick(move); dismiss() }
