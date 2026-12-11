@@ -61,10 +61,10 @@ struct ExternalCaptureView: View {
             if !status.isEmpty { Text(status).font(.footnote).accessibilityLabel(status) }
             if let saved {
                 NavigationLink {
-                    if saved.canAnalyze { ClipAnalysisView(clip: saved) }
+                    if saved.recordedExerciseName != nil { ClipAnalysisView(clip: saved) }
                     else { ClipPlayer(url: store.clipURL(saved)) }
                 } label: {
-                    ChoiceRow(title: saved.canAnalyze ? "选择训练者并分析" : "回看刚保存的录像",
+                    ChoiceRow(title: saved.canAnalyze ? "选择训练者并分析" : store.analysisLabel(for: saved),
                               subtitle: saved.station, icon: "film")
                 }
             }

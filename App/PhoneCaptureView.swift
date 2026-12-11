@@ -75,10 +75,10 @@ struct PhoneCaptureView: View {
             if let message = camera.message { Text(message).foregroundStyle(Ink.muted) }
             if !busy, let savedClipID, let clip = store.clips.first(where: { $0.id == savedClipID }) {
                 NavigationLink {
-                    if clip.canAnalyze { ClipAnalysisView(clip: clip) }
+                    if clip.recordedExerciseName != nil { ClipAnalysisView(clip: clip) }
                     else { ClipPlayer(url: store.clipURL(clip)) }
                 } label: {
-                    ChoiceRow(title: "刚拍的这组", subtitle: clip.canAnalyze ? store.analysisLabel(for: clip) : "回看整段录像",
+                    ChoiceRow(title: "刚拍的这组", subtitle: store.analysisLabel(for: clip),
                               icon: "figure.strengthtraining.traditional")
                 }.buttonStyle(.plain)
             }
@@ -116,7 +116,7 @@ struct ClipLibrary: View {
                     } label: {
                         ChoiceRow(title: clip.station, subtitle: clip.date.formatted(date: .abbreviated, time: .shortened), icon: "play.circle")
                     }.buttonStyle(.plain)
-                    if clip.canAnalyze {
+                    if clip.recordedExerciseName != nil {
                         NavigationLink {
                             ClipAnalysisView(clip: clip)
                         } label: { Text(store.analysisLabel(for: clip)) }

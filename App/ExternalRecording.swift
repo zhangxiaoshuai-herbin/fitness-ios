@@ -49,6 +49,12 @@ enum ImportedExercise: String, CaseIterable, Identifiable {
     }
 }
 
+extension TrainingClip {
+    var recordedExerciseName: String? {
+        ImportedExercise.allCases.first { $0.cameraStation?.rawValue == station }?.rawValue
+    }
+}
+
 enum ExternalRecording {
     enum Failure: LocalizedError {
         case invalid, unsupported, exportFailed

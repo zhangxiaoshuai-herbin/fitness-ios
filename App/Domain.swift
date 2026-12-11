@@ -506,6 +506,7 @@ struct SetRecord: Codable, Equatable, Identifiable {
     let kilograms: Double?
     var timed: Bool?
     var timeUnit: String?
+    var videoClipID: UUID?
     var unit: String { timed == true ? (timeUnit == "秒" ? "秒" : "分钟") : "次" }
 }
 

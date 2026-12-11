@@ -310,8 +310,8 @@ struct ReportView: View {
                 Text(log.name).font(.title2.bold())
                 Text(TodayView.dateLabel(log.date)).font(.subheadline).foregroundStyle(Ink.muted)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), alignment: .leading)], alignment: .leading, spacing: 12) {
-                    if !log.sets.isEmpty { metric(log.sets.count, "手记组数") }
-                    if log.repetitions > 0 { metric(log.repetitions, "手记次数") }
+                    if !log.sets.isEmpty { metric(log.sets.count, "记录组数") }
+                    if log.repetitions > 0 { metric(log.repetitions, "记录次数") }
                     if log.activityMinutes > 0 { metric(log.activityMinutes, "活动分钟") }
                     if log.activitySeconds > 0 { metric(log.activitySeconds, "活动秒数") }
                     if !clips.isEmpty { metric(clips.count, "本机录像") }
@@ -350,10 +350,10 @@ struct ReportView: View {
                     Text("录像分析").font(.headline)
                     ForEach(clips) { clip in
                         NavigationLink {
-                            if clip.canAnalyze { ClipAnalysisView(clip: clip) }
+                            if clip.recordedExerciseName != nil { ClipAnalysisView(clip: clip) }
                             else { ClipPlayer(url: store.clipURL(clip)) }
                         } label: {
-                            ChoiceRow(title: clip.station, subtitle: clip.canAnalyze ? store.analysisLabel(for: clip) : "回看整段录像",
+                            ChoiceRow(title: clip.station, subtitle: store.analysisLabel(for: clip),
                                       icon: "figure.strengthtraining.traditional")
                         }.buttonStyle(.plain)
                         if let motion = clip.review {
@@ -379,7 +379,7 @@ struct ReportView: View {
                     if let target = row.target {
                         Text("开练时的计划 · " + target.label(unit: row.id.unit)).font(.subheadline)
                     }
-                    Text("本次手记 · " + row.actual.label(unit: row.id.unit)).font(.subheadline)
+                    Text("本次记录 · " + row.actual.label(unit: row.id.unit)).font(.subheadline)
                     if let progress = row.progress {
                         Text(progress.label).font(.footnote).foregroundStyle(Ink.muted)
                     }
@@ -391,7 +391,12 @@ struct ReportView: View {
                     ForEach(entries.indices, id: \.self) { index in
                         let record = entries[index]
                         HStack {
-                            Text("第 \(index + 1) 组")
+                            VStack(alignment: .leading) {
+                                Text("第 \(index + 1) 组")
+                                if record.videoClipID != nil {
+                                    Text("录像核对").font(.caption).foregroundStyle(Ink.muted)
+                                }
+                            }
                             Spacer()
                             Text(recordLabel(record)).foregroundStyle(Ink.muted).monospacedDigit()
                             Button {
@@ -479,7 +484,7 @@ private struct SetCorrectionView: View {
     }
 }
 
-private func recordLabel(_ record: SetRecord) -> String {
+func recordLabel(_ record: SetRecord) -> String {
     if record.timed == true { return "\(record.reps) \(record.unit)" }
     guard let kg = record.kilograms else { return "\(record.reps) 次" }
     return "\(record.reps) 次 · " + kg.formatted(.number.precision(.fractionLength(0...2))) + " kg"

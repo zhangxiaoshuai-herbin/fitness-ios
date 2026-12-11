@@ -3,6 +3,65 @@ import XCTest
 
 final class TrainingReviewTests: XCTestCase {
     @MainActor
+    func testVideoVerificationCanReplaceAnExistingSetOrAddExactlyOneSet() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let state = folder.appending(path: "state.json")
+        let file = folder.appending(path: "recording.mov")
+        let store = FitnessStore(stateURL: state)
+        let goals = [Exercise(name: "腿举", sets: 2, reps: 8, kilograms: 40)]
+        let workout = try XCTUnwrap(store.openWorkout(TrainingSession(name: "腿日", exercises: goals), withinPlan: true))
+        let first = SetRecord(exercise: "腿举", reps: 6, kilograms: 40)
+        let unrelated = SetRecord(exercise: "高位下拉", reps: 12, kilograms: 25)
+        XCTAssertTrue(store.addSet(first, to: workout.id, exerciseIndex: 0))
+        XCTAssertTrue(store.addSet(unrelated, to: workout.id, exerciseIndex: 0))
+
+        func recordClip() throws -> TrainingClip {
+            try Data([1]).write(to: file)
+            XCTAssertTrue(store.saveClip(file: file, station: GymStation.legPress.rawValue, workoutID: workout.id))
+            return try XCTUnwrap(store.clips.first)
+        }
+        let firstClip = try recordClip()
+        XCTAssertFalse(firstClip.canAnalyze)
+        XCTAssertEqual(store.videoSetContext(for: firstClip.id)?.records, [first])
+        XCTAssertFalse(store.saveVideoSet(for: firstClip.id, count: 8, replacing: first, kilograms: nil))
+        XCTAssertTrue(store.confirmRepetitions(8, for: firstClip.id))
+        XCTAssertFalse(store.saveVideoSet(for: firstClip.id, count: 8, replacing: unrelated, kilograms: nil))
+        XCTAssertTrue(store.saveVideoSet(for: firstClip.id, count: 8, replacing: first, kilograms: nil))
+        XCTAssertFalse(store.saveVideoSet(for: firstClip.id, count: 8, replacing: nil, kilograms: 40))
+        XCTAssertEqual(store.data.workoutDraft?.sets.count, 2)
+        let attributed = try XCTUnwrap(store.videoSetContext(for: firstClip.id)?.linked)
+        XCTAssertEqual(attributed.id, first.id)
+        XCTAssertEqual(attributed.kilograms, 40)
+
+        let secondClip = try recordClip()
+        XCTAssertTrue(store.confirmRepetitions(9, for: secondClip.id))
+        XCTAssertFalse(store.saveVideoSet(for: secondClip.id, count: 9, replacing: attributed, kilograms: nil))
+        let log = try XCTUnwrap(store.finishWorkout(workout.id))
+        XCTAssertTrue(store.addPost(text: "今天的训练", workout: log))
+        XCTAssertTrue(store.saveVideoSet(for: secondClip.id, count: 9, replacing: nil, kilograms: 42.5))
+        XCTAssertFalse(store.saveVideoSet(for: secondClip.id, count: 9, replacing: nil, kilograms: 42.5))
+        XCTAssertTrue(store.confirmRepetitions(10, for: secondClip.id))
+        let secondSet = try XCTUnwrap(store.videoSetContext(for: secondClip.id)?.linked)
+        XCTAssertTrue(store.saveVideoSet(for: secondClip.id, count: 10, replacing: secondSet, kilograms: nil))
+        XCTAssertFalse(store.saveVideoSet(for: secondClip.id, count: 10, replacing: secondSet, kilograms: nil))
+        XCTAssertTrue(store.correctSet(attributed, in: log.id, amount: 8, kilograms: 45))
+
+        let restarted = FitnessStore(stateURL: state)
+        let updated = try XCTUnwrap(restarted.data.logs.first)
+        XCTAssertEqual(updated.sets.count, 3)
+        XCTAssertEqual(updated.sets[1], unrelated)
+        XCTAssertEqual(updated.sets.map(\.videoClipID), [firstClip.id, nil, secondClip.id])
+        XCTAssertEqual(updated.sets.map(\.reps), [8, 12, 10])
+        XCTAssertEqual(updated.weightedVolume, 1085)
+        XCTAssertEqual(TrainingReview(log: updated, history: []).planProgress.met, 2)
+        XCTAssertEqual(restarted.data.posts.first?.workout, updated)
+        restarted.removeClip(firstClip)
+        XCTAssertEqual(restarted.data.logs.first?.sets.count, 3)
+    }
+
+    @MainActor
     func testCorrectionRefreshesReportHistoryAndLocalTrainingCard() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

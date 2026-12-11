@@ -217,10 +217,15 @@ final class FitnessStore: ObservableObject {
               let setIndex = data.logs[index].sets.firstIndex(of: previous) else { return false }
         var log = data.logs[index]
         log.sets[setIndex] = SetRecord(id: previous.id, exercise: previous.exercise, reps: amount,
-                                       kilograms: kilograms, timed: previous.timed, timeUnit: previous.timeUnit)
+                                       kilograms: kilograms, timed: previous.timed, timeUnit: previous.timeUnit,
+                                       videoClipID: previous.videoClipID)
+        return updateSavedWorkout(log, at: index)
+    }
+
+    private func updateSavedWorkout(_ log: WorkoutLog, at index: Int) -> Bool {
         return mutate { model in
             model.logs[index] = log
-            for i in model.posts.indices where model.posts[i].workout?.id == workoutID {
+            for i in model.posts.indices where model.posts[i].workout?.id == log.id {
                 model.posts[i].workout = log
             }
         }
@@ -420,7 +425,8 @@ final class FitnessStore: ObservableObject {
         if clip.pendingAnalysis != nil && analysisFailures[clip.id] == nil { return "已保存分析起点 · 等待恢复" }
         if let count = clip.confirmedRepetitions { return "本人核对 · \(count) 次" }
         if let failure = analysisFailures[clip.id] { return failure }
-        return clip.review?.headline ?? "点选训练者，分析本段动作"
+        if clip.canAnalyze { return clip.review?.headline ?? "点选训练者，分析本段动作" }
+        return clip.recordedExerciseName == nil ? "回看整段录像" : "回看并核对次数"
     }
 
     func saveReview(_ review: MotionReview, for id: UUID) -> Bool {
@@ -435,6 +441,55 @@ final class FitnessStore: ObservableObject {
         guard count.map({ (0...999).contains($0) }) ?? true,
               let index = clips.firstIndex(where: { $0.id == id }) else { return false }
         return mutate { $0.clips?[index].confirmedRepetitions = count }
+    }
+
+    struct VideoSetContext {
+        let workoutID: UUID
+        let exercise: String
+        let clipID: UUID
+        let records: [SetRecord]
+
+        var linked: SetRecord? { records.first { $0.videoClipID == clipID } }
+    }
+
+    func videoSetContext(for id: UUID) -> VideoSetContext? {
+        guard let clip = clips.first(where: { $0.id == id }),
+              let workoutID = clip.workoutID, let exercise = clip.recordedExerciseName else { return nil }
+        let workoutSets = data.workoutDraft.flatMap { $0.id == workoutID ? $0.sets : nil }
+            ?? data.logs.first { $0.id == workoutID }?.sets
+        guard let workoutSets else { return nil }
+        let exerciseKey = LibraryMovement.nameKey(exercise)
+        let matches = workoutSets.filter { $0.unit == "次" && LibraryMovement.nameKey($0.exercise) == exerciseKey }
+        return VideoSetContext(workoutID: workoutID, exercise: exercise, clipID: id, records: matches)
+    }
+
+    func saveVideoSet(for id: UUID, count: Int, replacing previous: SetRecord?, kilograms: Double?) -> Bool {
+        guard (1...999).contains(count), clips.first(where: { $0.id == id })?.confirmedRepetitions == count,
+              let context = videoSetContext(for: id),
+              kilograms.map({ (0...1000).contains($0) }) ?? true else { return false }
+        let record: SetRecord
+        if let previous {
+            guard context.records.contains(previous),
+                  previous.videoClipID == nil || previous.videoClipID == id,
+                  context.linked == nil || context.linked == previous else { return false }
+            record = SetRecord(id: previous.id, exercise: previous.exercise, reps: count,
+                               kilograms: previous.kilograms, timed: previous.timed,
+                               timeUnit: previous.timeUnit, videoClipID: id)
+        } else {
+            guard context.linked == nil else { return false }
+            record = SetRecord(exercise: context.exercise, reps: count, kilograms: kilograms, videoClipID: id)
+        }
+        func updated(_ records: [SetRecord]) -> [SetRecord] {
+            guard let previous else { return records + [record] }
+            return records.map { $0.id == previous.id ? record : $0 }
+        }
+        if let draft = data.workoutDraft, draft.id == context.workoutID {
+            return mutate { $0.workoutDraft?.sets = updated(draft.sets) }
+        }
+        guard let index = data.logs.firstIndex(where: { $0.id == context.workoutID }) else { return false }
+        var log = data.logs[index]
+        log.sets = updated(log.sets)
+        return updateSavedWorkout(log, at: index)
     }
 
     private func cleanUnusedClips() {
