@@ -300,16 +300,21 @@ struct ReportView: View {
     var presented = false
 
     var body: some View {
+        let clips = store.clips.filter { $0.workoutID == log.id }
+        let review = TrainingReview(log: log, history: store.data.logs)
         Screen {
             Panel {
                 Text(log.name).font(.title2.bold())
                 Text(TodayView.dateLabel(log.date)).font(.subheadline).foregroundStyle(Ink.muted)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), alignment: .leading)], alignment: .leading, spacing: 12) {
                     if !log.sets.isEmpty { metric(log.sets.count, "手记组数") }
-                    if log.repetitions > 0 { metric(log.repetitions, "完成次数") }
+                    if log.repetitions > 0 { metric(log.repetitions, "手记次数") }
                     if log.activityMinutes > 0 { metric(log.activityMinutes, "活动分钟") }
                     if log.activitySeconds > 0 { metric(log.activitySeconds, "活动秒数") }
-                    if let count = log.capturedClips, count > 0 { metric(count, "录制片段") }
+                    if !clips.isEmpty { metric(clips.count, "本机录像") }
+                }
+                if let saved = log.capturedClips, saved > 0, clips.isEmpty {
+                    Text("本次录像已从本机移除。").font(.footnote).foregroundStyle(Ink.muted)
                 }
                 if !log.sets.isEmpty {
                     if log.weightedVolume > 0 {
@@ -319,7 +324,24 @@ struct ReportView: View {
                         .font(.footnote).foregroundStyle(Ink.muted)
                 }
             }
-            let clips = store.clips.filter { $0.workoutID == log.id }
+            if review.planProgress.planned > 0 {
+                Panel {
+                    Text("计划对照").font(.headline)
+                    Text(review.planProgress.label).font(.title3.bold())
+                    Text("已记 \(review.planProgress.recorded) / \(review.planProgress.planned) 个计划组 · 按组逐一核对")
+                        .font(.footnote).foregroundStyle(Ink.muted)
+                    if review.planProgress.missingWeight > 0 {
+                        Text("\(review.planProgress.missingWeight) 组缺少用于对照的重量")
+                            .font(.footnote).foregroundStyle(Ink.muted)
+                    }
+                }
+            }
+            if let next = review.next {
+                Panel {
+                    Text("下次训练参考").font(.headline)
+                    Text(next).font(.subheadline)
+                }
+            }
             if !clips.isEmpty {
                 Panel {
                     Text("录像分析").font(.headline)
@@ -348,13 +370,6 @@ struct ReportView: View {
                 NavigationLink { ClipLibrary(workoutID: log.id) } label: { Text("回看本次录像") }
                     .buttonStyle(ActionButton(prominent: false))
             }
-            let review = TrainingReview(log: log, history: store.data.logs)
-            if let next = review.next {
-                Panel {
-                    Text("下次训练参考").font(.headline)
-                    Text(next).font(.subheadline)
-                }
-            }
             ForEach(review.rows) { row in
                 Panel {
                     Text(row.id.name).font(.headline)
@@ -362,6 +377,9 @@ struct ReportView: View {
                         Text("开练时的计划 · " + target.label(unit: row.id.unit)).font(.subheadline)
                     }
                     Text("本次手记 · " + row.actual.label(unit: row.id.unit)).font(.subheadline)
+                    if let progress = row.progress {
+                        Text(progress.label).font(.footnote).foregroundStyle(Ink.muted)
+                    }
                     if let previous = row.prior, let date = row.priorDate {
                         Text("上次（" + TodayView.dateLabel(date) + "）· " + previous.label(unit: row.id.unit))
                             .font(.footnote).foregroundStyle(Ink.muted)

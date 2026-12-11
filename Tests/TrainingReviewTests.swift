@@ -59,4 +59,34 @@ final class TrainingReviewTests: XCTestCase {
         XCTAssertNil(report.rows[0].target)
         XCTAssertTrue(TrainingReview(log: log(0, []), history: history).rows.isEmpty)
     }
+
+    func testPlanCompletionUsesIndividualSetsWeightAndDuration() throws {
+        let planned = [
+            Exercise(name: "腿举", sets: 3, reps: 8, kilograms: 40),
+            Exercise(name: "平板支撑", sets: 2, reps: 30, timed: true, timeUnit: "秒"),
+            Exercise(name: "哑铃卧推", sets: 1, reps: 6, kilograms: 20),
+            Exercise(name: "哑铃卧推", sets: 1, reps: 10, kilograms: 15)
+        ]
+        let records = [
+            SetRecord(exercise: "腿举", reps: 6, kilograms: 40),
+            SetRecord(exercise: "腿举", reps: 8, kilograms: nil),
+            SetRecord(exercise: "腿举", reps: 10, kilograms: 45),
+            SetRecord(exercise: "腿举", reps: 15, kilograms: 50),
+            SetRecord(exercise: "平板支撑", reps: 20, kilograms: nil, timed: true, timeUnit: "秒"),
+            SetRecord(exercise: "平板支撑", reps: 40, kilograms: nil, timed: true, timeUnit: "秒"),
+            SetRecord(exercise: "哑铃卧推", reps: 6, kilograms: 20),
+            SetRecord(exercise: "哑铃卧推", reps: 10, kilograms: 12),
+            SetRecord(exercise: "徒手深蹲", reps: 8, kilograms: nil)
+        ]
+        let log = WorkoutLog(date: .now, name: "完整计划", sets: records, withinPlan: true, plannedExercises: planned)
+        let report = TrainingReview(log: log, history: [])
+        XCTAssertEqual(report.planProgress.planned, 7)
+        XCTAssertEqual(report.planProgress.recorded, 7)
+        XCTAssertEqual(report.planProgress.met, 3)
+        XCTAssertEqual(report.planProgress.missingWeight, 1)
+        XCTAssertEqual(report.rows.map(\.progress?.met), [1, 1, 1, nil])
+        XCTAssertEqual(report.rows[0].actual.sets, 4)
+        XCTAssertEqual(report.rows[1].actual.amount, 60)
+        XCTAssertTrue(try XCTUnwrap(report.next).contains("未填目标要求的重量"))
+    }
 }
