@@ -209,13 +209,16 @@ final class FitnessStore: ObservableObject {
         return saved ? log : nil
     }
 
-    func removeWorkout(_ id: UUID) {
-        mutate { model in
+    func removeWorkout(_ id: UUID, includingRecordings: Bool = false) {
+        let recordings = includingRecordings ? Set(clips.filter { $0.workoutID == id }.map(\.id)) : []
+        guard mutate({ model in
             model.logs.removeAll { $0.id == id }
             for index in model.posts.indices where model.posts[index].workout?.id == id {
                 model.posts[index].workout = nil
             }
-        }
+            if !recordings.isEmpty { model.clips?.removeAll { recordings.contains($0.id) } }
+        }) else { return }
+        cleanupRemovedClips(recordings)
     }
 
     func addPost(text: String, workout: WorkoutLog? = nil, photo: Data? = nil) -> Bool {
@@ -271,10 +274,16 @@ final class FitnessStore: ObservableObject {
 
     func removeClip(_ clip: TrainingClip) {
         if mutate({ $0.clips?.removeAll { $0.id == clip.id } }) {
-            cancelAnalysis(for: clip.id)
-            analysisFailures.removeValue(forKey: clip.id)
-            cleanUnusedClips()
+            cleanupRemovedClips([clip.id])
         }
+    }
+
+    private func cleanupRemovedClips(_ ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        analysisQueue.removeAll { ids.contains($0.id) }
+        if let analyzingClip, ids.contains(analyzingClip) { cancelAnalysis(for: analyzingClip) }
+        for id in ids { analysisFailures.removeValue(forKey: id) }
+        cleanUnusedClips()
     }
 
     @discardableResult

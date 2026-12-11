@@ -377,12 +377,22 @@ struct ProfileView: View {
         .sheet(isPresented: $showPrivacy) { NavigationStack { PrivacyView() } }
         .sheet(isPresented: $showDiet) { NavigationStack { DietSettings(profile: store.profile) } }
         .sheet(isPresented: $showProfile) { NavigationStack { ProfileEditor(profile: store.profile) } }
-        .confirmationDialog("删除这条训练记录和关联的本机训练卡？", isPresented: Binding(
+        .confirmationDialog("删除这次训练？", isPresented: Binding(
             get: { deleteID != nil },
             set: { if !$0 { deleteID = nil } }
-        ), titleVisibility: .visible) {
-            Button("删除", role: .destructive) { if let deleteID { store.removeWorkout(deleteID) } }
+        ), titleVisibility: .visible, presenting: deleteID) { id in
+            if store.clips.contains(where: { $0.workoutID == id }) {
+                Button("删除记录并删除录像", role: .destructive) { store.removeWorkout(id, includingRecordings: true) }
+                Button("删除记录，保留录像", role: .destructive) { store.removeWorkout(id) }
+            } else {
+                Button("删除训练记录", role: .destructive) { store.removeWorkout(id) }
+            }
             Button("取消", role: .cancel) {}
+        } message: { id in
+            let count = store.clips.filter { $0.workoutID == id }.count
+            Text(count > 0
+                 ? "这次训练有 \(count) 段本机录像。保留的录像之后仍可从录像库打开。关联的本机训练卡会从手记中移除。"
+                 : "关联的本机训练卡会从手记中移除，手记文字和照片会保留。")
         }
     }
 }
@@ -394,17 +404,20 @@ private struct PrivacyView: View {
     var body: some View {
         Screen {
             Panel {
-                Text("你的训练资料存在哪里").font(.headline)
-                Text("身体资料、训练计划、心得、照片与静音录像存放在这台 iPhone 的应用目录中。录像分析使用设备上的 Apple Vision。")
-                Text("点选训练者后，应用只统计选中目标的可见动作。原始录像会保留镜头拍到的画面，包括可能入镜的旁人。")
+                Text("本机资料和录像").font(.headline)
+                Text("身体资料和饮食偏好用于安排训练与推荐餐食。资料、计划、训练记录、本机手记、照片副本和静音录像保存在 App 的私有目录，并排除在 iCloud 备份之外。")
+                Text("录像分析使用设备上的 Apple Vision 和 Core ML。点选训练者后，应用只统计选中目标的可见动作。")
+                Text("原始录像会保留镜头拍到的画面，包括可能入镜的旁人。")
             }
             Panel {
-                Text("照片与分享").font(.headline)
-                Text("从系统相册选图后，应用保存一份缩小的照片副本。本机手记里的「发到社区」可以预览和编辑所选图文。确认发布后，有社区访问权限的人可以查看昵称和图文。也可以通过系统分享面板自行选择接收方。")
+                Text("合作工位和点餐").font(.headline)
+                Text("扫码连接合作工位时，试点服务使用登录身份和临时连接信息配对。摄像头画面在工位和手机之间传输，你选择保存后才会把录像写入本机。")
+                Text("打开点餐入口会前往外卖平台或商家页面。定位授权、配送地址和订单由你在外部页面填写或管理。")
             }
             Panel {
-                Text("管理社区数据").font(.headline)
-                Text("在社区数据页面，可查看并删除已发布的图文、点赞、举报和屏蔽列表。")
+                Text("照片、社区和分享").font(.headline)
+                Text("从系统相册选图后，应用保存缩小的照片副本。社区使用 ChatGPT 登录。你确认发布后，所选昵称、图文和主动附上的训练卡将保存在社区服务中。有社区访问权限的人可以查看已发布内容。通过系统分享面板分享时，由你选择接收方。")
+                Text("社区服务使用登录身份管理发布、点赞、举报和屏蔽记录。可在社区数据页面查看和删除这些数据。")
                 NavigationLink {
                     CommunityTimeline(manageData: true)
                         .navigationTitle("社区数据")
@@ -416,7 +429,7 @@ private struct PrivacyView: View {
             Panel {
                 Text("管理本机数据").font(.headline)
                 Text("\(store.data.logs.count) 次训练 · \(store.clips.count) 段录像 · \(store.data.posts.count) 条心得")
-                Text("可在训练历史、录像库和心得菜单中逐项删除。清空会同时重置计划、身体资料和饮食偏好。")
+                Text("可在训练历史、录像库和心得菜单中逐项删除资料。从设备上删除 App 也会清除本机资料。清空会同时重置计划、身体资料和饮食偏好。已发到社区的内容可在社区数据页面管理。")
                 Button("清空本机训练数据", role: .destructive) { confirming = true }
             }
         }.navigationTitle("隐私与本机数据")
