@@ -44,6 +44,25 @@ struct TrainingReview {
     let rows: [Row]
     let next: String?
 
+    struct Visit: Identifiable {
+        let id: UUID
+        let date: Date
+        let title: String
+        let sets: [SetRecord]
+    }
+
+    static func visits(for name: String, unit: String, before start: Date, in logs: [WorkoutLog]) -> [Visit] {
+        let key = LibraryMovement.nameKey(name)
+        guard !key.isEmpty else { return [] }
+        return logs.compactMap { log -> Visit? in
+            let finished = log.finishedAt ?? log.date
+            guard finished < start else { return nil }
+            let matches = log.sets.filter { $0.unit == unit && LibraryMovement.nameKey($0.exercise) == key }
+            guard !matches.isEmpty else { return nil }
+            return Visit(id: log.id, date: finished, title: log.name, sets: matches)
+        }.sorted { $0.date > $1.date }
+    }
+
     init(log: WorkoutLog, history: [WorkoutLog]) {
         var order: [Action] = []
         var targets: [Action: Dose] = [:]

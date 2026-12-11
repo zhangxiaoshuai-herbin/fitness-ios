@@ -2,6 +2,24 @@ import XCTest
 @testable import Fitness
 
 final class TrainingReviewTests: XCTestCase {
+    func testActionHistoryUsesFinishTimePreservesIndividualSetsAndMatchesUnit() {
+        let now = Date()
+        let first = SetRecord(exercise: "提踵", reps: 10, kilograms: nil)
+        let second = SetRecord(exercise: "站姿提踵", reps: 7, kilograms: 32.5)
+        let timed = SetRecord(exercise: "提踵", reps: 30, kilograms: nil, timed: true, timeUnit: "秒")
+        func log(_ start: Double, _ finish: Double?, _ sets: [SetRecord]) -> WorkoutLog {
+            WorkoutLog(date: now.addingTimeInterval(start), name: "腿日", sets: sets,
+                       withinPlan: true, finishedAt: finish.map { now.addingTimeInterval($0) })
+        }
+        let old = log(-500, nil, [first, timed])
+        let latest = log(-800, -30, [first, second])
+        let history = [old, log(-80, 20, [first]), log(-80, -10, [timed]), latest]
+        let visits = TrainingReview.visits(for: "站姿提踵 ", unit: "次", before: now, in: history)
+        XCTAssertEqual(visits.map(\.id), [latest.id, old.id])
+        XCTAssertEqual(visits.map(\.sets), [[first, second], [first]])
+        XCTAssertTrue(TrainingReview.visits(for: "提踵", unit: "分钟", before: now, in: history).isEmpty)
+    }
+
     @MainActor
     func testPlanSurvivesMidWorkoutChangesAndDoesNotTreatExtraExerciseAsPlanned() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

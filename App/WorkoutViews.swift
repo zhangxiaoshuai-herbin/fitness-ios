@@ -78,10 +78,15 @@ private struct WorkoutRecorder: View {
                         ForEach(["次","秒","分钟"], id: \.self) { Text($0).tag($0) }
                     }
                 }
-                if let previous = previousSet {
+                let visits = TrainingReview.visits(for: exerciseName, unit: unit, before: draft.startedAt, in: store.data.logs)
+                if let last = visits.first {
+                    let sameSets = records.filter { $0.unit == unit && LibraryMovement.nameKey($0.exercise) == LibraryMovement.nameKey(exerciseName) }
+                    let previous = last.sets[min(sameSets.count, last.sets.count - 1)]
                     Button("沿用上次同动作 · " + recordLabel(previous)) {
-                        reps = previous.reps
-                        weight = previous.kilograms.map { String($0) } ?? ""
+                        useSet(previous)
+                    }
+                    NavigationLink("查看动作历史（\(visits.count) 次）") {
+                        MovementHistoryView(name: exerciseName, visits: visits, select: useSet)
                     }
                 }
                 Stepper("本组 \(reps) \(unit)", value: $reps, in: 1...3600)
@@ -200,13 +205,9 @@ private struct WorkoutRecorder: View {
     }
     private var unit: String { exercise?.unit ?? manualUnit }
     private var isTimed: Bool { unit != "次" }
-    private var previousSet: SetRecord? {
-        guard !exerciseName.isEmpty else { return nil }
-        let name = LibraryMovement.recordName(exerciseName)
-        let matches: (SetRecord) -> Bool = { LibraryMovement.recordName($0.exercise) == name && $0.unit == unit }
-        guard let log = store.data.logs.first(where: { $0.sets.contains(where: matches) }) else { return nil }
-        let previous = log.sets.filter(matches)
-        return previous[min(records.filter(matches).count, previous.count - 1)]
+    private func useSet(_ previous: SetRecord) {
+        reps = previous.reps
+        weight = previous.kilograms.map { String($0) } ?? ""
     }
 
     private func loadExercise() {
@@ -219,6 +220,40 @@ private struct WorkoutRecorder: View {
     private func finish() {
         guard saved == nil, canFinish else { return }
         saved = store.finishWorkout(workoutID)
+    }
+}
+
+private struct MovementHistoryView: View {
+    @Environment(\.dismiss) private var dismiss
+    let name: String
+    let visits: [TrainingReview.Visit]
+    let select: (SetRecord) -> Void
+
+    var body: some View {
+        List {
+            ForEach(visits) { visit in
+                Section {
+                    ForEach(Array(visit.sets.enumerated()), id: \.element.id) { index, record in
+                        Button {
+                            select(record)
+                            dismiss()
+                        } label: {
+                            HStack {
+                                Text("第 \(index + 1) 组")
+                                Spacer()
+                                Text(recordLabel(record)).monospacedDigit()
+                                Image(systemName: "arrow.uturn.backward")
+                            }
+                        }
+                        .accessibilityHint("将次数或时长及负重填入当前组")
+                    }
+                } header: {
+                    Text("\(visit.date.formatted(date: .abbreviated, time: .shortened)) · \(visit.title)")
+                }
+            }
+        }
+        .navigationTitle(name + "历史")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
