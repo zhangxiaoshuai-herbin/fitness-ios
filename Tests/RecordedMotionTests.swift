@@ -102,6 +102,17 @@ final class RecordedMotionTests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
         print("FITNESS_RECORDED_MOTION \(name) expected=\(completionWindows.count) \(String(decoding: encoded, as: UTF8.self))")
+        #if os(macOS)
+        if station == .pushup || name == "bench-observed" {
+            let sequential = ClipPoseReader(asset: asset, station: station.rawValue, batchSize: 1)
+            let baseline = try await sequential.analyze(seed: seed, index: chosen.index, duration: duration) { _ in }
+            XCTAssertEqual(review.cycles, baseline.cycles)
+            XCTAssertEqual(review.samples, baseline.samples)
+            XCTAssertEqual(review.visibleSamples, baseline.visibleSamples)
+            XCTAssertEqual(review.stopReason, baseline.stopReason)
+            print("FITNESS_DECODE_COMPARISON \(name) sequential=\(baseline.processingSeconds ?? 0) batch=\(review.processingSeconds ?? 0)")
+        }
+        #endif
         if allowExplicitReview {
             var windows = completionWindows[...]
             for time in review.completions {

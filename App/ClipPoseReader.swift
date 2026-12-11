@@ -19,17 +19,19 @@ private enum PoseSelectionError: Error { case overlappingPeople }
 
 struct ClipPoseReader {
     let generator: AVAssetImageGenerator
+    let batchSize: Int
     let usesKnee: Bool
     let usesBench: Bool
     let usesPulldown: Bool
     let usesPushup: Bool
 
-    init(asset: AVAsset, station: String) {
+    init(asset: AVAsset, station: String, batchSize: Int = 8) {
         generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 720, height: 720)
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = CMTime(seconds: 0.08, preferredTimescale: 600)
+        self.batchSize = batchSize
         usesBench = station == GymStation.bench.rawValue
         usesPulldown = station == GymStation.cable.rawValue
         usesKnee = station == GymStation.rack.rawValue
@@ -39,12 +41,17 @@ struct ClipPoseReader {
     func frame(_ seconds: Double) async throws -> PoseFrame {
         try Task.checkCancellation()
         let sample = try await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600))
+        return try detectPose(image: sample.image, time: sample.actualTime.seconds)
+    }
+
+    private func detectPose(image: CGImage, time: Double) throws -> PoseFrame {
+        try Task.checkCancellation()
         return try autoreleasepool {
             let pose = VNDetectHumanBodyPoseRequest()
             #if targetEnvironment(simulator)
             pose.usesCPUOnly = true
             #endif
-            try VNImageRequestHandler(cgImage: sample.image, options: [:]).perform([pose])
+            try VNImageRequestHandler(cgImage: image, options: [:]).perform([pose])
             let people = (pose.results ?? []).compactMap { body -> PosePerson? in
                 guard let points = try? body.recognizedPoints(.all) else { return nil }
                 let core: [VNHumanBodyPoseObservation.JointName] = [.leftShoulder, .rightShoulder, .leftHip, .rightHip]
@@ -61,7 +68,7 @@ struct ClipPoseReader {
                     .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
                 return PosePerson(body: body, torso: TorsoLocation(center: center, span: size), box: box)
             }.sorted { $0.torso.center.x < $1.torso.center.x }
-            return PoseFrame(image: sample.image, people: people, time: sample.actualTime.seconds)
+            return PoseFrame(image: image, people: people, time: time)
         }
     }
 
@@ -104,10 +111,12 @@ struct ClipPoseReader {
                      right: angle(person, side: .right, image: seed.image), at: seed.time)
         var samples = 1, end = seed.time
         var stopReason: TrackingStop?
-        let interval = 0.125
+        let interval = ClipFrameBatch.interval
+        var frames = ClipFrameBatch(generator: generator, size: batchSize)
         var requested = seed.time + interval
         while requested < duration - 0.05 {
-            var next = try await frame(requested)
+            let decoded = try await frames.image(at: requested, before: duration - 0.05)
+            var next = try detectPose(image: decoded.image, time: decoded.actualTime.seconds)
             var follow = try match(from: previous, index: previousIndex, to: next)
             if usesPushup, follow.index == nil, previous.people.count == 1,
                next.people.count <= 1, requested + 0.045 < duration - 0.05 {
@@ -166,5 +175,47 @@ struct ClipPoseReader {
             try sequence.perform([tracker], on: next.image)
             return tracker.results?.first as? VNDetectedObjectObservation
         }
+    }
+}
+
+/// Decode nearby timestamps together. The buffer only retains the current batch,
+/// and the caller still receives the exact request order and actual frame times.
+struct ClipFrameBatch {
+    typealias Frame = (image: CGImage, actualTime: CMTime)
+    static let interval = 0.125
+    let generator: AVAssetImageGenerator
+    let size: Int
+    private var results: [CMTimeValue: Frame] = [:]
+    private var lastRequestedTick: CMTimeValue?
+
+    init(generator: AVAssetImageGenerator, size: Int) {
+        self.generator = generator
+        self.size = size
+    }
+
+    mutating func image(at seconds: Double, before end: Double) async throws -> Frame {
+        try Task.checkCancellation()
+        let requested = CMTime(seconds: seconds, preferredTimescale: 600)
+        if size > 1 && (lastRequestedTick.map { requested.value > $0 } ?? true) {
+            let times = (0..<size).map { seconds + Double($0) * Self.interval }
+                .prefix(while: { $0 < end })
+                .map { CMTime(seconds: $0, preferredTimescale: 600) }
+            lastRequestedTick = times.last?.value
+            results.removeAll(keepingCapacity: true)
+            for await result in generator.images(for: times) {
+                if Task.isCancelled {
+                    generator.cancelAllCGImageGeneration()
+                    throw CancellationError()
+                }
+                if case let .success(at, image, actual) = result {
+                    results[CMTimeConvertScale(at, timescale: 600, method: .default).value] = (image, actual)
+                }
+            }
+        }
+        try Task.checkCancellation()
+        if let cached = results.removeValue(forKey: requested.value) { return cached }
+        // Some sparse or unusual timelines fail to decode a frame in a batch.
+        // Preserve the single-request behavior for that timestamp.
+        return try await generator.image(at: requested)
     }
 }
