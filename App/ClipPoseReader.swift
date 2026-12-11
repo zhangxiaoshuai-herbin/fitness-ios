@@ -46,6 +46,7 @@ struct ClipPoseReader {
     }
 
     func analyze(selection: ClipAnalysisSelection, duration: Double,
+                 trace: ((String) -> Void)? = nil,
                  progress: @escaping @Sendable (Double) async -> Void) async throws -> MotionReview {
         guard duration.isFinite, selection.requestedTime >= 0,
               selection.requestedTime < duration else { throw ClipSelectionLost() }
@@ -53,7 +54,7 @@ struct ClipPoseReader {
         guard let index = selection.selectedPerson(at: seed.time, in: seed.association) else {
             throw ClipSelectionLost()
         }
-        return try await analyze(seed: seed, index: index, duration: duration, progress: progress)
+        return try await analyze(seed: seed, index: index, duration: duration, trace: trace, progress: progress)
     }
 
     private func detectPose(image: CGImage, time: Double) throws -> PoseFrame {
