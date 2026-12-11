@@ -403,9 +403,20 @@ private struct PrivacyView: View {
                 Text("从系统相册选图后，应用保存一份缩小的照片副本。本机手记里的「发到社区」可以预览和编辑所选图文。确认发布后，有社区访问权限的人可以查看昵称和图文。也可以通过系统分享面板自行选择接收方。")
             }
             Panel {
+                Text("管理社区数据").font(.headline)
+                Text("在社区数据页面，可查看并删除已发布的图文、点赞、举报和屏蔽列表。")
+                NavigationLink {
+                    CommunityTimeline(manageData: true)
+                        .navigationTitle("社区数据")
+                        .navigationBarTitleDisplayMode(.inline)
+                } label: {
+                    Label("打开社区数据", systemImage: "lock")
+                }
+            }
+            Panel {
                 Text("管理本机数据").font(.headline)
                 Text("\(store.data.logs.count) 次训练 · \(store.clips.count) 段录像 · \(store.data.posts.count) 条心得")
-                Text("可在训练历史、录像库和心得菜单中逐项删除。清空会同时重置计划、身体资料和饮食偏好。已经发布的笔记可在社区动态里打开并点「撤下笔记」。")
+                Text("可在训练历史、录像库和心得菜单中逐项删除。清空会同时重置计划、身体资料和饮食偏好。")
                 Button("清空本机训练数据", role: .destructive) { confirming = true }
             }
         }.navigationTitle("隐私与本机数据")

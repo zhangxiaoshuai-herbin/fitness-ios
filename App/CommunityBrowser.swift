@@ -23,6 +23,7 @@ struct CommunityDraft {
 
 struct CommunityBrowser: UIViewRepresentable {
     let draft: CommunityDraft?
+    let manageData: Bool
     let onError: (String) -> Void
 
     static func acceptsDraftMessage(scheme: String, host: String, port: Int, mainFrame: Bool, path: String?) -> Bool {
@@ -37,12 +38,16 @@ struct CommunityBrowser: UIViewRepresentable {
         config.websiteDataStore = StationBrowser.accountSession
         let content = config.userContentController
         content.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: "communityDraft")
+        let surface = manageData ? "privacy" : (draft == nil ? "feed" : "draft")
+        let initialPage = manageData ? "#community-data" : "#feed"
         let bootstrap = """
         if (location.origin === 'https://\(StationInvitation.host)' && ['/', '/index.html'].includes(location.pathname)) {
-          window.fitnessCommunitySurface = '\(draft == nil ? "feed" : "draft")';
+          window.fitnessCommunitySurface = '\(surface)';
           const mark = () => { document.documentElement.dataset.fitnessCommunity = window.fitnessCommunitySurface; };
           if (document.documentElement) mark(); else document.addEventListener('DOMContentLoaded', mark, {once:true});
-          if (location.hash !== '#feed') location.replace('#feed');
+          if (location.hash !== '\(initialPage)' && (window.fitnessCommunitySurface !== 'feed' || location.hash !== '#community-data')) {
+            location.replace('\(initialPage)');
+          }
         }
         """
         content.addUserScript(WKUserScript(source: bootstrap, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -50,7 +55,7 @@ struct CommunityBrowser: UIViewRepresentable {
         view.isOpaque = false
         view.backgroundColor = .clear
         view.navigationDelegate = context.coordinator
-        view.load(URLRequest(url: URL(string: "https://\(StationInvitation.host)/#feed")!))
+        view.load(URLRequest(url: URL(string: "https://\(StationInvitation.host)/\(initialPage)")!))
         return view
     }
     func updateUIView(_ view: WKWebView, context: Context) {}
@@ -101,6 +106,7 @@ struct CommunityBrowser: UIViewRepresentable {
 
 struct CommunityTimeline: View {
     var draft: CommunityDraft?
+    var manageData = false
     @State private var error: String?
     @State private var attempt = 0
     var body: some View {
@@ -112,7 +118,7 @@ struct CommunityTimeline: View {
                     Button("重新连接") { self.error = nil; attempt += 1 }
                 }
             } else {
-                CommunityBrowser(draft: draft) { error = $0 }.id(attempt)
+                CommunityBrowser(draft: draft, manageData: manageData) { error = $0 }.id(attempt)
             }
         }
         .background(Ink.background)
