@@ -4,7 +4,7 @@ struct OutlineFit {
     let matched: Int
     let total: Int
     let coverage: Double
-    var accepted: Bool { total >= 3 && matched >= (total*2 + 2)/3 && coverage >= 0.64 }
+    var accepted: Bool { matched >= max(3, (total*2 + 2)/3) && coverage >= 0.64 }
 
     // Test for a continuous edge parallel to each guide, with a small allowance
     // for its thickness. Isolated high-contrast pixels do not qualify a line.
