@@ -108,21 +108,18 @@ struct ClipPoseReader {
         var requested = seed.time + interval
         while requested < duration - 0.05 {
             var next = try await frame(requested)
-            if usesPushup, next.people.isEmpty, requested + 0.045 < duration - 0.05 {
-                // A single decode can lose the low torso. Try the next video frame,
-                // then require the same optical and two-way identity checks.
+            var follow = try match(from: previous, index: previousIndex, to: next)
+            if usesPushup, follow.index == nil, previous.people.count == 1,
+               next.people.count <= 1, requested + 0.045 < duration - 0.05 {
+                // The prone torso can disappear or shrink to two shoulder points
+                // for one decode. Check the next frame without bypassing identity.
                 next = try await frame(requested + 0.045)
+                follow = try match(from: previous, index: previousIndex, to: next)
             }
             requested += interval
             try Task.checkCancellation()
             guard next.time > previous.time else { continue }
-            let tracked = try trackingObservation(from: previous, index: previousIndex, to: next)
-            let association = next.association
-            let match = tracked.flatMap { optical in
-                optical.confidence >= 0.6
-                    ? previous.association.successor(of: previousIndex, in: association, tracked: optical.boundingBox)
-                    : nil
-            }
+            let tracked = follow.optical, match = follow.index
             if let trace {
                 let centers = next.people.map { String(describing: $0.torso.center) + " span=" + String(describing: $0.torso.span) }
                 trace("time=\(next.time) previous=\(previous.people[previousIndex].torso.center) confidence=\(tracked?.confidence ?? 0) tracked=\(String(describing: tracked?.boundingBox)) candidates=\(centers) chosen=\(String(describing: match))")
@@ -144,6 +141,14 @@ struct ClipPoseReader {
         }
         return movement.review(start: seed.time, end: end, samples: samples, stop: stopReason,
                                processingSeconds: ProcessInfo.processInfo.systemUptime - started, usesKnee: usesKnee)
+    }
+
+    private func match(from previous: PoseFrame, index: Int, to next: PoseFrame) throws
+        -> (index: Int?, optical: VNDetectedObjectObservation?) {
+        guard next.time > previous.time else { return (nil, nil) }
+        let optical = try trackingObservation(from: previous, index: index, to: next)
+        guard let optical, optical.confidence >= 0.6 else { return (nil, optical) }
+        return (previous.association.successor(of: index, in: next.association, tracked: optical.boundingBox), optical)
     }
 
     // Start each optical match on the last torso confirmed by both Vision requests.
