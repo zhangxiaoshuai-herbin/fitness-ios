@@ -107,7 +107,12 @@ struct ClipPoseReader {
         let interval = 0.125
         var requested = seed.time + interval
         while requested < duration - 0.05 {
-            let next = try await frame(requested)
+            var next = try await frame(requested)
+            if usesPushup, next.people.isEmpty, requested + 0.045 < duration - 0.05 {
+                // A single decode can lose the low torso. Try the next video frame,
+                // then require the same optical and two-way identity checks.
+                next = try await frame(requested + 0.045)
+            }
             requested += interval
             try Task.checkCancellation()
             guard next.time > previous.time else { continue }
