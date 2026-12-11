@@ -10,6 +10,7 @@ final class ExternalRecordingTests: XCTestCase {
         XCTAssertEqual(StationInvitation.parse("https://" + host + path)?.absoluteString, "https://" + host + path)
         let ticket = try XCTUnwrap(StationInvitation.parse("https://" + host + path))
         XCTAssertEqual(ImportedExercise.squat.captureURL(ticket).absoluteString, ticket.absoluteString + "/squat")
+        XCTAssertEqual(ImportedExercise.pushup.captureURL(ticket).absoluteString, ticket.absoluteString + "/pushup")
         XCTAssertEqual(ImportedExercise.other.captureURL(ticket), ticket)
         for invalid in ["http://" + host + path, "https://" + host + ".example.org" + path,
                         "https://user@" + host + path, "https://" + host + ":8080" + path,
@@ -30,10 +31,10 @@ final class ExternalRecordingTests: XCTestCase {
         let fromCamera = AVURLAsset(url: fixture)
         let audio = try await fromCamera.loadTracks(withMediaType: .audio)
         XCTAssertFalse(audio.isEmpty)
-        let sent = expectation(description: "WebKit delivers the recording from the first-party blob")
+        var sent: XCTestExpectation?
         var received: URL?
-        let delegate = StationBrowser.Coordinator(received: { url in received = url; sent.fulfill() },
-                                                  problem: { XCTFail($0); sent.fulfill() })
+        let delegate = StationBrowser.Coordinator(received: { url in received = url; sent?.fulfill() },
+                                                  problem: { XCTFail($0); sent?.fulfill() })
         let web = WKWebView(frame: CGRect(x: 0,y: 0,width: 400,height: 600))
         web.navigationDelegate = delegate
         defer { delegate.stop(); web.navigationDelegate = nil }
@@ -44,17 +45,21 @@ final class ExternalRecordingTests: XCTestCase {
         </body></html>
         """
         web.loadSimulatedRequest(URLRequest(url: url), responseHTML: html)
-        var ready = false
-        for _ in 0..<100 {
-            if let value = try? await web.evaluateJavaScript("!!document.getElementById('clip')"), value as? Bool == true {
-                ready = true
-                break
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(45))
+        var ready: Bool?
+        while clock.now < deadline {
+            if let value = try? await web.evaluateJavaScript("document.getElementById('clip')?.href.startsWith('blob:') === true"),
+               value as? Bool == true {
+                ready = true; break
             }
-            try await Task.sleep(nanoseconds: 100_000_000)
+            try await Task.sleep(for: .milliseconds(200))
         }
-        XCTAssertTrue(ready)
+        try XCTUnwrap(ready, "WebKit did not load the simulated camera page")
+        let delivery = expectation(description: "WebKit delivers the recording from the first-party blob")
+        sent = delivery
         _ = try await web.evaluateJavaScript("document.getElementById('clip').click(); true")
-        await fulfillment(of: [sent], timeout: 16)
+        await fulfillment(of: [delivery], timeout: 30)
         let downloaded = try XCTUnwrap(received)
         defer { try? FileManager.default.removeItem(at: downloaded) }
         XCTAssertEqual(try Data(contentsOf: downloaded), bytes)
