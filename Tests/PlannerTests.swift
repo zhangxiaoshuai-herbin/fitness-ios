@@ -4,7 +4,7 @@ import XCTest
 final class PlannerTests: XCTestCase {
     func testBundledLibrarySearchUnitsAndLoggedVolume() throws {
         let moves = LibraryMovement.all
-        XCTAssertGreaterThanOrEqual(moves.count, 240)
+        XCTAssertGreaterThanOrEqual(moves.count, 320)
         XCTAssertEqual(moves.first { $0.matches("山羊挺身") }?.name, "罗马椅背伸")
         XCTAssertEqual(moves.first { $0.matches("sled push") }?.exercise.unit, "秒")
         XCTAssertEqual(Set(moves.map(\.name)).count, moves.count)
@@ -24,6 +24,15 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(log.weightedVolume, 240)
         XCTAssertEqual(log.activityMinutes, 12)
         XCTAssertEqual(log.activitySeconds, 30)
+    }
+
+    func testExpandedLibraryFindsGymEquipmentAndRanksExactNamesFirst() {
+        let moves = LibraryMovement.all
+        XCTAssertEqual(LibraryMovement.ranked(Array(moves.reversed()), query: "哑铃卧推").first?.name, "哑铃卧推")
+        XCTAssertEqual(LibraryMovement.ranked(moves, query: "Ｖ 把划船").first?.name, "对握坐姿绳索划船")
+        XCTAssertEqual(LibraryMovement.ranked(moves, query: "ＮＯＲＤＩＣ－ＣＵＲＬ").first?.name, "北欧腿弯举")
+        XCTAssertEqual(LibraryMovement.ranked(moves, query: "bar hang").first?.exercise.unit, "秒")
+        XCTAssertEqual(LibraryMovement.ranked(moves, query: "卧式单车").first?.exercise.unit, "分钟")
     }
     func testRepRequiresACompleteCycleAndDoesNotBridgeMissingJoints() {
         var cycle = MovementCycle()

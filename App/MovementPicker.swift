@@ -28,8 +28,28 @@ struct LibraryMovement: Codable, Identifiable {
         return (try? JSONDecoder().decode([Self].self, from: data)) ?? []
     }()
     func matches(_ query: String) -> Bool {
-        let text = [name, aliases, area, gear].joined(separator: " ").lowercased()
-        return query.lowercased().split(whereSeparator: { $0.isWhitespace }).allSatisfy { text.contains(String($0)) }
+        let text = Self.searchText([name, aliases, area, gear].joined(separator: " "))
+        return Self.searchText(query).split(separator: " ").allSatisfy { text.contains(String($0)) }
+    }
+
+    static func ranked(_ moves: [Self], query: String) -> [Self] {
+        let phrase = searchText(query)
+        guard !phrase.isEmpty else { return moves }
+        let key = nameKey(phrase)
+        return moves.compactMap { move -> (move: Self, rank: Int)? in
+            guard move.matches(phrase) else { return nil }
+            let name = nameKey(move.name)
+            if name == key { return (move, 0) }
+            if name.hasPrefix(key) { return (move, 1) }
+            if name.contains(key) { return (move, 2) }
+            return (move, searchText(move.aliases).contains(phrase) ? 3 : 4)
+        }.sorted { $0.rank < $1.rank }.map { $0.move }
+    }
+
+    private static func searchText(_ text: String) -> String {
+        text.precomposedStringWithCompatibilityMapping.lowercased()
+            .replacingOccurrences(of: "-", with: " ")
+            .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
     }
 }
 
@@ -43,7 +63,8 @@ struct MovementPicker: View {
     let onPick: (LibraryMovement) -> Void
 
     private var results: [LibraryMovement] {
-        store.movements.filter { (area.isEmpty || $0.area == area) && (gear.isEmpty || $0.gear == gear) && $0.matches(query) }
+        let filtered = store.movements.filter { (area.isEmpty || $0.area == area) && (gear.isEmpty || $0.gear == gear) }
+        return LibraryMovement.ranked(filtered, query: query)
     }
     var body: some View {
         NavigationStack {

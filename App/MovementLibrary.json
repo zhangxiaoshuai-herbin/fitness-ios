@@ -1918,5 +1918,645 @@
   "aliases": "standing leg swings 前后摆腿",
   "cue": "扶住固定支撑，保持骨盆朝前，在可控制的幅度内前后摆动，一来一回计一次。",
   "unit": "次"
+ },
+ {
+  "name": "辅助双杠臂屈伸",
+  "area": "胸部",
+  "gear": "固定器械",
+  "aliases": "assisted chest dip 辅助双杠撑体",
+  "cue": "双手握稳把手，胸口略向前，缓慢屈肘至可控位置后推回。",
+  "unit": "次"
+ },
+ {
+  "name": "上斜器械推胸",
+  "area": "胸部",
+  "gear": "固定器械",
+  "aliases": "incline machine chest press 上斜固定推胸",
+  "cue": "调整座椅使起始把手对准上胸，两侧同时推送并缓慢回位。",
+  "unit": "次"
+ },
+ {
+  "name": "高位绳索夹胸",
+  "area": "胸部",
+  "gear": "绳索",
+  "aliases": "high to low cable fly 高到低夹胸 龙门架上位夹胸",
+  "cue": "从高滑轮握把开始，保持肘部微屈，双手沿弧线向前下方相合。",
+  "unit": "次"
+ },
+ {
+  "name": "下斜哑铃卧推",
+  "area": "胸部",
+  "gear": "哑铃",
+  "aliases": "decline dumbbell press 下斜哑铃推胸",
+  "cue": "先固定双腿，再由胸部两侧推起哑铃，回落时两侧保持同步。",
+  "unit": "次"
+ },
+ {
+  "name": "站姿绳索推胸",
+  "area": "胸部",
+  "gear": "绳索",
+  "aliases": "standing cable chest press 双手龙门架推胸",
+  "cue": "前后站立稳住身体，把手由胸两侧同时向前推出，回程保持张力。",
+  "unit": "次"
+ },
+ {
+  "name": "弹力带俯卧撑",
+  "area": "胸部",
+  "gear": "弹力带",
+  "aliases": "band resisted push up 弹力带负重俯卧撑",
+  "cue": "把弹力带平铺于上背并压稳两端，胸与髋同步起落。",
+  "unit": "次"
+ },
+ {
+  "name": "宽距俯卧撑",
+  "area": "胸部",
+  "gear": "徒手",
+  "aliases": "wide grip push up 宽手俯卧撑",
+  "cue": "双手略宽于肩，保持躯干成一直线，在肩部可控的幅度内下放。",
+  "unit": "次"
+ },
+ {
+  "name": "下斜哑铃飞鸟",
+  "area": "胸部",
+  "gear": "哑铃",
+  "aliases": "decline dumbbell fly 下斜飞鸟",
+  "cue": "固定双腿并保持肘部微屈，哑铃沿胸侧弧线打开后回到正上方。",
+  "unit": "次"
+ },
+ {
+  "name": "单臂器械划船",
+  "area": "背部",
+  "gear": "固定器械",
+  "aliases": "single arm machine row 单侧器械划船",
+  "cue": "胸口贴稳靠垫，单侧手肘向后带动把手，躯干保持朝前。",
+  "unit": "次"
+ },
+ {
+  "name": "胸托高位划船",
+  "area": "背部",
+  "gear": "固定器械",
+  "aliases": "chest supported high row 高拉划船 高位划船机",
+  "cue": "调好胸垫高度，从前上方将把手拉向肋侧，回程控制肩臂向前。",
+  "unit": "次"
+ },
+ {
+  "name": "对握高位下拉",
+  "area": "背部",
+  "gear": "绳索",
+  "aliases": "neutral grip lat pulldown 中立握下拉 平行握下拉 对握下拉",
+  "cue": "大腿固定在压垫下，手心相对握把，肘部向下带动把手靠近上胸。",
+  "unit": "次"
+ },
+ {
+  "name": "对握引体向上",
+  "area": "背部",
+  "gear": "单双杠",
+  "aliases": "neutral grip pull up 中立握引体 平行握引体",
+  "cue": "手心相对握稳，肘部靠近躯干向下拉，全程避免摆腿借力。",
+  "unit": "次"
+ },
+ {
+  "name": "反握杠铃划船",
+  "area": "背部",
+  "gear": "杠铃",
+  "aliases": "underhand barbell row 反手俯身划船",
+  "cue": "反手握杠，髋向后折叠，拉向下腹并保持躯干角度稳定。",
+  "unit": "次"
+ },
+ {
+  "name": "单杠悬垂",
+  "area": "背部",
+  "gear": "单双杠",
+  "aliases": "dead hang bar hang 悬垂保持 吊单杠",
+  "cue": "双手握稳单杠，双脚离地后保持身体安静，结束时踩回稳定踏台。",
+  "unit": "秒"
+ },
+ {
+  "name": "弹力带高位下拉",
+  "area": "背部",
+  "gear": "弹力带",
+  "aliases": "resistance band lat pulldown 弹力带下拉",
+  "cue": "先确认高位固定点牢靠，下拉时肘部向身侧下方移动，回程稳住。",
+  "unit": "次"
+ },
+ {
+  "name": "弹力带直臂下拉",
+  "area": "背部",
+  "gear": "弹力带",
+  "aliases": "band straight arm pulldown 弹力带下压背阔",
+  "cue": "肘部微屈并固定，两手从肩高向大腿方向移动，别用躯干下压。",
+  "unit": "次"
+ },
+ {
+  "name": "地雷管单臂划船",
+  "area": "背部",
+  "gear": "杠铃",
+  "aliases": "meadows row landmine single arm row 梅多斯划船",
+  "cue": "杠铃一端固定，侧向站稳，从杠端握住并将手肘向后拉。",
+  "unit": "次"
+ },
+ {
+  "name": "对握坐姿绳索划船",
+  "area": "背部",
+  "gear": "绳索",
+  "aliases": "neutral grip seated cable row V把划船 三角把划船",
+  "cue": "双脚踩稳脚踏，把 V 形把手拉向腹部，回程保持坐姿稳定。",
+  "unit": "次"
+ },
+ {
+  "name": "史密斯肩推",
+  "area": "肩部",
+  "gear": "史密斯机",
+  "aliases": "smith machine shoulder press 史密斯坐姿推举",
+  "cue": "坐姿调好杠铃路径和限位，沿轨道推起后缓慢回到肩前。",
+  "unit": "次"
+ },
+ {
+  "name": "站姿哑铃推举",
+  "area": "肩部",
+  "gear": "哑铃",
+  "aliases": "standing dumbbell shoulder press 站姿哑铃肩推",
+  "cue": "双脚站稳，肋骨与骨盆上下对齐，从肩旁推向头顶。",
+  "unit": "次"
+ },
+ {
+  "name": "单臂器械肩推",
+  "area": "肩部",
+  "gear": "固定器械",
+  "aliases": "single arm machine shoulder press 单侧器械推肩",
+  "cue": "坐稳后单手推把，躯干保持正中，另一侧完成相同动作。",
+  "unit": "次"
+ },
+ {
+  "name": "绳索前平举",
+  "area": "肩部",
+  "gear": "绳索",
+  "aliases": "cable front raise 龙门架前举",
+  "cue": "从低滑轮起步，肘部微屈，将握把抬到肩高附近后控制回位。",
+  "unit": "次"
+ },
+ {
+  "name": "绳索反向飞鸟",
+  "area": "肩部",
+  "gear": "绳索",
+  "aliases": "cable reverse fly 龙门架后束飞鸟 交叉反向飞鸟",
+  "cue": "交叉握住两侧把手，肘部微屈，手臂向两侧展开后缓慢合回。",
+  "unit": "次"
+ },
+ {
+  "name": "绳索耸肩",
+  "area": "肩部",
+  "gear": "绳索",
+  "aliases": "cable shrug 龙门架耸肩",
+  "cue": "双手握住低位把手，手臂自然下垂，肩膀向上抬后垂直下放。",
+  "unit": "次"
+ },
+ {
+  "name": "弹力带面拉",
+  "area": "肩部",
+  "gear": "弹力带",
+  "aliases": "band face pull 弹力带拉脸",
+  "cue": "确认固定点牢靠，将弹力带拉向眉眼两侧并保持颈部放松。",
+  "unit": "次"
+ },
+ {
+  "name": "侧卧哑铃侧平举",
+  "area": "肩部",
+  "gear": "哑铃",
+  "aliases": "side lying dumbbell lateral raise 侧卧侧平举",
+  "cue": "侧卧稳住躯干，上侧手臂从体侧向外抬起，避免身体向后翻。",
+  "unit": "次"
+ },
+ {
+  "name": "器械弯举",
+  "area": "手臂",
+  "gear": "固定器械",
+  "aliases": "machine biceps curl 二头肌弯举机 器械牧师凳弯举",
+  "cue": "将上臂贴稳支撑垫，用屈肘带动把手，缓慢伸肘回位。",
+  "unit": "次"
+ },
+ {
+  "name": "双哑铃同步弯举",
+  "area": "手臂",
+  "gear": "哑铃",
+  "aliases": "simultaneous dumbbell curl 双手哑铃弯举",
+  "cue": "两侧肘贴近身体，双手同时向上弯举，保持手腕稳定。",
+  "unit": "次"
+ },
+ {
+  "name": "单臂绳索弯举",
+  "area": "手臂",
+  "gear": "绳索",
+  "aliases": "single arm cable curl 单手龙门架弯举",
+  "cue": "单手握住低位把手，保持上臂位置，屈肘拉近后慢慢回位。",
+  "unit": "次"
+ },
+ {
+  "name": "绳索锤式弯举",
+  "area": "手臂",
+  "gear": "绳索",
+  "aliases": "rope hammer curl 龙门架绳锤弯举",
+  "cue": "双手对握绳端，肘靠近肋侧，避免甩动肩膀将绳拉起。",
+  "unit": "次"
+ },
+ {
+  "name": "反握绳索下压",
+  "area": "手臂",
+  "gear": "绳索",
+  "aliases": "reverse grip triceps pushdown 反手三头下压",
+  "cue": "手心朝上握住直杆，上臂靠体侧，仅伸肘下压后回位。",
+  "unit": "次"
+ },
+ {
+  "name": "窄距俯卧撑",
+  "area": "手臂",
+  "gear": "徒手",
+  "aliases": "close grip push up 窄握俯卧撑 窄手俯卧撑",
+  "cue": "双手约肩宽或略窄，屈肘时上臂靠近躯干，保持身体直线。",
+  "unit": "次"
+ },
+ {
+  "name": "单臂哑铃过顶臂屈伸",
+  "area": "手臂",
+  "gear": "哑铃",
+  "aliases": "one arm overhead dumbbell triceps extension 单手头后臂屈伸",
+  "cue": "单手将哑铃置于上方，上臂尽量稳定，缓慢屈伸肘部。",
+  "unit": "次"
+ },
+ {
+  "name": "弹力带过顶臂屈伸",
+  "area": "手臂",
+  "gear": "弹力带",
+  "aliases": "band overhead triceps extension 弹力带头后臂屈伸",
+  "cue": "确认弹力带低位固定牢靠，上臂朝前上方，伸肘时保持躯干稳定。",
+  "unit": "次"
+ },
+ {
+  "name": "水平腿举",
+  "area": "腿部",
+  "gear": "固定器械",
+  "aliases": "horizontal leg press 坐姿水平蹬腿 水平蹬腿机",
+  "cue": "调整靠背并踩稳踏板，蹬出后控制回程，保持骨盆贴住座椅。",
+  "unit": "次"
+ },
+ {
+  "name": "单腿坐姿腿屈伸",
+  "area": "腿部",
+  "gear": "固定器械",
+  "aliases": "single leg leg extension 单侧腿屈伸 单腿伸膝",
+  "cue": "单侧小腿贴稳滚垫，缓慢伸膝并放回，避免借力抬髋。",
+  "unit": "次"
+ },
+ {
+  "name": "单腿坐姿腿弯举",
+  "area": "腿部",
+  "gear": "固定器械",
+  "aliases": "single leg seated leg curl 单侧坐姿腿弯举",
+  "cue": "将大腿压稳后，以单侧腿屈膝拉动滚垫，回程保持张力。",
+  "unit": "次"
+ },
+ {
+  "name": "单腿俯卧腿弯举",
+  "area": "腿部",
+  "gear": "固定器械",
+  "aliases": "single leg lying leg curl 单侧俯卧腿弯举",
+  "cue": "髋部贴住长凳，用单腿把滚垫拉近，避免一侧骨盆抬起。",
+  "unit": "次"
+ },
+ {
+  "name": "史密斯保加利亚分腿蹲",
+  "area": "腿部",
+  "gear": "史密斯机",
+  "aliases": "smith machine bulgarian split squat 史密斯后脚抬高分腿蹲",
+  "cue": "调好杠铃限位和后脚支撑，保持前脚全掌着地并控制下蹲。",
+  "unit": "次"
+ },
+ {
+  "name": "史密斯提踵",
+  "area": "腿部",
+  "gear": "史密斯机",
+  "aliases": "smith machine calf raise 史密斯站姿提踵",
+  "cue": "确认限位和脚下支撑稳固，缓慢抬高脚跟，停稳后下放。",
+  "unit": "次"
+ },
+ {
+  "name": "泽奇深蹲",
+  "area": "腿部",
+  "gear": "杠铃",
+  "aliases": "zercher squat 泽彻深蹲 肘抱式深蹲",
+  "cue": "杠铃放在肘窝，双手在身前相握，蹲起时维持躯干稳定。",
+  "unit": "次"
+ },
+ {
+  "name": "暂停杠铃背蹲",
+  "area": "腿部",
+  "gear": "杠铃",
+  "aliases": "pause back squat 底部暂停深蹲",
+  "cue": "下蹲到自己能稳定控制的深度，停稳一拍，再保持脚掌受力站起。",
+  "unit": "次"
+ },
+ {
+  "name": "箱上单腿坐站",
+  "area": "腿部",
+  "gear": "徒手",
+  "aliases": "single leg box squat single leg sit to stand 单腿坐站 单腿箱式蹲",
+  "cue": "单脚踩稳，控制身体慢慢坐到稳固箱面，再由支撑腿发力起身。",
+  "unit": "次"
+ },
+ {
+  "name": "北欧腿弯举",
+  "area": "腿部",
+  "gear": "徒手",
+  "aliases": "nordic hamstring curl nordic curl 膝跪式腿弯举",
+  "cue": "用可靠支撑固定脚踝，让躯干与大腿保持一线，缓慢向前并用手接住。",
+  "unit": "次"
+ },
+ {
+  "name": "哑铃反向箭步蹲",
+  "area": "腿部",
+  "gear": "哑铃",
+  "aliases": "dumbbell reverse lunge 哑铃后撤弓步",
+  "cue": "哑铃垂于两侧，向后撤步，前脚全掌发力回到起始位。",
+  "unit": "次"
+ },
+ {
+  "name": "壶铃杯式深蹲",
+  "area": "腿部",
+  "gear": "壶铃",
+  "aliases": "kettlebell goblet squat 壶铃高脚杯深蹲",
+  "cue": "双手将壶铃抱在胸前，保持脚掌稳定，下蹲后平稳站起。",
+  "unit": "次"
+ },
+ {
+  "name": "反向挺身",
+  "area": "臀髋",
+  "gear": "固定器械",
+  "aliases": "reverse hyperextension 反向背伸 反向罗马椅挺身",
+  "cue": "髋部贴稳器械支撑面，由髋部带动双腿向后抬，回程停稳再重复。",
+  "unit": "次"
+ },
+ {
+  "name": "站姿绳索髋外展",
+  "area": "臀髋",
+  "gear": "绳索",
+  "aliases": "standing cable hip abduction 绳索侧抬腿 绳索髋外展",
+  "cue": "侧对低滑轮，扶稳支架，远侧腿向外抬起，保持骨盆水平。",
+  "unit": "次"
+ },
+ {
+  "name": "四点跪姿髋外展",
+  "area": "臀髋",
+  "gear": "徒手",
+  "aliases": "quadruped hip abduction fire hydrant 消防栓式 跪姿侧抬腿",
+  "cue": "手膝撑稳，屈膝向侧面抬腿，保持骨盆朝向地面。",
+  "unit": "次"
+ },
+ {
+  "name": "弹力带臀桥",
+  "area": "臀髋",
+  "gear": "弹力带",
+  "aliases": "banded glute bridge 弹力圈臀桥",
+  "cue": "弹力带套在膝上，双脚踩地，伸髋抬起并保持膝盖方向稳定。",
+  "unit": "次"
+ },
+ {
+  "name": "单腿臀推",
+  "area": "臀髋",
+  "gear": "徒手",
+  "aliases": "single leg hip thrust 单腿凳上臀推",
+  "cue": "肩背靠在固定凳面，单脚踩地，保持两侧骨盆同高抬起。",
+  "unit": "次"
+ },
+ {
+  "name": "单臂壶铃摆动",
+  "area": "臀髋",
+  "gear": "壶铃",
+  "aliases": "single arm kettlebell swing 单手壶铃摆动",
+  "cue": "单手握铃，依靠快速伸髋带动壶铃前摆，躯干保持朝前。",
+  "unit": "次"
+ },
+ {
+  "name": "垫高硬拉",
+  "area": "臀髋",
+  "gear": "杠铃",
+  "aliases": "block deadlift block pull 垫块硬拉",
+  "cue": "杠铃置于两侧同高稳固的垫块，握杠后伸髋站直，再控制回到垫块。",
+  "unit": "次"
+ },
+ {
+  "name": "站高位硬拉",
+  "area": "臀髋",
+  "gear": "杠铃",
+  "aliases": "deficit deadlift 站台硬拉 赤字硬拉",
+  "cue": "站在低而稳固的平台上，在能稳住背部的范围内从地面拉起。",
+  "unit": "次"
+ },
+ {
+  "name": "停顿硬拉",
+  "area": "臀髋",
+  "gear": "杠铃",
+  "aliases": "paused deadlift 暂停硬拉",
+  "cue": "离地后在预定位置停一拍，保持杠铃靠近身体，再继续站起。",
+  "unit": "次"
+ },
+ {
+  "name": "弹力带斜向走",
+  "area": "臀髋",
+  "gear": "弹力带",
+  "aliases": "banded monster walk 怪兽走 弹力带斜向步行",
+  "cue": "微屈髋膝并保持弹力带张力，向斜前方交替迈步，避免拖动后脚。",
+  "unit": "次"
+ },
+ {
+  "name": "长杠杆平板支撑",
+  "area": "核心",
+  "gear": "徒手",
+  "aliases": "long lever plank 长杠杆前撑",
+  "cue": "前臂支撑，肘略在肩前，收紧腹部并保持腰背稳定。",
+  "unit": "秒"
+ },
+ {
+  "name": "屈膝侧平板支撑",
+  "area": "核心",
+  "gear": "徒手",
+  "aliases": "bent knee side plank 跪姿侧桥 简化侧板",
+  "cue": "同侧前臂与屈膝下腿支撑地面，抬高骨盆并保持肩髋成线。",
+  "unit": "秒"
+ },
+ {
+  "name": "帕洛夫静止抗旋",
+  "area": "核心",
+  "gear": "绳索",
+  "aliases": "pallof hold cable anti rotation hold 帕洛夫静止保持",
+  "cue": "侧对滑轮，双手推至胸前保持静止，防止骨盆和胸口转向滑轮。",
+  "unit": "秒"
+ },
+ {
+  "name": "弹力带帕洛夫推",
+  "area": "核心",
+  "gear": "弹力带",
+  "aliases": "band pallof press 弹力带抗旋推",
+  "cue": "将弹力带固定在胸高，侧身站稳，水平推出后不转动躯干。",
+  "unit": "次"
+ },
+ {
+  "name": "器械卷腹",
+  "area": "核心",
+  "gear": "固定器械",
+  "aliases": "machine crunch 腹肌卷腹机",
+  "cue": "调整座椅后用腹部缩短胸口到骨盆的距离，缓慢恢复坐姿。",
+  "unit": "次"
+ },
+ {
+  "name": "V字两头起",
+  "area": "核心",
+  "gear": "徒手",
+  "aliases": "v up jackknife sit up V字卷腹",
+  "cue": "仰卧起始，双臂和双腿一起向身体中间靠拢，再控制回落。",
+  "unit": "次"
+ },
+ {
+  "name": "侧平板穿针",
+  "area": "核心",
+  "gear": "徒手",
+  "aliases": "side plank reach through 侧桥转体",
+  "cue": "以前臂支撑稳定髋部，上侧手从躯干下方穿过，再慢慢打开。",
+  "unit": "次"
+ },
+ {
+  "name": "单侧架式负重行走",
+  "area": "核心",
+  "gear": "壶铃",
+  "aliases": "single arm rack carry 单壶铃前架行走",
+  "cue": "壶铃稳定在一侧肩前，保持躯干直立，以均匀步幅行走。",
+  "unit": "秒"
+ },
+ {
+  "name": "卧式健身车",
+  "area": "全身与有氧",
+  "gear": "有氧器械",
+  "aliases": "recumbent bike 卧式单车 靠背自行车",
+  "cue": "坐稳靠背并调节座椅，踏至最远位置时保留少量屈膝。",
+  "unit": "分钟"
+ },
+ {
+  "name": "滑步机",
+  "area": "全身与有氧",
+  "gear": "有氧器械",
+  "aliases": "arc trainer 弧线训练机 弧步机",
+  "cue": "双足踩稳踏板，从较低阻力开始，保持踩踏节奏平稳。",
+  "unit": "分钟"
+ },
+ {
+  "name": "跑步机间歇跑",
+  "area": "全身与有氧",
+  "gear": "有氧器械",
+  "aliases": "treadmill intervals 跑步机变速跑",
+  "cue": "按计划交替快段与恢复段，在稳定步态时调速。",
+  "unit": "分钟"
+ },
+ {
+  "name": "跳绳双摇",
+  "area": "全身与有氧",
+  "gear": "跳绳",
+  "aliases": "double unders 双摇跳绳 跳绳双飞",
+  "cue": "用手腕转绳，一次起跳让绳过脚两次，轻着地后再重复。",
+  "unit": "次"
+ },
+ {
+  "name": "无跳跃波比",
+  "area": "全身与有氧",
+  "gear": "徒手",
+  "aliases": "step back burpee low impact burpee 后撤版波比",
+  "cue": "双手撑地后依次后撤双脚到支撑位，再逐脚收回站直。",
+  "unit": "次"
+ },
+ {
+  "name": "战绳双臂同时摆动",
+  "area": "全身与有氧",
+  "gear": "战绳",
+  "aliases": "battle rope double waves 双臂战绳 同步战绳",
+  "cue": "半蹲站稳，双臂同步起落让波形传向固定端，保持肩颈放松。",
+  "unit": "秒"
+ },
+ {
+  "name": "壶铃高翻",
+  "area": "全身与有氧",
+  "gear": "壶铃",
+  "aliases": "kettlebell clean 壶铃翻举",
+  "cue": "伸髋带起壶铃，让壶铃沿近身路径转到肩前，避免砸到前臂。",
+  "unit": "次"
+ },
+ {
+  "name": "双哑铃深蹲推举",
+  "area": "全身与有氧",
+  "gear": "哑铃",
+  "aliases": "dumbbell thruster 哑铃蹲推 哑铃深蹲上举",
+  "cue": "在肩前持铃，蹲起时连续推举过头，再将哑铃放回肩前。",
+  "unit": "次"
+ },
+ {
+  "name": "站姿比目鱼肌拉伸",
+  "area": "活动度",
+  "gear": "徒手",
+  "aliases": "bent knee calf stretch 屈膝小腿靠墙拉伸",
+  "cue": "面对墙保持后脚跟着地，轻屈后膝至小腿下段有拉伸感。",
+  "unit": "秒"
+ },
+ {
+  "name": "墙面背阔肌拉伸",
+  "area": "活动度",
+  "gear": "徒手",
+  "aliases": "wall lat stretch 扶墙背阔拉伸",
+  "cue": "双手扶墙，向后坐髋并放松肩部，保持顺畅呼吸。",
+  "unit": "秒"
+ },
+ {
+  "name": "手臂横过胸拉伸",
+  "area": "活动度",
+  "gear": "徒手",
+  "aliases": "cross body shoulder stretch 肩后侧拉伸",
+  "cue": "将手臂横过胸前，用另一侧前臂在上臂外侧轻轻辅助。",
+  "unit": "秒"
+ },
+ {
+  "name": "手腕伸肌拉伸",
+  "area": "活动度",
+  "gear": "徒手",
+  "aliases": "wrist extensor stretch 前臂伸肌拉伸",
+  "cue": "伸出手臂，掌心朝下，用另一手轻轻将手指向下引导。",
+  "unit": "秒"
+ },
+ {
+  "name": "手腕屈肌拉伸",
+  "area": "活动度",
+  "gear": "徒手",
+  "aliases": "wrist flexor stretch 前臂屈肌拉伸",
+  "cue": "伸臂使掌心朝前，用另一侧手轻轻将手指拉向自己。",
+  "unit": "秒"
+ },
+ {
+  "name": "泡沫轴胸椎伸展",
+  "area": "活动度",
+  "gear": "泡沫轴",
+  "aliases": "foam roller thoracic extension 泡沫轴上背伸展",
+  "cue": "将泡沫轴横置于上背，双手托头，在舒适的幅度内向后伸展。",
+  "unit": "次"
+ },
+ {
+  "name": "泡沫轴滚压股四头肌",
+  "area": "活动度",
+  "gear": "泡沫轴",
+  "aliases": "foam roll quads 泡沫轴大腿前侧放松",
+  "cue": "前臂支撑，泡沫轴从大腿前侧缓慢滚动，避开膝关节。",
+  "unit": "秒"
+ },
+ {
+  "name": "泡沫轴滚压小腿",
+  "area": "活动度",
+  "gear": "泡沫轴",
+  "aliases": "foam roll calf 泡沫轴小腿放松",
+  "cue": "坐姿将泡沫轴垫于小腿，以手辅助移动，在肌肉段缓慢滚动。",
+  "unit": "秒"
  }
 ]
