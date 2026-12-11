@@ -117,7 +117,8 @@ struct TrainingReview {
         if let row = comparisons.first(where: { $0.progress.map { $0.met < $0.planned } ?? false }),
            let progress = row.progress {
             if progress.recorded == 0, let target = row.target {
-                next = "\(row.id.name)原定 \(target.label(unit: row.id.unit))，本次没有手动记组。"
+                let source = log.referenceDate == nil ? "原定" : "参考"
+                next = "\(row.id.name)\(source) \(target.label(unit: row.id.unit))，本次没有记组。"
             } else if progress.missingWeight > 0 {
                 next = "\(row.id.name)有 \(progress.missingWeight) 组未填目标要求的重量，下次记组时也填上重量。"
             } else {

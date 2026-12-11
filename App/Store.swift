@@ -140,8 +140,19 @@ final class FitnessStore: ObservableObject {
 
     func openWorkout(_ session: TrainingSession, withinPlan: Bool) -> WorkoutDraft? {
         if let current = data.workoutDraft { return current }
+        return newWorkout(session, withinPlan: withinPlan, referenceDate: nil)
+    }
+
+    func repeatWorkout(_ id: UUID) -> WorkoutDraft? {
+        guard data.workoutDraft == nil, let source = data.logs.first(where: { $0.id == id }),
+              let session = source.repeatSession else { return nil }
+        return newWorkout(session, withinPlan: false, referenceDate: source.date)
+    }
+
+    private func newWorkout(_ session: TrainingSession, withinPlan: Bool, referenceDate: Date?) -> WorkoutDraft? {
         let draft = WorkoutDraft(id: UUID(), startedAt: .now, session: session, withinPlan: withinPlan,
-                                 plannedExercises: withinPlan ? session.exercises : nil)
+                                 plannedExercises: withinPlan || referenceDate != nil ? session.exercises : nil,
+                                 referenceDate: referenceDate)
         return mutate {
             $0.recordWeeklySchedule(on: draft.startedAt)
             $0.workoutDraft = draft
@@ -200,7 +211,7 @@ final class FitnessStore: ObservableObject {
         let planned = draft.withinPlan && plan.session(on: draft.startedAt, today: draft.startedAt)?.id == draft.session.id
         let log = WorkoutLog(id: id, date: draft.startedAt, name: draft.session.name, sets: draft.sets,
                              withinPlan: planned, capturedClips: count, finishedAt: now,
-                             plannedExercises: draft.plannedExercises)
+                             plannedExercises: draft.plannedExercises, referenceDate: draft.referenceDate)
         let saved = mutate {
             $0.logs.insert(log, at: 0)
             $0.workoutDraft = nil

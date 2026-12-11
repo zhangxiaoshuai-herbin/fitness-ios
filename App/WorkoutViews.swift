@@ -56,8 +56,14 @@ private struct WorkoutRecorder: View {
                     Label("可手动记组，也可直接拍摄训练", systemImage: "dumbbell").foregroundStyle(Ink.muted)
                 }
                 if let exercise {
-                    Text("本动作已记 \(records.filter { $0.exercise == exercise.name }.count) 组 / 计划 \(exercise.sets) 组")
-                        .font(.subheadline).foregroundStyle(Ink.muted)
+                    let count = records.filter { $0.exercise == exercise.name && $0.unit == exercise.unit }.count
+                    if let date = draft.referenceDate {
+                        Text("参考 " + TodayView.dateLabel(date) + " · 本动作已记 \(count) 组")
+                            .font(.subheadline).foregroundStyle(Ink.muted)
+                    } else {
+                        Text("本动作已记 \(count) 组 / 计划 \(exercise.sets) 组")
+                            .font(.subheadline).foregroundStyle(Ink.muted)
+                    }
                 }
             }
             Panel {
@@ -67,7 +73,10 @@ private struct WorkoutRecorder: View {
                 } else {
                     Picker("当前动作", selection: $exerciseIndex) {
                         ForEach(session.exercises.indices, id: \.self) { index in
-                            Text(session.exercises[index].name).tag(index)
+                            let option = session.exercises[index]
+                            let dose = "\(option.sets) 组 × \(option.reps) \(option.unit)"
+                            let load = option.kilograms.map { " · " + $0.formatted() + " kg" } ?? ""
+                            Text(draft.referenceDate == nil ? option.name : "\(option.name) · \(dose)\(load)").tag(index)
                         }
                     }
                     .onChange(of: exerciseIndex) { _, _ in loadExercise() }
@@ -297,6 +306,7 @@ struct ReportView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showShare = false
     @State private var correcting: SetRecord?
+    @State private var repeating: WorkoutDraft?
     let log: WorkoutLog
     var presented = false
     private var currentLog: WorkoutLog { store.data.logs.first { $0.id == log.id } ?? log }
@@ -329,9 +339,10 @@ struct ReportView: View {
             }
             if review.planProgress.planned > 0 {
                 Panel {
-                    Text("计划对照").font(.headline)
+                    Text(log.referenceDate == nil ? "计划对照" : "参考训练对照").font(.headline)
                     Text(review.planProgress.label).font(.title3.bold())
-                    Text("已记 \(review.planProgress.recorded) / \(review.planProgress.planned) 个计划组 · 按组逐一核对")
+                    Text("已记 \(review.planProgress.recorded) / \(review.planProgress.planned) " +
+                         (log.referenceDate == nil ? "个计划组" : "个参考组") + " · 按组逐一核对")
                         .font(.footnote).foregroundStyle(Ink.muted)
                     if review.planProgress.missingWeight > 0 {
                         Text("\(review.planProgress.missingWeight) 组缺少用于对照的重量")
@@ -377,7 +388,8 @@ struct ReportView: View {
                 Panel {
                     Text(row.id.name).font(.headline)
                     if let target = row.target {
-                        Text("开练时的计划 · " + target.label(unit: row.id.unit)).font(.subheadline)
+                        Text((log.referenceDate == nil ? "开练时的计划 · " : "参考记录 · ") + target.label(unit: row.id.unit))
+                            .font(.subheadline)
                     }
                     Text("本次记录 · " + row.actual.label(unit: row.id.unit)).font(.subheadline)
                     if let progress = row.progress {
@@ -411,6 +423,11 @@ struct ReportView: View {
                     }
                 }
             }
+            if log.repeatSession != nil, store.data.logs.contains(where: { $0.id == log.id }) {
+                Button(store.data.workoutDraft == nil ? "按这次再练" : "继续当前训练") {
+                    repeating = store.data.workoutDraft ?? store.repeatWorkout(log.id)
+                }.buttonStyle(ActionButton(prominent: false))
+            }
             Button("写训练心得") { showShare = true }.buttonStyle(ActionButton())
         }
         .toolbar(.visible, for: .navigationBar)
@@ -422,6 +439,9 @@ struct ReportView: View {
         .sheet(isPresented: $showShare) { NavigationStack { PostEditor(workout: currentLog) } }
         .sheet(item: $correcting) { record in
             NavigationStack { SetCorrectionView(workoutID: log.id, record: record) }
+        }
+        .sheet(item: $repeating) { draft in
+            NavigationStack { WorkoutRecorder(draft: draft) }
         }
     }
 

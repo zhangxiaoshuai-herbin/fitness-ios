@@ -3,6 +3,50 @@ import XCTest
 
 final class TrainingReviewTests: XCTestCase {
     @MainActor
+    func testRepeatingAReportRestoresTheActualDosesAsUnrecordedReference() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let state = folder.appending(path: "state.json")
+        let store = FitnessStore(stateURL: state)
+        let workout = try XCTUnwrap(store.openWorkout(TrainingSession(name: "腿日"), withinPlan: false))
+        let first = SetRecord(exercise: "腿举", reps: 8, kilograms: 35)
+        let second = SetRecord(exercise: "腿举", reps: 10, kilograms: 45)
+        let hold = SetRecord(exercise: "平板支撑", reps: 35, kilograms: nil, timed: true, timeUnit: "秒")
+        XCTAssertTrue(store.addSet(first, to: workout.id, exerciseIndex: 0))
+        XCTAssertTrue(store.addSet(SetRecord(exercise: first.exercise, reps: first.reps, kilograms: first.kilograms),
+                                   to: workout.id, exerciseIndex: 0))
+        XCTAssertTrue(store.addSet(second, to: workout.id, exerciseIndex: 0))
+        XCTAssertTrue(store.addSet(hold, to: workout.id, exerciseIndex: 0))
+        let source = try XCTUnwrap(store.finishWorkout(workout.id))
+        let plan = store.plan
+
+        let copy = try XCTUnwrap(store.repeatWorkout(source.id))
+        XCTAssertNotEqual(copy.id, source.id)
+        XCTAssertEqual(copy.referenceDate, source.date)
+        XCTAssertFalse(copy.withinPlan)
+        XCTAssertTrue(copy.sets.isEmpty)
+        XCTAssertNil(store.repeatWorkout(source.id))
+        XCTAssertNil(store.finishWorkout(copy.id))
+        XCTAssertEqual(copy.session.exercises.map(\.sets), [2, 1, 1])
+        XCTAssertEqual(copy.session.exercises.map(\.reps), [8, 10, 35])
+        XCTAssertEqual(copy.session.exercises.map(\.unit), ["次", "次", "秒"])
+        XCTAssertEqual(copy.session.exercises.map(\.kilograms), [35, 45, nil])
+        XCTAssertEqual(copy.plannedExercises, copy.session.exercises)
+
+        let restored = FitnessStore(stateURL: state)
+        XCTAssertEqual(restored.data.workoutDraft, copy)
+        XCTAssertTrue(restored.addSet(SetRecord(exercise: second.exercise, reps: second.reps, kilograms: second.kilograms),
+                                      to: copy.id, exerciseIndex: 1))
+        let log = try XCTUnwrap(restored.finishWorkout(copy.id))
+        XCTAssertEqual(log.sets.count, 1)
+        XCTAssertEqual(log.referenceDate, source.date)
+        XCTAssertEqual(TrainingReview(log: log, history: restored.data.logs).planProgress.planned, 4)
+        XCTAssertEqual(restored.data.logs.last, source)
+        XCTAssertEqual(restored.plan, plan)
+        XCTAssertFalse(log.withinPlan)
+    }
+
+    @MainActor
     func testVideoVerificationCanReplaceAnExistingSetOrAddExactlyOneSet() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

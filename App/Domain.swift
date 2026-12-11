@@ -519,6 +519,7 @@ struct WorkoutDraft: Codable, Equatable, Identifiable {
     var exerciseIndex = 0
     var restEndsAt: Date?
     var plannedExercises: [Exercise]?
+    var referenceDate: Date?
 }
 
 struct WorkoutLog: Codable, Equatable, Identifiable {
@@ -530,6 +531,27 @@ struct WorkoutLog: Codable, Equatable, Identifiable {
     var capturedClips: Int?
     var finishedAt: Date?
     var plannedExercises: [Exercise]?
+    var referenceDate: Date?
+
+    var repeatSession: TrainingSession? {
+        guard !sets.isEmpty else { return nil }
+        var exercises: [Exercise] = []
+        for set in sets {
+            guard !set.exercise.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  (1...3600).contains(set.reps),
+                  set.kilograms.map({ (0...1000).contains($0) }) ?? true else { return nil }
+            let weight = set.unit == "次" ? set.kilograms : nil
+            if let last = exercises.indices.last, exercises[last].name == set.exercise,
+               exercises[last].unit == set.unit, exercises[last].reps == set.reps,
+               exercises[last].kilograms == weight {
+                exercises[last].sets += 1
+            } else {
+                exercises.append(Exercise(name: set.exercise, sets: 1, reps: set.reps, kilograms: weight,
+                                          timed: set.timed, timeUnit: set.timeUnit))
+            }
+        }
+        return TrainingSession(name: name, exercises: exercises)
+    }
 
     var repetitions: Int { sets.filter { $0.timed != true }.reduce(0) { $0 + $1.reps } }
     var activityMinutes: Int { sets.filter { $0.unit == "分钟" }.reduce(0) { $0 + $1.reps } }
