@@ -41,12 +41,12 @@ final class ClipAnalysisJobTests: XCTestCase {
         restored.suspendPendingAnalyses()
         XCTAssertTrue(restored.saveReview(result, for: ids[1]))
 
-        let final = FitnessStore(stateURL: state)
-        final.resumePendingAnalyses()
-        XCTAssertNil(final.analyzingClip)
-        XCTAssertEqual(final.clips.map(\.id), [ids[1], ids[0]])
-        XCTAssertEqual(final.clips.first?.review, result)
-        XCTAssertTrue(final.clips.allSatisfy { $0.pendingAnalysis == nil })
+        let reopened = FitnessStore(stateURL: state)
+        reopened.resumePendingAnalyses()
+        XCTAssertNil(reopened.analyzingClip)
+        XCTAssertEqual(reopened.clips.map(\.id), [ids[1], ids[0]])
+        XCTAssertEqual(reopened.clips.first?.review, result)
+        XCTAssertTrue(reopened.clips.allSatisfy { $0.pendingAnalysis == nil })
     }
 
     @MainActor
