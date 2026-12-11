@@ -95,7 +95,7 @@ private struct WorkoutRecorder: View {
                         useSet(previous)
                     }
                     NavigationLink("查看动作历史（\(visits.count) 次）") {
-                        MovementHistoryView(name: exerciseName, visits: visits, select: useSet)
+                        MovementHistoryView(name: exerciseName, unit: unit, visits: visits, select: useSet)
                     }
                     .accessibilityIdentifier("workout.history")
                 }
@@ -238,27 +238,30 @@ private struct WorkoutRecorder: View {
 private struct MovementHistoryView: View {
     @Environment(\.dismiss) private var dismiss
     let name: String
+    let unit: String
     let visits: [TrainingReview.Visit]
-    let select: (SetRecord) -> Void
+    let select: ((SetRecord) -> Void)?
 
     var body: some View {
         List {
+            if visits.count > 1 {
+                Section { MovementTrendView(unit: unit, recent: Array(visits.prefix(8).reversed())) }
+            }
             ForEach(visits) { visit in
                 Section {
                     ForEach(Array(visit.sets.enumerated()), id: \.element.id) { index, record in
-                        Button {
-                            select(record)
-                            dismiss()
-                        } label: {
-                            HStack {
-                                Text("第 \(index + 1) 组")
-                                Spacer()
-                                Text(recordLabel(record)).monospacedDigit()
-                                Image(systemName: "arrow.uturn.backward")
+                        if let select {
+                            Button {
+                                select(record)
+                                dismiss()
+                            } label: {
+                                setLine(index, record)
                             }
+                            .accessibilityHint("将次数或时长及负重填入当前组")
+                            .accessibilityIdentifier("history.useSet")
+                        } else {
+                            setLine(index, record)
                         }
-                        .accessibilityHint("将次数或时长及负重填入当前组")
-                        .accessibilityIdentifier("history.useSet")
                     }
                 } header: {
                     Text("\(visit.date.formatted(date: .abbreviated, time: .shortened)) · \(visit.title)")
@@ -267,6 +270,69 @@ private struct MovementHistoryView: View {
         }
         .navigationTitle(name + "历史")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func setLine(_ index: Int, _ record: SetRecord) -> some View {
+        HStack {
+            Text("第 \(index + 1) 组")
+            Spacer()
+            Text(recordLabel(record)).monospacedDigit()
+            if select != nil { Image(systemName: "arrow.uturn.backward") }
+        }
+    }
+}
+
+private struct MovementTrendView: View {
+    let unit: String
+    let recent: [TrainingReview.Visit]
+    @State private var showingWeight = false
+
+    var body: some View {
+        let unitLabel = showingWeight ? "kg" : unit
+        let amountLabel = unit == "次" ? "总次数" : "总时长（\(unit)）"
+        let values = recent.map { showingWeight ? $0.maximumRecordedWeight : Double($0.totalAmount) }
+        let top = max(1, values.compactMap { $0 }.max() ?? 1)
+        VStack(alignment: .leading, spacing: 10) {
+            Text("最近 \(recent.count) 次").font(.headline)
+            if unit == "次", recent.contains(where: { $0.maximumRecordedWeight != nil }) {
+                Picker("统计项", selection: $showingWeight) {
+                    Text(amountLabel).tag(false)
+                    Text("单组最高负重").tag(true)
+                }.pickerStyle(.segmented)
+            } else {
+                Text(amountLabel).font(.subheadline)
+            }
+            if let value = values.last ?? nil {
+                Text("最近一次 \(formatted(value)) \(unitLabel)").font(.subheadline)
+            } else {
+                Text("最近一次未记重量").font(.subheadline).foregroundStyle(Ink.muted)
+            }
+            HStack(spacing: 5) {
+                ForEach(Array(recent.enumerated()), id: \.element.id) { index, visit in
+                    let value = values[index]
+                    VStack(spacing: 3) {
+                        GeometryReader { proxy in
+                            ZStack(alignment: .bottom) {
+                                Rectangle().fill(Ink.muted.opacity(0.35)).frame(height: 1)
+                                Capsule().fill(value == nil ? Ink.muted : Ink.accent)
+                                    .frame(width: min(22, proxy.size.width * 0.74),
+                                           height: value.map { max(2, proxy.size.height * CGFloat($0 / top)) } ?? 1)
+                            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        }.frame(height: 70)
+                        Text(value.map(formatted) ?? "–").font(.caption2.monospacedDigit()).minimumScaleFactor(0.65)
+                        Text(visit.date.formatted(.dateTime.month(.defaultDigits).day()))
+                            .font(.caption2).lineLimit(1).minimumScaleFactor(0.65).foregroundStyle(Ink.muted)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(visit.date.formatted(date: .abbreviated, time: .shortened) +
+                                        " · " + (value.map { formatted($0) + " " + unitLabel } ?? "未记重量"))
+                }
+            }
+        }.padding(.vertical, 4)
+    }
+
+    private func formatted(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(0...2)))
     }
 }
 
@@ -420,6 +486,15 @@ struct ReportView: View {
                                 .accessibilityLabel("更正\(row.id.name)第 \(index + 1) 组")
                                 .accessibilityIdentifier("report.correctSet")
                         }
+                    }
+                    if !entries.isEmpty {
+                        NavigationLink {
+                            MovementHistoryView(name: row.id.name, unit: row.id.unit,
+                                                visits: TrainingReview.visits(for: row.id.name, unit: row.id.unit,
+                                                                             before: .now, in: store.data.logs),
+                                                select: nil)
+                        } label: { Label("动作历史", systemImage: "chart.bar.xaxis") }
+                            .accessibilityLabel("查看\(row.id.name)动作历史")
                     }
                 }
             }

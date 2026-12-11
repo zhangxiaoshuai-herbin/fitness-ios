@@ -2,6 +2,28 @@ import XCTest
 @testable import Fitness
 
 final class TrainingReviewTests: XCTestCase {
+    func testMovementTrendSeparatesMissingAndExplicitZeroWeight() throws {
+        let date = Date.now.addingTimeInterval(-100)
+        let entries = [
+            SetRecord(exercise: "站姿提踵", reps: 12, kilograms: nil),
+            SetRecord(exercise: "站姿提踵", reps: 10, kilograms: 0),
+            SetRecord(exercise: "站姿提踵", reps: 30, kilograms: nil, timed: true, timeUnit: "秒")
+        ]
+        let first = WorkoutLog(date: date, name: "腿日", sets: entries, withinPlan: false)
+        let second = WorkoutLog(date: date.addingTimeInterval(-100), name: "居家练习",
+                                sets: [entries[0]], withinPlan: false)
+        let third = WorkoutLog(date: date.addingTimeInterval(-200), name: "负重训练",
+                               sets: [SetRecord(exercise: "提踵", reps: 15, kilograms: 25.5)],
+                               withinPlan: false)
+        let history = [second, third, first]
+        let repetitions = TrainingReview.visits(for: "站姿提踵", unit: "次", before: .now, in: history)
+        XCTAssertEqual(repetitions.map(\.totalAmount), [22, 12, 15])
+        XCTAssertEqual(repetitions.map(\.maximumRecordedWeight), [0, nil, 25.5])
+        let timed = try XCTUnwrap(TrainingReview.visits(for: "站姿提踵", unit: "秒", before: .now, in: history).first)
+        XCTAssertEqual(timed.totalAmount, 30)
+        XCTAssertNil(timed.maximumRecordedWeight)
+    }
+
     @MainActor
     func testRepeatingAReportRestoresTheActualDosesAsUnrecordedReference() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

@@ -60,6 +60,11 @@ struct TrainingReview {
         let date: Date
         let title: String
         let sets: [SetRecord]
+
+        var totalAmount: Int { sets.reduce(0) { $0 + $1.reps } }
+        var maximumRecordedWeight: Double? {
+            sets.compactMap { $0.unit == "次" ? $0.kilograms : nil }.filter { (0...1000).contains($0) }.max()
+        }
     }
 
     static func visits(for name: String, unit: String, before start: Date, in logs: [WorkoutLog]) -> [Visit] {
