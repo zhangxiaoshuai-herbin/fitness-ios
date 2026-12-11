@@ -426,16 +426,9 @@ final class FitnessStore: ObservableObject {
     }
 
     func mealChoices(_ meal: Meal, date: Date) -> [MealOption] {
-        let choices = Menu.ranked(meal, profile: profile, date: date)
-        guard trainingBeforeMeal(meal, on: date) != nil, let city = data.mealCity else { return choices }
-        let high = profile.highCarbDays.contains(Weekday.on(date))
-        return choices.sorted { left, right in
-            if high && left.higherCarbOption != right.higherCarbOption { return left.higherCarbOption }
-            let a = MealShops.match(food: left.id, city: city, personal: data.mealShops) != nil
-            let b = MealShops.match(food: right.id, city: city, personal: data.mealShops) != nil
-            if a != b { return a }
-            if left.price != right.price { return left.price < right.price }
-            return left.id < right.id
+        Menu.ranked(meal, profile: profile, date: date, afterWorkout: trainingBeforeMeal(meal, on: date) != nil) { item in
+            guard let city = data.mealCity else { return false }
+            return MealShops.match(food: item.id, city: city, personal: data.mealShops) != nil
         }
     }
 

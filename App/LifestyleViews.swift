@@ -26,18 +26,20 @@ struct MealsView: View {
             if store.profile.highCarbDays.contains(Weekday.on(day)) {
                 Label("高碳日", systemImage: "calendar").foregroundStyle(Ink.warning)
             }
-            Text("示例菜单，价格用于演示。实际配料和过敏原以店铺说明为准。")
+            Text("分量和蛋白质按示例食材估算。实际配料、过敏原和价格请向门店确认。")
                 .font(.footnote).foregroundStyle(Ink.muted)
+            Link("营养数据来源 · USDA FoodData Central", destination: Menu.nutritionReference).font(.footnote)
             ForEach(Meal.allCases) { meal in
                 Panel {
                     Label(meal.rawValue, systemImage: meal.icon).font(.subheadline).foregroundStyle(Ink.muted)
                     if let item = store.selectedMeal(meal, date: day) {
                         Text(item.name).font(.title2.bold())
                         Text(item.ingredients).foregroundStyle(Ink.muted)
+                        Label(item.protein.label, systemImage: "fork.knife")
+                            .font(.subheadline.weight(.semibold))
                         if let training = store.trainingBeforeMeal(meal, on: day), let finish = training.finishedAt {
-                            Text("\(finish.formatted(date: .omitted, time: .shortened)) 完成\(training.name) · \(training.summary)")
+                            Text("练后这餐 · \(finish.formatted(date: .omitted, time: .shortened)) 完成\(training.name)")
                                 .font(.subheadline)
-                            Text("练后这餐 · " + item.pairing).font(.footnote)
                         }
                         if !item.allergens.isEmpty {
                             Text("含 " + item.allergens.sorted().joined(separator: "、"))
@@ -109,6 +111,7 @@ private struct MealDeliveryView: View {
             Panel {
                 Text(request.item.name).font(.title2.bold())
                 Text(request.item.ingredients).foregroundStyle(Ink.muted)
+                Text(request.item.protein.label).font(.subheadline.weight(.semibold))
                 Label("搜索词", systemImage: "magnifyingglass")
                 Text(keyword).textSelection(.enabled).font(.headline)
                 Text("在美团外卖确认 \(request.city.rawValue) 的收货地址，再搜索并查看可配送的门店。").font(.subheadline)

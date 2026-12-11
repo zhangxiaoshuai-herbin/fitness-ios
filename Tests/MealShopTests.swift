@@ -5,6 +5,11 @@ final class MealShopTests: XCTestCase {
     func testUnlinkedMealHasAUsableSearchKeywordWithoutPersonalData() throws {
         let chicken = try XCTUnwrap(Menu.options.first { $0.id == "chicken" })
         XCTAssertEqual(MealShops.deliveryKeyword(for: chicken), "鸡腿饭")
+        XCTAssertEqual(chicken.protein.portionGrams, 120)
+        XCTAssertEqual(chicken.protein.estimatedGrams, 30)
+        XCTAssertEqual(chicken.protein.fdcID, 172388)
+        XCTAssertEqual(Menu.options.count, 9)
+        XCTAssertEqual(Meal.allCases.map { meal in Menu.options.filter { $0.meal == meal }.count }, [3, 3, 3])
         XCTAssertTrue(Menu.options.allSatisfy { !MealShops.deliveryKeyword(for: $0).isEmpty })
         XCTAssertEqual(MealShops.deliveryPage.scheme, "https")
         XCTAssertEqual(MealShops.deliveryPage.host, "i.waimai.meituan.com")
@@ -17,19 +22,23 @@ final class MealShopTests: XCTestCase {
         let store = FitnessStore(stateURL: folder.appending(path: "state.json"))
         let noon = try XCTUnwrap(Calendar.current.date(bySettingHour: 12, minute: 30, second: 0, of: .now))
         store.chooseMealCity(.beijing)
-        XCTAssertTrue(store.setMealShop(MealShop(name: "测试门店", url: "https://example.com/menu"), food: "chicken", city: .beijing))
         let draft = try XCTUnwrap(store.openWorkout(TrainingSession(name: "背部训练"), withinPlan: false))
         XCTAssertTrue(store.addSet(SetRecord(exercise: "划船", reps: 8, kilograms: 20), to: draft.id, exerciseIndex: 0))
         XCTAssertNil(store.trainingBeforeMeal(.lunch, on: noon))
         XCTAssertEqual(store.selectedMeal(.lunch, date: noon)?.id, "tofu")
         XCTAssertNotNil(store.finishWorkout(draft.id, now: noon))
+        XCTAssertEqual(store.selectedMeal(.lunch, date: noon)?.id, "beef")
+        XCTAssertTrue(store.setMealShop(MealShop(name: "测试门店", url: "https://example.com/menu"), food: "chicken", city: .beijing))
         XCTAssertEqual(store.selectedMeal(.lunch, date: noon)?.id, "chicken")
         XCTAssertNil(store.trainingBeforeMeal(.breakfast, on: noon))
         XCTAssertNil(store.trainingBeforeMeal(.lunch, on: noon.addingTimeInterval(86400)))
         store.switchMeal(.lunch, date: noon)
-        XCTAssertEqual(store.selectedMeal(.lunch, date: noon)?.id, "tofu")
+        XCTAssertEqual(store.selectedMeal(.lunch, date: noon)?.id, "beef")
         var profile = store.profile
         profile.exclusions = ["大豆"]
+        XCTAssertTrue(store.updateDiet(profile))
+        XCTAssertFalse(store.mealChoices(.lunch, date: noon).contains { $0.id == "tofu" })
+        profile.mealBudget = 28
         XCTAssertTrue(store.updateDiet(profile))
         XCTAssertEqual(store.selectedMeal(.lunch, date: noon)?.id, "chicken")
         profile.mealBudget = 10

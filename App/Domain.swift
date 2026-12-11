@@ -533,36 +533,48 @@ struct Post: Codable, Equatable, Identifiable {
     var hasPhoto: Bool?
 }
 
-struct MealOption: Identifiable {
+struct MealOption: Codable, Identifiable {
+    struct Protein: Codable {
+        let source: String
+        let portionGrams: Int
+        let gramsPer100: Double
+        let fdcID: Int
+        var estimatedGrams: Int { Int((Double(portionGrams) * gramsPer100 / 100).rounded()) }
+        var label: String { "\(source)约含 \(estimatedGrams) 克蛋白质" }
+    }
+
     let id: String
     let meal: Meal
     let name: String
     let ingredients: String
-    let pairing: String
     let price: Int
     let allergens: Set<String>
     let higherCarbOption: Bool
+    let deliveryKeyword: String
+    let protein: Protein
 }
 
 enum Menu {
-    static let options: [MealOption] = [
-        .init(id: "yogurt", meal: .breakfast, name: "原味酸奶燕麦碗", ingredients: "燕麦、原味酸奶、蓝莓", pairing: "酸奶配燕麦和蓝莓", price: 19, allergens: ["乳制品"], higherCarbOption: false),
-        .init(id: "egg", meal: .breakfast, name: "鸡蛋玉米早餐", ingredients: "鸡蛋、玉米、香蕉", pairing: "鸡蛋配玉米和香蕉", price: 16, allergens: ["鸡蛋"], higherCarbOption: true),
-        .init(id: "bean", meal: .breakfast, name: "豆浆燕麦套餐", ingredients: "无糖豆浆、燕麦、香蕉", pairing: "无糖豆浆配燕麦和香蕉", price: 15, allergens: ["大豆"], higherCarbOption: true),
-        .init(id: "chicken", meal: .lunch, name: "鸡腿饭配时蔬", ingredients: "去骨鸡腿、米饭、西兰花", pairing: "鸡腿配米饭和西兰花", price: 28, allergens: [], higherCarbOption: false),
-        .init(id: "beef", meal: .lunch, name: "牛肉杂粮饭", ingredients: "牛肉、杂粮饭、胡萝卜", pairing: "牛肉配杂粮饭和胡萝卜", price: 34, allergens: [], higherCarbOption: true),
-        .init(id: "tofu", meal: .lunch, name: "香菇豆腐饭", ingredients: "豆腐、香菇、米饭", pairing: "豆腐配米饭和青菜", price: 23, allergens: ["大豆"], higherCarbOption: false),
-        .init(id: "fish", meal: .dinner, name: "清蒸鱼配南瓜和青菜", ingredients: "鱼、南瓜、时蔬", pairing: "鱼肉配南瓜和青菜", price: 32, allergens: ["鱼"], higherCarbOption: false),
-        .init(id: "turkey", meal: .dinner, name: "鸡肉红薯饭", ingredients: "鸡肉、红薯、米饭、青菜", pairing: "鸡肉配红薯、米饭和青菜", price: 29, allergens: [], higherCarbOption: true),
-        .init(id: "lentil", meal: .dinner, name: "扁豆蔬菜饭", ingredients: "扁豆、米饭、时蔬", pairing: "扁豆配糙米饭和蔬菜", price: 24, allergens: [], higherCarbOption: false)
-    ]
+    // USDA FoodData Central, SR Legacy, April 2018.
+    static let nutritionReference = URL(string: "https://fdc.nal.usda.gov/download-datasets/")!
+    static let options: [MealOption] = {
+        guard let url = Bundle.main.url(forResource: "MealCatalog", withExtension: "json"),
+              let data = try? Data(contentsOf: url) else { return [] }
+        return (try? JSONDecoder().decode([MealOption].self, from: data)) ?? []
+    }()
 
-    static func ranked(_ meal: Meal, profile: Athlete, date: Date = .now) -> [MealOption] {
+    static func ranked(_ meal: Meal, profile: Athlete, date: Date = .now, afterWorkout: Bool = false,
+                       hasShop: (MealOption) -> Bool = { _ in false }) -> [MealOption] {
         let high = profile.highCarbDays.contains(Weekday.on(date))
         return options.filter {
             $0.meal == meal && $0.price <= profile.mealBudget && $0.allergens.isDisjoint(with: profile.exclusions)
         }.sorted {
             if high && $0.higherCarbOption != $1.higherCarbOption { return $0.higherCarbOption }
+            let leftHasShop = hasShop($0), rightHasShop = hasShop($1)
+            if leftHasShop != rightHasShop { return leftHasShop }
+            if afterWorkout && $0.protein.estimatedGrams != $1.protein.estimatedGrams {
+                return $0.protein.estimatedGrams > $1.protein.estimatedGrams
+            }
             if $0.price != $1.price { return $0.price < $1.price }
             return $0.id < $1.id
         }
