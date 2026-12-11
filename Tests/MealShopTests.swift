@@ -2,6 +2,14 @@ import XCTest
 @testable import Fitness
 
 final class MealShopTests: XCTestCase {
+    func testUnlinkedMealHasAUsableSearchKeywordWithoutPersonalData() throws {
+        let chicken = try XCTUnwrap(Menu.options.first { $0.id == "chicken" })
+        XCTAssertEqual(MealShops.deliveryKeyword(for: chicken), "鸡腿饭")
+        XCTAssertTrue(Menu.options.allSatisfy { !MealShops.deliveryKeyword(for: $0).isEmpty })
+        XCTAssertEqual(MealShops.deliveryPage.scheme, "https")
+        XCTAssertEqual(MealShops.deliveryPage.host, "i.waimai.meituan.com")
+        XCTAssertNil(MealShops.deliveryPage.query)
+    }
     @MainActor
     func testMealAfterFinishRespectsDatePreferenceAndCity() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

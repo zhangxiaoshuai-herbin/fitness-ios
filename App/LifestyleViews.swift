@@ -1,11 +1,13 @@
 import SwiftUI
 import PhotosUI
+import UIKit
 
 struct MealsView: View {
     @EnvironmentObject private var store: FitnessStore
     @State private var showSettings = false
     @State private var day = Date.now
     @State private var editingShop: MealOption?
+    @State private var delivery: MealDeliveryRequest?
 
     var body: some View {
         Screen {
@@ -53,10 +55,11 @@ struct MealsView: View {
                             if let match = MealShops.match(food: item.id, city: city, personal: store.data.mealShops),
                                let url = match.shop.destination {
                                 Text(city.rawValue + (match.personal ? " · 我的店铺链接" : " · 门店菜单")).font(.caption)
-                                Link("去" + match.shop.name + "点餐", destination: url)
+                                Link("去" + match.shop.name + "点餐", destination: url).buttonStyle(ActionButton())
                                 Button("管理店铺链接") { editingShop = item }
                             } else {
-                                Text(city.rawValue + "这道餐品暂未关联门店。").font(.footnote).foregroundStyle(Ink.muted)
+                                Button("找附近外卖") { delivery = MealDeliveryRequest(item: item, city: city) }
+                                    .buttonStyle(ActionButton())
                                 Button("添加常点店铺") { editingShop = item }
                             }
                         } else {
@@ -76,11 +79,57 @@ struct MealsView: View {
             }
         }
         .sheet(isPresented: $showSettings) { NavigationStack { DietSettings(profile: store.profile) } }
+        .sheet(item: $delivery) { request in
+            NavigationStack { MealDeliveryView(request: request) }
+        }
         .sheet(item: $editingShop) { item in
             if let city = store.data.mealCity {
                 NavigationStack { MealShopEditor(item: item, city: city, saved: store.data.mealShops?[city.rawValue]?[item.id]) }
             }
         }
+    }
+}
+
+private struct MealDeliveryRequest: Identifiable {
+    let item: MealOption
+    let city: MealCity
+    var id: String { city.rawValue + item.id }
+}
+
+private struct MealDeliveryView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @State private var copied = false
+    @State private var couldNotOpen = false
+    let request: MealDeliveryRequest
+
+    var body: some View {
+        let keyword = MealShops.deliveryKeyword(for: request.item)
+        Screen {
+            Panel {
+                Text(request.item.name).font(.title2.bold())
+                Text(request.item.ingredients).foregroundStyle(Ink.muted)
+                Label("搜索词", systemImage: "magnifyingglass")
+                Text(keyword).textSelection(.enabled).font(.headline)
+                Text("在美团外卖确认 \(request.city.rawValue) 的收货地址，再搜索并查看可配送的门店。").font(.subheadline)
+            }
+            Button("复制搜索词并打开美团外卖") {
+                UIPasteboard.general.string = keyword
+                copied = true
+                openURL(MealShops.deliveryPage) { accepted in couldNotOpen = !accepted }
+            }.buttonStyle(ActionButton())
+            if copied {
+                Text(couldNotOpen ? "已复制。可在美团外卖 App 粘贴搜索。" : "已复制，打开后粘贴到搜索框。")
+                    .font(.footnote)
+            }
+            if !request.item.allergens.isEmpty {
+                Text("这份搭配含 " + request.item.allergens.sorted().joined(separator: "、") + "。实际菜品和配料请向门店确认。")
+                    .font(.footnote).foregroundStyle(Ink.warning)
+            }
+        }
+        .navigationTitle("找附近外卖")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
     }
 }
 

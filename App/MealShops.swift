@@ -21,6 +21,23 @@ struct MealShop: Codable, Equatable {
 typealias MealShopDirectory = [String: [String: MealShop]]
 
 enum MealShops {
+    static let deliveryPage = URL(string: "https://i.waimai.meituan.com/")!
+
+    static func deliveryKeyword(for option: MealOption) -> String {
+        switch option.id {
+        case "yogurt": "酸奶燕麦"
+        case "egg": "鸡蛋玉米"
+        case "bean": "无糖豆浆 燕麦"
+        case "chicken": "鸡腿饭"
+        case "beef": "牛肉杂粮饭"
+        case "tofu": "香菇豆腐饭"
+        case "fish": "清蒸鱼饭"
+        case "turkey": "鸡肉红薯饭"
+        case "lentil": "扁豆蔬菜饭"
+        default: option.name
+        }
+    }
+
     static let partners: MealShopDirectory = {
         guard let url = Bundle.main.url(forResource: "MealPartners", withExtension: "json"),
               let data = try? Data(contentsOf: url),
