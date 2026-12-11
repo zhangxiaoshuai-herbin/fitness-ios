@@ -64,6 +64,11 @@ final class TrainingFlowTests: XCTestCase {
         XCTAssertTrue(name.waitForExistence(timeout: 10))
         name.tap()
         name.typeText("Squat\n")
+        let weight = app.textFields["重量（kg，选填）"]
+        weight.tap()
+        weight.typeText("32.5")
+        name.tap()
+        name.typeText("\n")
         app.buttons["记录一组"].tap()
         XCTAssertTrue(app.staticTexts["已完成 1 组"].exists)
         app.terminate()
@@ -80,6 +85,20 @@ final class TrainingFlowTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.tabBars.buttons["我的"].waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["workout.resume"].exists)
+        app.tabBars.buttons["训练"].tap()
+        app.buttons["training.openWorkout"].tap()
+        name.tap()
+        name.typeText("Squat\n")
+        let history = app.buttons["workout.history"]
+        XCTAssertTrue(history.waitForExistence(timeout: 10))
+        history.tap()
+        XCTAssertTrue(app.navigationBars["Squat历史"].waitForExistence(timeout: 10))
+        app.buttons["history.useSet"].tap()
+        XCTAssertTrue(weight.waitForExistence(timeout: 10))
+        XCTAssertEqual(weight.value as? String, "32.5")
+        XCTAssertFalse(app.staticTexts["已完成 1 组"].exists)
+        app.buttons["记录一组"].tap()
+        XCTAssertTrue(app.staticTexts["已完成 1 组"].waitForExistence(timeout: 10))
     }
     @MainActor
     func testGeneratedWeekCanBeAdoptedAndSurvivesRelaunch() throws {

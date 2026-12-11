@@ -88,6 +88,7 @@ private struct WorkoutRecorder: View {
                     NavigationLink("查看动作历史（\(visits.count) 次）") {
                         MovementHistoryView(name: exerciseName, visits: visits, select: useSet)
                     }
+                    .accessibilityIdentifier("workout.history")
                 }
                 Stepper("本组 \(reps) \(unit)", value: $reps, in: 1...3600)
                 if !isTimed {
@@ -246,6 +247,7 @@ private struct MovementHistoryView: View {
                             }
                         }
                         .accessibilityHint("将次数或时长及负重填入当前组")
+                        .accessibilityIdentifier("history.useSet")
                     }
                 } header: {
                     Text("\(visit.date.formatted(date: .abbreviated, time: .shortened)) · \(visit.title)")
