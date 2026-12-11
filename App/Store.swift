@@ -14,6 +14,15 @@ struct AppData: Codable {
     var mealCity: MealCity?
     var mealShops: MealShopDirectory?
     var personalMovements: [LibraryMovement]?
+    var weeklySchedules: [String: WeeklySchedule]?
+
+    mutating func recordWeeklySchedule(on date: Date) {
+        let key = WeeklySchedule.key(for: date)
+        let completed = logs.first { $0.withinPlan && Calendar.current.isDate($0.date, inSameDayAs: date) }?.name
+        guard let schedule = WeeklySchedule.recording(plan, on: date, completedToday: completed,
+                                                      previous: weeklySchedules?[key]) else { return }
+        weeklySchedules = (weeklySchedules ?? [:]).merging([key: schedule]) { _, updated in updated }
+    }
 }
 
 @MainActor
@@ -85,6 +94,7 @@ final class FitnessStore: ObservableObject {
             model.didDismissOnboarding = true
             model.profile = profile
             model.plan = plan
+            model.recordWeeklySchedule(on: .now)
         }
     }
 
@@ -113,13 +123,28 @@ final class FitnessStore: ObservableObject {
             model.profile = saved
         }
     }
-    func savePlan(_ plan: Plan) -> Bool { mutate { $0.plan = plan } }
+    func savePlan(_ plan: Plan, on date: Date = .now) -> Bool {
+        mutate {
+            $0.recordWeeklySchedule(on: date)
+            $0.plan = plan
+            $0.recordWeeklySchedule(on: date)
+        }
+    }
+
+    func archiveCurrentWeek(on date: Date = .now) {
+        let key = WeeklySchedule.key(for: date)
+        guard data.weeklySchedules?[key] == nil, !plan.isEmpty else { return }
+        mutate { $0.recordWeeklySchedule(on: date) }
+    }
 
     func openWorkout(_ session: TrainingSession, withinPlan: Bool) -> WorkoutDraft? {
         if let current = data.workoutDraft { return current }
         let draft = WorkoutDraft(id: UUID(), startedAt: .now, session: session, withinPlan: withinPlan,
                                  plannedExercises: withinPlan ? session.exercises : nil)
-        return mutate { $0.workoutDraft = draft } ? draft : nil
+        return mutate {
+            $0.recordWeeklySchedule(on: draft.startedAt)
+            $0.workoutDraft = draft
+        } ? draft : nil
     }
 
     @discardableResult
@@ -179,6 +204,7 @@ final class FitnessStore: ObservableObject {
             $0.logs.insert(log, at: 0)
             $0.workoutDraft = nil
             if planned { $0.plan.advance(on: log.date) }
+            $0.recordWeeklySchedule(on: now)
         }
         return saved ? log : nil
     }

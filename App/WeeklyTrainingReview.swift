@@ -1,5 +1,31 @@
 import Foundation
 
+struct WeeklySchedule: Codable, Equatable {
+    let start: Date
+    let firstRecordedDay: Int
+    var titles: [String?]
+
+    static func key(for date: Date, calendar: Calendar = .current) -> String {
+        let monday = WeeklyTrainingReview.monday(containing: date, calendar: calendar)
+        let parts = calendar.dateComponents([.year, .month, .day], from: monday)
+        return "\(parts.year ?? 0)-\(parts.month ?? 0)-\(parts.day ?? 0)"
+    }
+
+    static func recording(_ plan: Plan, on today: Date, completedToday: String?, previous: Self?,
+                          calendar: Calendar = .current) -> Self? {
+        guard previous != nil || !plan.isEmpty else { return nil }
+        let start = WeeklyTrainingReview.monday(containing: today, calendar: calendar)
+        let weekday = (calendar.component(.weekday, from: today) + 5) % 7
+        var week = previous ?? Self(start: start, firstRecordedDay: weekday, titles: Array(repeating: nil, count: 7))
+        for offset in weekday..<week.titles.count {
+            guard let day = calendar.date(byAdding: .day, value: offset, to: start) else { continue }
+            let scheduled = plan.session(on: day, today: today, calendar: calendar)?.name
+            week.titles[offset] = offset == weekday ? (completedToday ?? scheduled) : scheduled
+        }
+        return week
+    }
+}
+
 struct WeeklyTrainingReview {
     struct Day: Identifiable {
         let date: Date
@@ -12,6 +38,7 @@ struct WeeklyTrainingReview {
 
     let days: [Day]
     let includesSchedule: Bool
+    let scheduleRecordedFrom: Date?
     var trainingDays: Int { days.filter { !$0.logs.isEmpty }.count }
     var sessions: Int { days.reduce(0) { $0 + $1.logs.count } }
     var plannedDays: Int { days.filter { $0.planned != nil }.count }
@@ -23,17 +50,24 @@ struct WeeklyTrainingReview {
         return calendar.date(byAdding: .day, value: -offset, to: day) ?? day
     }
 
-    init(week: Date, today: Date, logs: [WorkoutLog], plan: Plan, calendar: Calendar = .current) {
+    init(week: Date, today: Date, logs: [WorkoutLog], plan: Plan,
+         schedule: WeeklySchedule? = nil, calendar: Calendar = .current) {
         let start = Self.monday(containing: week, calendar: calendar)
         let currentWeek = start == Self.monday(containing: today, calendar: calendar)
-        includesSchedule = currentWeek
+        includesSchedule = currentWeek || schedule != nil
+        scheduleRecordedFrom = schedule.flatMap {
+            $0.firstRecordedDay > 0 ? calendar.date(byAdding: .day, value: $0.firstRecordedDay, to: start) : nil
+        }
         let byDay = Dictionary(grouping: logs) { calendar.startOfDay(for: $0.date) }
         days = (0..<7).compactMap { offset in
             guard let value = calendar.date(byAdding: .day, value: offset, to: start) else { return nil }
             let date = calendar.startOfDay(for: value)
             let records = (byDay[date] ?? []).sorted { ($0.finishedAt ?? $0.date) > ($1.finishedAt ?? $1.date) }
-            guard currentWeek else { return Day(date: date, planned: nil, logs: records) }
             let finishedPlan = records.first(where: \.withinPlan)?.name
+            if let schedule, schedule.titles.indices.contains(offset) {
+                return Day(date: date, planned: finishedPlan ?? schedule.titles[offset], logs: records)
+            }
+            guard currentWeek else { return Day(date: date, planned: nil, logs: records) }
             let scheduled = plan.session(on: date, today: today, calendar: calendar)?.name
             let rotatingSlot = plan.mode == .rotation && !plan.rotation.isEmpty &&
                 plan.rotationDays.contains(Weekday.on(date, calendar: calendar)) &&

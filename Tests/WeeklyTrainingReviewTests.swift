@@ -2,6 +2,32 @@ import XCTest
 @testable import Fitness
 
 final class WeeklyTrainingReviewTests: XCTestCase {
+    @MainActor
+    func testAPlanEditPreservesPastDaysAndArchivesSurviveRelaunch() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "training-state.json")
+        let calendar = Calendar.current
+        let monday = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 10)))
+        let friday = try XCTUnwrap(calendar.date(byAdding: .day, value: 4, to: monday))
+        let nextWeek = try XCTUnwrap(calendar.date(byAdding: .day, value: 7, to: monday))
+        let original = Plan(fixed: [.monday: TrainingSession(name: "胸日"), .friday: TrainingSession(name: "腿日")])
+        let revised = Plan(fixed: [.monday: TrainingSession(name: "上肢"), .friday: TrainingSession(name: "背日")])
+        let store = FitnessStore(stateURL: file)
+        XCTAssertTrue(store.savePlan(original, on: monday))
+        XCTAssertTrue(store.savePlan(revised, on: friday))
+        store.archiveCurrentWeek(on: nextWeek)
+        let restored = FitnessStore(stateURL: file)
+        let archived = try XCTUnwrap(restored.data.weeklySchedules?[WeeklySchedule.key(for: monday)])
+        let review = WeeklyTrainingReview(week: monday, today: nextWeek, logs: restored.data.logs,
+                                          plan: restored.plan, schedule: archived)
+        XCTAssertEqual(review.plannedDays, 2)
+        XCTAssertEqual(review.days[0].planned, "胸日")
+        XCTAssertEqual(review.days[4].planned, "背日")
+        XCTAssertEqual(review.completedPlanDays, 0)
+        XCTAssertEqual(restored.data.weeklySchedules?.count, 2)
+    }
+
     func testWeeklyReviewCountsDaysAndSessionsSeparatelyAcrossNewYear() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 8 * 3600))

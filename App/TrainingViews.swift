@@ -235,9 +235,11 @@ private struct WeeklyTrainingReviewView: View {
         let today = Date.now
         let monday = WeeklyTrainingReview.monday(containing: today)
         let week = calendar.date(byAdding: .day, value: offset * 7, to: monday) ?? monday
-        let firstRecord = store.data.logs.map(\.date).min() ?? today
+        let archived = store.data.weeklySchedules ?? [:]
+        let firstRecord = (store.data.logs.map(\.date) + archived.values.map(\.start)).min() ?? today
         let firstWeek = WeeklyTrainingReview.monday(containing: firstRecord)
-        let review = WeeklyTrainingReview(week: week, today: today, logs: store.data.logs, plan: store.plan)
+        let review = WeeklyTrainingReview(week: week, today: today, logs: store.data.logs, plan: store.plan,
+                                          schedule: archived[WeeklySchedule.key(for: week)])
         Screen {
             Panel {
                 HStack {
@@ -253,6 +255,10 @@ private struct WeeklyTrainingReviewView: View {
                 Text("已练 \(review.trainingDays) 天 · 共 \(review.sessions) 场").font(.title2.bold())
                 if review.includesSchedule && review.plannedDays > 0 {
                     Text("完成计划 \(review.completedPlanDays) / \(review.plannedDays) 天").font(.subheadline)
+                }
+                if let recordedFrom = review.scheduleRecordedFrom {
+                    Text("计划从 " + recordedFrom.formatted(.dateTime.month().day()) + " 起留档")
+                        .font(.footnote).foregroundStyle(Ink.muted)
                 }
             }
             ForEach(review.days) { day in
@@ -278,6 +284,7 @@ private struct WeeklyTrainingReviewView: View {
             }
         }
         .navigationTitle("每周复盘")
+        .onAppear { store.archiveCurrentWeek() }
         .navigationBarTitleDisplayMode(.inline)
     }
 }

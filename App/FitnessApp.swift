@@ -32,6 +32,7 @@ struct FitnessApp: App {
 
 struct RootView: View {
     @EnvironmentObject private var store: FitnessStore
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selectedTab = MainTab.today
 
     var body: some View {
@@ -57,6 +58,10 @@ struct RootView: View {
                         .tabItem { Label("我的", systemImage: "person.crop.circle") }.tag(MainTab.profile)
                 }
             }
+        }
+        .onAppear { store.archiveCurrentWeek() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { store.archiveCurrentWeek() }
         }
         .alert("本机存储", isPresented: Binding(
             get: { store.storageError != nil },
