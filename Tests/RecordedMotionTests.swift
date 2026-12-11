@@ -25,6 +25,17 @@ final class RecordedMotionTests: XCTestCase {
                         completionWindows: [2.75...3.75, 5.75...6.75, 8.75...9.75])
     }
 
+    func testInclinedLegPressAgainstOneObservedReturn() async throws {
+        try await check("legpress-observed", station: .legPress, target: CGPoint(x: 0.28, y: 0.35),
+                        completionWindows: [4.15...5.16])
+    }
+
+    func testObliqueLegPressCountsOnlyObservedReturnsOrRequestsReview() async throws {
+        try await check("legpress-oblique", station: .legPress, target: CGPoint(x: 0.39, y: 0.34),
+                        completionWindows: [3.30...4.12, 6.10...7.10, 8.72...9.23],
+                        allowExplicitReview: true)
+    }
+
     func testBarbellBenchAgainstThreeObservedCycles() async throws {
         try await check("bench-observed", station: .bench, target: CGPoint(x: 0.53, y: 0.45),
                         completionWindows: [2.1...2.6, 3.95...4.5, 5.85...6.4])

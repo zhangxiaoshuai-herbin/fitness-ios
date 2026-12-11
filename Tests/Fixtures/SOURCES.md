@@ -11,6 +11,10 @@
 | bench-front-view.mp4 | [Close Grip Bench Press，DVIDS 679638](https://www.dvidshub.net/video/679638/close-grip-bench-press)，Capt. Matthew Holfinger；页面标为 Public Domain | 取原片 3.60–10.30 秒，保留凳尾正面全画幅，静音并转为 24 fps。 | 4 次回位约在片内 1.50、3.33、5.00、6.67 秒。躯干与肩肘容易相互遮挡，此角度允许明确提示复核。所有显示的自动回位均须与真实推起对应。 |
 | pulldown-observed.mp4 | Goulart，[Lat Pull Down (Straight Back)，wger 录像 104](https://wger.de/api/v2/video/104/) | 取原片 2.00 至 10.10 秒，保持全画幅，静音、缩放至宽 640 像素并转为 24 fps H.264。原片与本改编均依 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 提供。 | 前景坐姿训练者完整下拉、上放两次。片内第一次回位在 3.90–4.55 秒，第二次在 7.35–7.95 秒。 |
 | pulldown-occluded.mp4 | 同上 Goulart 的 wger 动作示范，合成前景为上表 DVIDS 深蹲录像 | 从第 4.75 秒起叠入另一名训练者，使其从右侧经过坐姿训练者。改编短片采用 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)。 | 遮挡前可确认一次完整往返。后续跟踪应在遮挡时中止。 |
+| legpress-observed.mp4 | 심으뜸의 마이너스 라이프，[How to leg press，Wikimedia Commons](https://commons.wikimedia.org/wiki/File:뒷벅지와_힙라인을_한번에!_레그프레스_운동법_How_to_leg_press.webm)，[原发布](https://www.youtube.com/watch?v=Ry_qhN5vx6I) | 取 412.90–418.10 秒，连续斜轨腿举侧拍。静音、缩至宽 720 像素、24 fps H.264，按 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) 提供。 | 从已推出的位置开始，完整下放再推回 1 次，片内回位约 4.45–4.95 秒。 |
+| legpress-oblique.mp4 | 同上 심으뜸의 마이너스 라이프 原片 | 取 142.00–151.25 秒，斜侧机位。静音、缩至宽 720 像素、24 fps H.264，按 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) 提供。 | 开头已经在推回途中，此后有 3 次完整的下放后推回，片内回位约在 3.30–4.12、6.10–7.10、8.72–9.23 秒。膝盖在斜侧角度下容易相互遮挡，发生不一致可明确提示复核。 |
 
 次数和时刻来自本项目对连续画面的复核。测试从人工指定的训练者位置进入与 App 相同的读帧、跟踪和计数代码，将结果、采样帧数和处理用时写入 XCTest 附件。这些样本可验证特定录像中的表现，更多机位、训练者和实际 iPhone 的处理速度仍需分别测试。
+
+斜轨腿举的 Windows 交叉检查使用 MediaPipe Pose Landmarker Full，每秒采八帧。连续侧拍的可见侧覆盖 42/42 帧，在 4.375 秒观察到一次完整往返。斜侧样本的两侧膝角分别观察到两次和三次往返。原生录影片段测试走 Apple Vision 的跟踪与统计路径，斜轨腿举的自动计数入口仍待原生和真机验收。
 camera-import.mp4 是本项目生成的 1 秒彩条和测试音，带 90 度显示旋转。它用于验证工位录像交接、去除声音和保留旋转。

@@ -35,7 +35,7 @@ struct ClipPoseReader {
         self.batchSize = batchSize ?? (station == GymStation.pushup.rawValue ? 8 : 1)
         usesBench = station == GymStation.bench.rawValue
         usesPulldown = station == GymStation.cable.rawValue
-        usesKnee = station == GymStation.rack.rawValue
+        usesKnee = station == GymStation.rack.rawValue || station == GymStation.legPress.rawValue
         usesPushup = station == GymStation.pushup.rawValue
     }
 
