@@ -17,7 +17,7 @@ final class TrainingFlowTests: XCTestCase {
         if !save.isHittable { app.swipeUp() }
         save.tap()
         XCTAssertTrue(app.staticTexts["Today"].waitForExistence(timeout: 10))
-        app.buttons["心得选项"].first.tap()
+        app.buttons["journal.options"].tap()
         app.buttons["发到社区"].tap()
         XCTAssertTrue(app.navigationBars["发布训练心得"].waitForExistence(timeout: 10))
         app.navigationBars.buttons["完成"].tap()

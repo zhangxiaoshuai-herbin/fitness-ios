@@ -204,7 +204,7 @@ struct CommunityView: View {
                         } label: {
                             Image(systemName: "ellipsis").frame(minWidth: 44, minHeight: 44)
                                 .accessibilityLabel("心得选项")
-                        }
+                        }.accessibilityIdentifier("journal.options")
                     }
                     if post.hasPhoto == true { SavedJournalPhoto(url: store.photoURL(for: post)) }
                     if !post.text.isEmpty { Text(post.text).textSelection(.enabled) }
