@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import SwiftUI
 
@@ -330,7 +331,10 @@ final class FitnessStore: ObservableObject {
                 if !saveReview(result, for: id) { analysisFailures[id] = storageError ?? "分析结果保存失败，请重试。" }
             } catch {
                 if !Task.isCancelled, analysisToken == token {
-                    analysisFailures[id] = "这一段未能分析完成，可重新选择起点后再试。"
+                    _ = clearPendingAnalysis(for: id)
+                    analysisFailures[id] = error is ClipSelectionLost
+                        ? "无法确认之前选中的训练者，请重新点选本人。"
+                        : "这一段未能分析完成，可重新选择起点后再试。"
                 }
             }
         }
@@ -339,6 +343,38 @@ final class FitnessStore: ObservableObject {
 
     func queuedAnalysisPosition(for id: UUID) -> Int? {
         analysisQueue.firstIndex(where: { $0.id == id }).map { $0 + 1 }
+    }
+
+    @discardableResult
+    func enqueueAnalysis(for id: UUID, selection: ClipAnalysisSelection) -> Bool {
+        guard analyzingClip != id, queuedAnalysisPosition(for: id) == nil,
+              let index = clips.firstIndex(where: { $0.id == id && $0.canAnalyze }),
+              mutate({ $0.clips?[index].pendingAnalysis = selection }) else { return false }
+        return enqueueSavedAnalysis(for: clips[index], selection: selection)
+    }
+
+    func resumePendingAnalyses() {
+        let pending = clips.compactMap { clip in clip.pendingAnalysis.map { (clip, $0) } }
+            .sorted { $0.1.queuedAt < $1.1.queuedAt }
+        for (clip, selection) in pending where clip.canAnalyze {
+            _ = enqueueSavedAnalysis(for: clip, selection: selection)
+        }
+    }
+
+    func suspendPendingAnalyses() {
+        let pending = Set(clips.filter { $0.pendingAnalysis != nil }.map(\.id))
+        analysisQueue.removeAll { pending.contains($0.id) }
+        if let analyzingClip, pending.contains(analyzingClip) { stopRunningAnalysis() }
+    }
+
+    private func enqueueSavedAnalysis(for clip: TrainingClip, selection: ClipAnalysisSelection) -> Bool {
+        let url = clipURL(clip)
+        return enqueueAnalysis(for: clip.id) { progress in
+            let asset = AVURLAsset(url: url)
+            let duration = try await asset.load(.duration).seconds
+            let reader = ClipPoseReader(asset: asset, station: clip.station)
+            return try await reader.analyze(selection: selection, duration: duration, progress: progress)
+        }
     }
 
     @discardableResult
@@ -359,18 +395,29 @@ final class FitnessStore: ObservableObject {
     }
 
     func cancelAnalysis(for id: UUID) {
+        guard clearPendingAnalysis(for: id) else { return }
         analysisQueue.removeAll { $0.id == id }
         guard analyzingClip == id else { return }
+        stopRunningAnalysis()
+        startNextAnalysis()
+    }
+
+    private func stopRunningAnalysis() {
         analysisRun?.cancel()
         analysisRun = nil
         analysisToken = nil
         analyzingClip = nil
-        startNextAnalysis()
+    }
+
+    private func clearPendingAnalysis(for id: UUID) -> Bool {
+        guard let index = clips.firstIndex(where: { $0.id == id && $0.pendingAnalysis != nil }) else { return true }
+        return mutate { $0.clips?[index].pendingAnalysis = nil }
     }
 
     func analysisLabel(for clip: TrainingClip) -> String {
         if analyzingClip == clip.id { return "正在分析 · " + analysisProgress.formatted(.percent.precision(.fractionLength(0))) }
         if let position = queuedAnalysisPosition(for: clip.id) { return "等候分析 · 排在第 \(position) 段" }
+        if clip.pendingAnalysis != nil && analysisFailures[clip.id] == nil { return "已保存分析起点 · 等待恢复" }
         if let count = clip.confirmedRepetitions { return "本人核对 · \(count) 次" }
         if let failure = analysisFailures[clip.id] { return failure }
         return clip.review?.headline ?? "点选训练者，分析本段动作"
@@ -378,7 +425,10 @@ final class FitnessStore: ObservableObject {
 
     func saveReview(_ review: MotionReview, for id: UUID) -> Bool {
         guard let index = clips.firstIndex(where: { $0.id == id }) else { return false }
-        return mutate { $0.clips?[index].review = review }
+        return mutate {
+            $0.clips?[index].review = review
+            $0.clips?[index].pendingAnalysis = nil
+        }
     }
 
     func confirmRepetitions(_ count: Int?, for id: UUID) -> Bool {

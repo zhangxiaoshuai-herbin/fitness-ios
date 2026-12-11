@@ -3,6 +3,53 @@ import XCTest
 
 final class ClipAnalysisJobTests: XCTestCase {
     @MainActor
+    func testSavedQueueRestartsInOrderAndHonorsCancellation() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let state = folder.appending(path: "state.json")
+        let source = folder.appending(path: "input.mov")
+        let store = FitnessStore(stateURL: state)
+        var ids: [UUID] = []
+        for offset in 0..<3 {
+            try Data([1]).write(to: source)
+            XCTAssertTrue(store.saveClip(file: source, station: "俯卧撑", workoutID: nil))
+            let clip = try XCTUnwrap(store.clips.first)
+            ids.append(clip.id)
+            let target = ClipAnalysisSelection(requestedTime: 0, frameTime: 0,
+                                               torso: TorsoLocation(center: CGPoint(x: 0.4, y: 0.6), span: 0.2),
+                                               queuedAt: Date(timeIntervalSince1970: Double(offset)))
+            XCTAssertTrue(store.enqueueAnalysis(for: clip.id, selection: target))
+        }
+        XCTAssertEqual(store.analyzingClip, ids[0])
+        XCTAssertEqual(store.queuedAnalysisPosition(for: ids[2]), 2)
+        store.suspendPendingAnalyses()
+        XCTAssertNil(store.analyzingClip)
+        XCTAssertNil(store.queuedAnalysisPosition(for: ids[2]))
+        XCTAssertEqual(store.clips.filter { $0.pendingAnalysis != nil }.count, 3)
+
+        let restored = FitnessStore(stateURL: state)
+        restored.resumePendingAnalyses()
+        restored.resumePendingAnalyses()
+        XCTAssertEqual(restored.analyzingClip, ids[0])
+        XCTAssertEqual(restored.queuedAnalysisPosition(for: ids[1]), 1)
+        XCTAssertEqual(restored.queuedAnalysisPosition(for: ids[2]), 2)
+        restored.cancelAnalysis(for: ids[0])
+        XCTAssertEqual(restored.analyzingClip, ids[1])
+        restored.removeClip(try XCTUnwrap(restored.clips.first { $0.id == ids[2] }))
+        let result = MotionReview(start: 0, end: 2, completions: [2], visibleSamples: 9, samples: 9, interrupted: false)
+        restored.suspendPendingAnalyses()
+        XCTAssertTrue(restored.saveReview(result, for: ids[1]))
+
+        let final = FitnessStore(stateURL: state)
+        final.resumePendingAnalyses()
+        XCTAssertNil(final.analyzingClip)
+        XCTAssertEqual(final.clips.map(\.id), [ids[1], ids[0]])
+        XCTAssertEqual(final.clips.first?.review, result)
+        XCTAssertTrue(final.clips.allSatisfy { $0.pendingAnalysis == nil })
+    }
+
+    @MainActor
     func testQueuedClipsAreAnalyzedInOrderAfterTrainingEnds() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

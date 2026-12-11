@@ -227,6 +227,26 @@ struct TrainingClip: Codable, Equatable, Identifiable {
     var canAnalyze: Bool { GymStation(rawValue: station)?.supportsAutomaticCounting == true }
     var review: MotionReview?
     var confirmedRepetitions: Int?
+    var pendingAnalysis: ClipAnalysisSelection?
+}
+
+struct ClipAnalysisSelection: Codable, Equatable {
+    let requestedTime: Double
+    let frameTime: Double
+    let torso: TorsoLocation
+    var queuedAt = Date.now
+
+    func selectedPerson(at time: Double, in association: PoseAssociation) -> Int? {
+        guard abs(time - frameTime) <= 1.0 / 600 else { return nil }
+        let matches = association.torsos.indices.filter { index in
+            let candidate = association.torsos[index]
+            return abs(candidate.span - torso.span) <= torso.span * 0.15
+                && hypot(candidate.center.x - torso.center.x, candidate.center.y - torso.center.y) <= 0.015
+        }
+        guard matches.count == 1, let index = matches.first,
+              association.isDistinct(index) else { return nil }
+        return index
+    }
 }
 
 enum TrackingStop: String, Codable {
@@ -431,7 +451,7 @@ struct BilateralMovementTrack {
     }
 }
 
-struct TorsoLocation {
+struct TorsoLocation: Codable, Equatable {
     let center: CGPoint
     let span: Double
 

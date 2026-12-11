@@ -59,9 +59,17 @@ struct RootView: View {
                 }
             }
         }
-        .onAppear { store.archiveCurrentWeek() }
+        .onAppear {
+            store.archiveCurrentWeek()
+            if scenePhase == .active { store.resumePendingAnalyses() }
+        }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { store.archiveCurrentWeek() }
+            if phase == .active {
+                store.archiveCurrentWeek()
+                store.resumePendingAnalyses()
+            } else if phase == .background {
+                store.suspendPendingAnalyses()
+            }
         }
         .alert("本机存储", isPresented: Binding(
             get: { store.storageError != nil },

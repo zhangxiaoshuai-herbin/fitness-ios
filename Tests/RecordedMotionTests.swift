@@ -72,6 +72,20 @@ final class RecordedMotionTests: XCTestCase {
         }
         let chosen = try XCTUnwrap(choices.first, "Vision 没有在起始画面检测到训练者")
         XCTAssertLessThan(chosen.distance, 0.24, "检测到的人偏离人工标注的训练者")
+        if station == .pushup {
+            let selection = ClipAnalysisSelection(requestedTime: 0, frameTime: seed.time,
+                                                  torso: seed.people[chosen.index].torso)
+            let restored = try JSONDecoder().decode(ClipAnalysisSelection.self, from: JSONEncoder().encode(selection))
+            let restartedReader = ClipPoseReader(asset: AVURLAsset(url: url), station: station.rawValue)
+            let restarted = try await restartedReader.analyze(selection: restored, duration: duration) { _ in }
+            XCTAssertEqual(restarted.completions.count, completionWindows.count)
+            XCTAssertFalse(restarted.interrupted)
+            for (completion, window) in zip(restarted.completions, completionWindows) {
+                XCTAssertTrue(window.contains(completion))
+            }
+            XCTAssertNil(restored.selectedPerson(at: seed.time + 0.25, in: seed.association))
+            return
+        }
         var steps = [String]()
         let review = try await reader.analyze(seed: seed, index: chosen.index, duration: duration,
                                               trace: { steps.append($0) }) { _ in }

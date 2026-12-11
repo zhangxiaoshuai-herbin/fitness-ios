@@ -60,6 +60,16 @@ final class PoseAssociationTests: XCTestCase {
                         boxes: centers.map { CGRect(x: $0 - width / 2, y: 0.4, width: width, height: 0.2) })
     }
 
+    func testSavedSelectionMatchesOnlyTheSameFrameAndDistinctTorso() {
+        let original = frame([0.40, 0.75])
+        let selection = ClipAnalysisSelection(requestedTime: 0.5, frameTime: 0.53, torso: original.torsos[0])
+        XCTAssertEqual(selection.selectedPerson(at: 0.53, in: frame([0.75, 0.405])), 1)
+        XCTAssertNil(selection.selectedPerson(at: 0.55, in: original))
+        XCTAssertNil(selection.selectedPerson(at: 0.53, in: frame([0.45, 0.75])))
+        XCTAssertNil(selection.selectedPerson(at: 0.53, in: frame([0.40, 0.41])))
+        XCTAssertNil(selection.selectedPerson(at: 0.53, in: frame([0.40, 0.43], width: 0.12)))
+    }
+
     func testDoesNotFollowRemainingPersonWhenTwoCouldBeThePredecessor() {
         let old = frame([0.40, 0.56])
         let next = frame([0.48])

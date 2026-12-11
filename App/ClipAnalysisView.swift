@@ -189,11 +189,9 @@ struct ClipAnalysisView: View {
               reader.angle(frame.people[index], side: .right, image: frame.image) != nil else {
             message = "当前侧面的动作关节不清晰，请换一帧。"; return
         }
-        let length = duration
-        let accepted = store.enqueueAnalysis(for: clip.id) { progress in
-            try await reader.analyze(seed: frame, index: index, duration: length, progress: progress)
-        }
-        guard accepted else { return }
+        let target = ClipAnalysisSelection(requestedTime: seedTime, frameTime: frame.time,
+                                           torso: frame.people[index].torso)
+        guard store.enqueueAnalysis(for: clip.id, selection: target) else { return }
         message = nil
         reselecting = false
         seed = nil

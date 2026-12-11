@@ -16,6 +16,7 @@ struct PoseFrame {
 
 enum PoseSide { case left, right }
 private enum PoseSelectionError: Error { case overlappingPeople }
+struct ClipSelectionLost: Error {}
 
 struct ClipPoseReader {
     let generator: AVAssetImageGenerator
@@ -42,6 +43,17 @@ struct ClipPoseReader {
         try Task.checkCancellation()
         let sample = try await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600))
         return try detectPose(image: sample.image, time: sample.actualTime.seconds)
+    }
+
+    func analyze(selection: ClipAnalysisSelection, duration: Double,
+                 progress: @escaping @Sendable (Double) async -> Void) async throws -> MotionReview {
+        guard duration.isFinite, selection.requestedTime >= 0,
+              selection.requestedTime < duration else { throw ClipSelectionLost() }
+        let seed = try await frame(selection.requestedTime)
+        guard let index = selection.selectedPerson(at: seed.time, in: seed.association) else {
+            throw ClipSelectionLost()
+        }
+        return try await analyze(seed: seed, index: index, duration: duration, progress: progress)
     }
 
     private func detectPose(image: CGImage, time: Double) throws -> PoseFrame {
