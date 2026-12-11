@@ -197,6 +197,11 @@ struct TrainingView: View {
                     .accessibilityIdentifier("training.generate")
             }
             NavigationLink {
+                WeeklyTrainingReviewView()
+            } label: {
+                Panel { ChoiceRow(title: "每周复盘", subtitle: "看本周完成情况，回顾往周训练", icon: "calendar.badge.checkmark") }
+            }.buttonStyle(.plain)
+            NavigationLink {
                 WorkoutView(session: TrainingSession(name: "自由训练"), withinPlan: false)
             } label: {
                 Panel {
@@ -218,6 +223,62 @@ struct TrainingView: View {
         .onChange(of: store.plan) { _, plan in
             if !plan.isEmpty { showGuide = false }
         }
+    }
+}
+
+private struct WeeklyTrainingReviewView: View {
+    @EnvironmentObject private var store: FitnessStore
+    @State private var offset = 0
+
+    var body: some View {
+        let calendar = Calendar.current
+        let today = Date.now
+        let monday = WeeklyTrainingReview.monday(containing: today)
+        let week = calendar.date(byAdding: .day, value: offset * 7, to: monday) ?? monday
+        let firstRecord = store.data.logs.map(\.date).min() ?? today
+        let firstWeek = WeeklyTrainingReview.monday(containing: firstRecord)
+        let review = WeeklyTrainingReview(week: week, today: today, logs: store.data.logs, plan: store.plan)
+        Screen {
+            Panel {
+                HStack {
+                    Button("上一周") { offset -= 1 }.disabled(week <= firstWeek)
+                    Spacer()
+                    if let last = review.days.last {
+                        Text(week.formatted(.dateTime.month().day()) + " 至 " + last.date.formatted(.dateTime.month().day()))
+                            .font(.subheadline.bold())
+                    }
+                    Spacer()
+                    Button("下一周") { offset += 1 }.disabled(offset == 0)
+                }.frame(minHeight: 44)
+                Text("已练 \(review.trainingDays) 天 · 共 \(review.sessions) 场").font(.title2.bold())
+                if review.includesSchedule && review.plannedDays > 0 {
+                    Text("完成计划 \(review.completedPlanDays) / \(review.plannedDays) 天").font(.subheadline)
+                }
+            }
+            ForEach(review.days) { day in
+                Panel {
+                    Text(TodayView.dateLabel(day.date)).font(.headline)
+                    if let planned = day.planned {
+                        let status = day.completedPlan ? "完成计划" :
+                            day.date < calendar.startOfDay(for: today) ? "未记录计划训练" : "待完成"
+                        Text(planned + " · " + status).font(.subheadline)
+                            .foregroundStyle(day.completedPlan ? Ink.accent : Ink.muted)
+                    }
+                    if day.logs.isEmpty && day.planned == nil { Text("暂无训练记录").foregroundStyle(Ink.muted) }
+                    ForEach(day.logs) { log in
+                        NavigationLink {
+                            ReportView(log: log)
+                        } label: {
+                            let label = log.withinPlan ? "计划内" : "自由训练"
+                            ChoiceRow(title: log.name, subtitle: label + (log.summary.isEmpty ? "" : " · " + log.summary),
+                                      icon: "chart.bar.xaxis")
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .navigationTitle("每周复盘")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
