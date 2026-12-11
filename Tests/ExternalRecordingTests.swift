@@ -1,4 +1,5 @@
 import AVFoundation
+import UIKit
 import WebKit
 import XCTest
 @testable import Fitness
@@ -35,9 +36,25 @@ final class ExternalRecordingTests: XCTestCase {
         var received: URL?
         let delegate = StationBrowser.Coordinator(received: { url in received = url; sent?.fulfill() },
                                                   problem: { XCTFail($0); sent?.fulfill() })
-        let web = WKWebView(frame: CGRect(x: 0,y: 0,width: 400,height: 600))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive || $0.activationState == .foregroundInactive })
+        let originalWindow = scene.keyWindow
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let web = WKWebView(frame: .zero, configuration: configuration)
+        let controller = UIViewController()
+        controller.view = web
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
         web.navigationDelegate = delegate
-        defer { delegate.stop(); web.navigationDelegate = nil }
+        defer {
+            delegate.stop()
+            web.navigationDelegate = nil
+            web.stopLoading()
+            window.isHidden = true
+            originalWindow?.makeKey()
+        }
         let url = try XCTUnwrap(URL(string: "https://" + StationInvitation.host + "/"))
         let html = """
         <html><body><a id="clip" download="training.mp4">保存到健身日历</a>
@@ -49,7 +66,7 @@ final class ExternalRecordingTests: XCTestCase {
         let deadline = clock.now.advanced(by: .seconds(45))
         var ready: Bool?
         while clock.now < deadline {
-            if let value = try? await web.evaluateJavaScript("document.getElementById('clip')?.href.startsWith('blob:') === true"),
+            if let value = try? await web.evaluateJavaScript("document.readyState === 'complete' && document.getElementById('clip')?.href.startsWith('blob:') === true"),
                value as? Bool == true {
                 ready = true; break
             }
