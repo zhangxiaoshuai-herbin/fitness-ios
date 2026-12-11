@@ -317,35 +317,6 @@ struct ReportView: View {
                         .font(.footnote).foregroundStyle(Ink.muted)
                 }
             }
-            let review = TrainingReview(log: log, history: store.data.logs)
-            if let next = review.next {
-                Panel {
-                    Text("下次训练参考").font(.headline)
-                    Text(next).font(.subheadline)
-                }
-            }
-            ForEach(review.rows) { row in
-                Panel {
-                    Text(row.id.name).font(.headline)
-                    if let target = row.target {
-                        Text("开练时的计划 · " + target.label(unit: row.id.unit)).font(.subheadline)
-                    }
-                    Text("本次手记 · " + row.actual.label(unit: row.id.unit)).font(.subheadline)
-                    if let previous = row.prior, let date = row.priorDate {
-                        Text("上次（" + TodayView.dateLabel(date) + "）· " + previous.label(unit: row.id.unit))
-                            .font(.footnote).foregroundStyle(Ink.muted)
-                    }
-                    let entries = log.sets.filter { TrainingReview.Action($0.exercise, $0.unit) == row.id }
-                    ForEach(entries.indices, id: \.self) { index in
-                        let record = entries[index]
-                        HStack {
-                            Text("第 \(index + 1) 组")
-                            Spacer()
-                            Text(recordLabel(record)).foregroundStyle(Ink.muted).monospacedDigit()
-                        }
-                    }
-                }
-            }
             let clips = store.clips.filter { $0.workoutID == log.id }
             if !clips.isEmpty {
                 Panel {
@@ -374,6 +345,35 @@ struct ReportView: View {
                 }
                 NavigationLink { ClipLibrary(workoutID: log.id) } label: { Text("回看本次录像") }
                     .buttonStyle(ActionButton(prominent: false))
+            }
+            let review = TrainingReview(log: log, history: store.data.logs)
+            if let next = review.next {
+                Panel {
+                    Text("下次训练参考").font(.headline)
+                    Text(next).font(.subheadline)
+                }
+            }
+            ForEach(review.rows) { row in
+                Panel {
+                    Text(row.id.name).font(.headline)
+                    if let target = row.target {
+                        Text("开练时的计划 · " + target.label(unit: row.id.unit)).font(.subheadline)
+                    }
+                    Text("本次手记 · " + row.actual.label(unit: row.id.unit)).font(.subheadline)
+                    if let previous = row.prior, let date = row.priorDate {
+                        Text("上次（" + TodayView.dateLabel(date) + "）· " + previous.label(unit: row.id.unit))
+                            .font(.footnote).foregroundStyle(Ink.muted)
+                    }
+                    let entries = log.sets.filter { TrainingReview.Action($0.exercise, $0.unit) == row.id }
+                    ForEach(entries.indices, id: \.self) { index in
+                        let record = entries[index]
+                        HStack {
+                            Text("第 \(index + 1) 组")
+                            Spacer()
+                            Text(recordLabel(record)).foregroundStyle(Ink.muted).monospacedDigit()
+                        }
+                    }
+                }
             }
             Button("写训练心得") { showShare = true }.buttonStyle(ActionButton())
         }

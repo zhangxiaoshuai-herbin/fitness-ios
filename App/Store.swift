@@ -18,11 +18,17 @@ struct AppData: Codable {
 
 @MainActor
 final class FitnessStore: ObservableObject {
+    typealias AnalysisOperation = (@escaping @Sendable (Double) async -> Void) async throws -> MotionReview
+    private struct PendingAnalysis {
+        let id: UUID
+        let operation: AnalysisOperation
+    }
     @Published private(set) var data = AppData()
     @Published var storageError: String?
     @Published private(set) var analyzingClip: UUID?
     @Published private(set) var analysisProgress = 0.0
     @Published private(set) var analysisFailures: [UUID: String] = [:]
+    @Published private var analysisQueue: [PendingAnalysis] = []
     private var analysisRun: Task<Void, Never>?
     private var analysisToken: UUID?
     private let stateURL: URL
@@ -87,6 +93,7 @@ final class FitnessStore: ObservableObject {
     func resetLocalData() -> Bool {
         guard mutate({ $0 = AppData() }) else { return false }
         StationBrowser.clearSession()
+        analysisQueue.removeAll()
         if let analyzingClip { cancelAnalysis(for: analyzingClip) }
         analysisFailures.removeAll()
         cleanUnusedPhotos()
@@ -245,8 +252,7 @@ final class FitnessStore: ObservableObject {
     }
 
     @discardableResult
-    func startAnalysis(for id: UUID,
-                       operation: @escaping (@escaping @Sendable (Double) async -> Void) async throws -> MotionReview) -> Task<Void, Never>? {
+    func startAnalysis(for id: UUID, operation: @escaping AnalysisOperation) -> Task<Void, Never>? {
         guard analyzingClip == nil, clips.contains(where: { $0.id == id }) else { return nil }
         let token = UUID()
         analysisToken = token
@@ -259,6 +265,7 @@ final class FitnessStore: ObservableObject {
                     analysisToken = nil
                     analyzingClip = nil
                     analysisRun = nil
+                    startNextAnalysis()
                 }
             }
             do {
@@ -279,17 +286,41 @@ final class FitnessStore: ObservableObject {
         return analysisRun
     }
 
+    func queuedAnalysisPosition(for id: UUID) -> Int? {
+        analysisQueue.firstIndex(where: { $0.id == id }).map { $0 + 1 }
+    }
+
+    @discardableResult
+    func enqueueAnalysis(for id: UUID, operation: @escaping AnalysisOperation) -> Bool {
+        guard analyzingClip != id, queuedAnalysisPosition(for: id) == nil,
+              clips.contains(where: { $0.id == id }) else { return false }
+        if analyzingClip == nil { return startAnalysis(for: id, operation: operation) != nil }
+        analysisFailures[id] = nil
+        analysisQueue.append(PendingAnalysis(id: id, operation: operation))
+        return true
+    }
+
+    private func startNextAnalysis() {
+        while analyzingClip == nil && !analysisQueue.isEmpty {
+            let next = analysisQueue.removeFirst()
+            if startAnalysis(for: next.id, operation: next.operation) != nil { return }
+        }
+    }
+
     func cancelAnalysis(for id: UUID) {
+        analysisQueue.removeAll { $0.id == id }
         guard analyzingClip == id else { return }
         analysisRun?.cancel()
         analysisRun = nil
         analysisToken = nil
         analyzingClip = nil
+        startNextAnalysis()
     }
 
     func analysisLabel(for clip: TrainingClip) -> String {
-        if let count = clip.confirmedRepetitions { return "本人核对 · \(count) 次" }
         if analyzingClip == clip.id { return "正在分析 · " + analysisProgress.formatted(.percent.precision(.fractionLength(0))) }
+        if let position = queuedAnalysisPosition(for: clip.id) { return "等候分析 · 排在第 \(position) 段" }
+        if let count = clip.confirmedRepetitions { return "本人核对 · \(count) 次" }
         if let failure = analysisFailures[clip.id] { return failure }
         return clip.review?.headline ?? "点选训练者，分析本段动作"
     }

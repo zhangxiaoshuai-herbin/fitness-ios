@@ -3,6 +3,48 @@ import XCTest
 
 final class ClipAnalysisJobTests: XCTestCase {
     @MainActor
+    func testQueuedClipsAreAnalyzedInOrderAfterTrainingEnds() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = FitnessStore(stateURL: folder.appending(path: "state.json"))
+        let draft = try XCTUnwrap(store.openWorkout(TrainingSession(name: "胸日"), withinPlan: false))
+        let movie = folder.appending(path: "movie.mov")
+        try Data([1]).write(to: movie)
+        var ids: [UUID] = []
+        for _ in 0..<4 {
+            XCTAssertTrue(store.saveClip(file: movie, station: "俯卧撑", workoutID: draft.id))
+            ids.append(try XCTUnwrap(store.clips.first?.id))
+        }
+        let review = MotionReview(start: 0, end: 2, completions: [2], visibleSamples: 9, samples: 9, interrupted: false)
+        let (barrier, release) = AsyncStream<Void>.makeStream()
+        let reached = expectation(description: "Last queued clip starts")
+        var started: [UUID] = []
+        let running = try XCTUnwrap(store.startAnalysis(for: ids[0]) { _ in
+            started.append(ids[0])
+            for await _ in barrier {}
+            return review
+        })
+        for id in ids.dropFirst() {
+            XCTAssertTrue(store.enqueueAnalysis(for: id) { _ in
+                started.append(id)
+                if id == ids[3] { reached.fulfill() }
+                return review
+            })
+        }
+        XCTAssertFalse(store.enqueueAnalysis(for: ids[1]) { _ in review })
+        XCTAssertEqual(store.queuedAnalysisPosition(for: ids[2]), 2)
+        store.removeClip(try XCTUnwrap(store.clips.first { $0.id == ids[2] }))
+        XCTAssertNil(store.queuedAnalysisPosition(for: ids[2]))
+        XCTAssertEqual(store.queuedAnalysisPosition(for: ids[3]), 2)
+        XCTAssertEqual(store.finishWorkout(draft.id)?.capturedClips, 3)
+        release.finish()
+        await running.value
+        await fulfillment(of: [reached], timeout: 8)
+        XCTAssertEqual(started, [ids[0], ids[1], ids[3]])
+        XCTAssertEqual(store.clips.first { $0.id == ids[1] }?.review, review)
+    }
+
+    @MainActor
     func testTrainingCanFinishDuringAnalysisAndSavedResultSurvivesRelaunch() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

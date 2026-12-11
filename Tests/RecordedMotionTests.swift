@@ -103,7 +103,7 @@ final class RecordedMotionTests: XCTestCase {
         add(attachment)
         print("FITNESS_RECORDED_MOTION \(name) expected=\(completionWindows.count) \(String(decoding: encoded, as: UTF8.self))")
         #if os(macOS)
-        if station == .pushup || name == "bench-observed" {
+        if station == .pushup {
             let sequential = ClipPoseReader(asset: asset, station: station.rawValue, batchSize: 1)
             let baseline = try await sequential.analyze(seed: seed, index: chosen.index, duration: duration) { _ in }
             XCTAssertEqual(review.cycles, baseline.cycles)

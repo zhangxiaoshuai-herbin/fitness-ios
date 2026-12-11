@@ -25,13 +25,13 @@ struct ClipPoseReader {
     let usesPulldown: Bool
     let usesPushup: Bool
 
-    init(asset: AVAsset, station: String, batchSize: Int = 8) {
+    init(asset: AVAsset, station: String, batchSize: Int? = nil) {
         generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 720, height: 720)
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = CMTime(seconds: 0.08, preferredTimescale: 600)
-        self.batchSize = batchSize
+        self.batchSize = batchSize ?? (station == GymStation.pushup.rawValue ? 8 : 1)
         usesBench = station == GymStation.bench.rawValue
         usesPulldown = station == GymStation.cable.rawValue
         usesKnee = station == GymStation.rack.rawValue

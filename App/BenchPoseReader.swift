@@ -233,15 +233,14 @@ extension ClipPoseReader {
         var requested = seed.time
         var lastTime = -Double.infinity
         var input = seed.image, time = seed.time
-        var frames = ClipFrameBatch(generator: generator, size: batchSize)
         while requested < duration - 0.05 {
             try Task.checkCancellation()
             if requested > seed.time {
-                let frame = try await frames.image(at: requested, before: duration - 0.05)
+                let frame = try await generator.image(at: CMTime(seconds: requested, preferredTimescale: 600))
                 input = frame.image
                 time = frame.actualTime.seconds
             }
-            requested += ClipFrameBatch.interval
+            requested += 0.125
             guard time > lastTime else { continue }
             lastTime = time
             let issue: TrackingStop? = try autoreleasepool {

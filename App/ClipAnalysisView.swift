@@ -10,6 +10,7 @@ struct ClipAnalysisView: View {
     @State private var seed: PoseFrame?
     @State private var selection: Int?
     private var analyzing: Bool { store.analyzingClip == clip.id }
+    private var queuePosition: Int? { store.queuedAnalysisPosition(for: clip.id) }
     @State private var message: String?
     @State private var reselecting = false
     @State private var editingCount = false
@@ -85,6 +86,9 @@ struct ClipAnalysisView: View {
             if analyzing {
                 ProgressView("正在分析，可以返回继续训练", value: store.analysisProgress)
                 Button("取消分析") { store.cancelAnalysis(for: clip.id) }.buttonStyle(ActionButton(prominent: false))
+            } else if let queuePosition {
+                Text("等候分析 · 排在第 \(queuePosition) 段").font(.headline)
+                Button("移出分析队列") { store.cancelAnalysis(for: clip.id) }.buttonStyle(ActionButton(prominent: false))
             } else if choosing {
                 Text("先找到准备动作的画面，点选自己的编号。应用跟踪选中的人，统计可见的伸展、弯曲及回位。结果供回看参考。")
                     .font(.subheadline)
@@ -127,12 +131,11 @@ struct ClipAnalysisView: View {
                 } else if message == nil { ProgressView("读取录像画面") }
                 if let message { Text(message).foregroundStyle(Ink.warning) }
                 if let seed, let selection {
-                    Button(review == nil ? "分析选中的训练者" : "重新分析并替换结果") {
+                    Button(store.analyzingClip == nil
+                           ? (review == nil ? "分析选中的训练者" : "重新分析并替换结果")
+                           : "加入分析队列") {
                         analyze(seed, selection)
-                    }.buttonStyle(ActionButton()).disabled(store.analyzingClip != nil)
-                    if store.analyzingClip != nil {
-                        Text("另一段录像正在分析，完成后可开始本段。").font(.footnote)
-                    }
+                    }.buttonStyle(ActionButton())
                 }
             } else {
                 Button("重新选择训练者") { reselecting = true }.buttonStyle(ActionButton(prominent: false))
@@ -155,8 +158,8 @@ struct ClipAnalysisView: View {
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { editingCount = false } } }
             }
         }
-        .task(id: choosing && !analyzing ? seedTime : nil) {
-            guard choosing && !analyzing else { return }
+        .task(id: choosing && !analyzing && queuePosition == nil ? seedTime : nil) {
+            guard choosing && !analyzing && queuePosition == nil else { return }
             selection = nil; seed = nil; message = nil
             do {
                 let asset = AVURLAsset(url: store.clipURL(clip))
@@ -186,12 +189,13 @@ struct ClipAnalysisView: View {
               reader.angle(frame.people[index], side: .right, image: frame.image) != nil else {
             message = "当前侧面的动作关节不清晰，请换一帧。"; return
         }
-        message = nil
         let length = duration
-        reselecting = false
-        store.startAnalysis(for: clip.id) { progress in
+        let accepted = store.enqueueAnalysis(for: clip.id) { progress in
             try await reader.analyze(seed: frame, index: index, duration: length, progress: progress)
         }
+        guard accepted else { return }
+        message = nil
+        reselecting = false
         seed = nil
         selection = nil
     }
