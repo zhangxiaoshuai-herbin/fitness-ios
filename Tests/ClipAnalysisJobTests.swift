@@ -9,12 +9,14 @@ final class ClipAnalysisJobTests: XCTestCase {
         let store = FitnessStore(stateURL: folder.appending(path: "state.json"))
         let draft = try XCTUnwrap(store.openWorkout(TrainingSession(name: "胸日"), withinPlan: false))
         let movie = folder.appending(path: "movie.mov")
-        try Data([1]).write(to: movie)
         var ids: [UUID] = []
         for _ in 0..<4 {
+            // Saving moves the source file into the clip library.
+            try Data([1]).write(to: movie)
             XCTAssertTrue(store.saveClip(file: movie, station: "俯卧撑", workoutID: draft.id))
             ids.append(try XCTUnwrap(store.clips.first?.id))
         }
+        guard Set(ids).count == 4 else { return XCTFail("The fixture must create four distinct clips") }
         let review = MotionReview(start: 0, end: 2, completions: [2], visibleSamples: 9, samples: 9, interrupted: false)
         let (barrier, release) = AsyncStream<Void>.makeStream()
         let reached = expectation(description: "Last queued clip starts")
