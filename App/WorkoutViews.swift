@@ -155,7 +155,9 @@ private struct WorkoutRecorder: View {
         } message: {
             Text(recordedClips > 0 ? "保留后可从首页继续。放弃会清除本次组数，已保存的录像仍在录像库。" : "已记录的组数可以留到下次继续。")
         }
-        .sheet(isPresented: $showCapture) { NavigationStack { CaptureView(workoutID: workoutID) } }
+        .sheet(isPresented: $showCapture) {
+            NavigationStack { CaptureView(workoutID: workoutID, exerciseName: exerciseName) }
+        }
         .sheet(isPresented: $showMovements) {
             MovementPicker(actionTitle: "记录这个动作") { move in
                 if !session.exercises.isEmpty {
@@ -402,15 +404,30 @@ private func recordLabel(_ record: SetRecord) -> String {
 }
 
 struct CaptureView: View {
+    @EnvironmentObject private var store: FitnessStore
     @Environment(\.dismiss) private var dismiss
     var workoutID: UUID?
+    var exerciseName: String?
+
+    private var suggestedExercise: ImportedExercise? {
+        if let exerciseName { return ImportedExercise(rawValue: exerciseName) }
+        guard let draft = store.data.workoutDraft, draft.id == workoutID else { return nil }
+        let planned = draft.session.exercises
+        if planned.indices.contains(draft.exerciseIndex) {
+            return ImportedExercise(rawValue: planned[draft.exerciseIndex].name)
+        }
+        return draft.sets.last.flatMap { ImportedExercise(rawValue: $0.exercise) }
+    }
 
     var body: some View {
         Screen {
             ForEach(CaptureSource.allCases) { source in
                 NavigationLink {
-                    if source == .phone { PhoneCaptureView(workoutID: workoutID) }
-                    else { ExternalCaptureView(source: source, workoutID: workoutID) }
+                    if source == .phone {
+                        PhoneCaptureView(workoutID: workoutID, suggestedStation: suggestedExercise?.cameraStation)
+                    } else {
+                        ExternalCaptureView(source: source, workoutID: workoutID, suggestedExercise: suggestedExercise)
+                    }
                 } label: {
                     Panel {
                         ChoiceRow(title: source.rawValue, subtitle: subtitle(source), icon: source.icon)

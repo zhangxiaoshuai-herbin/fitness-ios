@@ -13,12 +13,17 @@ struct ExternalCaptureView: View {
     @State private var browsing = false
     @State private var picking = false
     @State private var invitation: URL?
-    @State private var exercise = ImportedExercise.other
-    @State private var selectedFromPlan = false
+    @State private var exercise: ImportedExercise
     @State private var processing = false
     @State private var status = ""
     @State private var browserProblem = ""
     @State private var saved: TrainingClip?
+
+    init(source: CaptureSource, workoutID: UUID?, suggestedExercise: ImportedExercise?) {
+        self.source = source
+        self.workoutID = workoutID
+        _exercise = State(initialValue: suggestedExercise ?? .other)
+    }
 
     var body: some View {
         Screen {
@@ -69,14 +74,6 @@ struct ExternalCaptureView: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(processing)
         .interactiveDismissDisabled(processing)
-        .onAppear {
-            guard !selectedFromPlan else { return }
-            selectedFromPlan = true
-            if let draft = store.data.workoutDraft, draft.id == workoutID,
-               draft.session.exercises.indices.contains(draft.exerciseIndex) {
-                exercise = ImportedExercise(rawValue: draft.session.exercises[draft.exerciseIndex].name) ?? .other
-            }
-        }
         .sheet(isPresented: $scanning) {
             NavigationStack {
                 InvitationScanner { value in scanning = false; accept(value) } failed: {

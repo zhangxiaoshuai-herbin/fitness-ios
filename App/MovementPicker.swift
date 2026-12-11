@@ -87,8 +87,10 @@ struct MovementPicker: View {
                         DisclosureGroup {
                             if !move.cue.isEmpty { Text(move.cue) }
                             Text("\(move.area) · \(move.gear) · 按\(move.unit)记录").font(.footnote)
-                            if let exercise = ImportedExercise(rawValue: move.name), exercise != .other {
-                                Text("支持器械取景辅助，自动计数待真机验证。").font(.footnote)
+                            if let station = ImportedExercise(rawValue: move.name)?.cameraStation {
+                                Text(station.supportsAutomaticCounting
+                                     ? "支持器械取景辅助，自动计数待真机验证。"
+                                     : "支持斜轨腿举机取景和录像回看，按次手动记录。").font(.footnote)
                             }
                             Button(actionTitle) { onPick(move); dismiss() }
                         } label: { Text(move.name) }

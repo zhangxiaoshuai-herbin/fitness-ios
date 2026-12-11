@@ -1,13 +1,15 @@
 import Foundation
 
 enum GymStation: String, CaseIterable, Identifiable {
-    case rack = "深蹲架", bench = "卧推凳", cable = "高位下拉", pushup = "俯卧撑"
+    case rack = "深蹲架", bench = "卧推凳", cable = "高位下拉", legPress = "斜轨腿举机", pushup = "俯卧撑"
     var id: Self { self }
+    var supportsAutomaticCounting: Bool { self != .legPress }
     var guide: String {
         switch self {
         case .rack: "三脚架放在深蹲架侧面，将立柱和底座对准虚线，确认头、髋、脚都在画面内。"
         case .bench: "从卧推凳侧面把凳面和支架对准虚线。试推一次，确认握杠的手、肘和肩从下放到伸直都在画面里。"
         case .cable: "从侧面将顶梁、配重立柱和坐垫对准虚线。先试拉一次，确认靠镜头一侧的肩、肘、手腕全程可见，拉杆到最高点也在画面内。"
+        case .legPress: "正侧面取景，靠背在左，让固定斜轨朝画面右上方。将底架、固定斜轨和靠背边缘对齐虚线，试做一次确认同侧髋、膝、脚踝与踏板全程可见。"
         case .pushup: "用低机位从侧面拍。把训练垫的边缘对齐虚线，确认头、双手和双脚完整入画，同侧肩、肘、手腕在下放和撑起时都可见。"
         }
     }
@@ -17,6 +19,8 @@ enum GymStation: String, CaseIterable, Identifiable {
         case .rack: return [line([(0.22,0.83),(0.22,0.21),(0.76,0.21),(0.76,0.83)]), line([(0.12,0.83),(0.85,0.83)])]
         case .bench: return [line([(0.19,0.64),(0.72,0.64),(0.72,0.68),(0.19,0.68),(0.19,0.64)]), line([(0.24,0.68),(0.22,0.79)]), line([(0.66,0.68),(0.70,0.79)]), line([(0.73,0.8),(0.73,0.35),(0.67,0.35)])]
         case .cable: return [line([(0.70,0.83),(0.70,0.19),(0.32,0.19),(0.32,0.28)]), line([(0.61,0.79),(0.61,0.31),(0.69,0.31)]), line([(0.28,0.68),(0.48,0.68),(0.48,0.82)]), line([(0.2,0.83),(0.8,0.83)])]
+        case .legPress: return [line([(0.13,0.78),(0.87,0.78)]), line([(0.33,0.76),(0.78,0.49)]),
+                                 line([(0.18,0.63),(0.31,0.741)])]
         case .pushup: return [line([(0.11,0.82),(0.20,0.73),(0.80,0.73),(0.89,0.82),(0.11,0.82)])]
         }
     }

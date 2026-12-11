@@ -6,18 +6,27 @@ struct PhoneCaptureView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
     @StateObject private var camera = PhoneCamera()
-    @State private var station: GymStation = .rack
+    @State private var station: GymStation
     @State private var confirmed = false
     @State private var savedClipID: UUID?
-    @State private var selectedFromWorkout = false
     let workoutID: UUID?
+
+    init(workoutID: UUID?, suggestedStation: GymStation?) {
+        self.workoutID = workoutID
+        _station = State(initialValue: suggestedStation ?? .rack)
+    }
+
     private var busy: Bool { camera.state == .recording || camera.state == .saving }
     var body: some View {
         Screen {
             Picker("取景器械", selection: $station) {
                 ForEach(GymStation.allCases) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.segmented).disabled(busy)
+            }.pickerStyle(.menu).disabled(busy)
             Text(station.guide).font(.subheadline)
+            if !station.supportsAutomaticCounting {
+                Text("录像可回看，组数和次数在训练页手动记录。")
+                    .font(.footnote).foregroundStyle(Ink.muted)
+            }
             if camera.state == .denied || camera.state == .unavailable {
                 Text(camera.state == .denied ? "需要允许使用相机，才能看到取景画面。" : "没有可用的后置相机，请在 iPhone 上打开。")
                 if camera.state == .denied, let url = URL(string: UIApplication.openSettingsURLString) {
@@ -66,22 +75,19 @@ struct PhoneCaptureView: View {
             if let message = camera.message { Text(message).foregroundStyle(Ink.muted) }
             if !busy, let savedClipID, let clip = store.clips.first(where: { $0.id == savedClipID }) {
                 NavigationLink {
-                    ClipAnalysisView(clip: clip)
+                    if clip.canAnalyze { ClipAnalysisView(clip: clip) }
+                    else { ClipPlayer(url: store.clipURL(clip)) }
                 } label: {
-                    ChoiceRow(title: "刚拍的这组", subtitle: store.analysisLabel(for: clip), icon: "figure.strengthtraining.traditional")
+                    ChoiceRow(title: "刚拍的这组", subtitle: clip.canAnalyze ? store.analysisLabel(for: clip) : "回看整段录像",
+                              icon: "figure.strengthtraining.traditional")
                 }.buttonStyle(.plain)
             }
         }.navigationTitle("三脚架取景")
         .navigationBarBackButtonHidden(busy)
         .interactiveDismissDisabled(busy)
         .onAppear {
-            guard !selectedFromWorkout else { return }
-            selectedFromWorkout = true
-            guard let draft = store.data.workoutDraft, draft.id == workoutID,
-                  draft.session.exercises.indices.contains(draft.exerciseIndex),
-                  let exercise = ImportedExercise(rawValue: draft.session.exercises[draft.exerciseIndex].name),
-                  let suggested = GymStation(rawValue: exercise.station) else { return }
-            station = suggested
+            confirmed = false
+            camera.select(station)
         }
         .onChange(of: station) { _, next in confirmed = false; camera.select(next) }
         .onChange(of: camera.level) { _, aligned in if !aligned { confirmed = false } }
