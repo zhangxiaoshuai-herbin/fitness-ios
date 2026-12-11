@@ -209,6 +209,22 @@ final class FitnessStore: ObservableObject {
         return saved ? log : nil
     }
 
+    func correctSet(_ previous: SetRecord, in workoutID: UUID, amount: Int, kilograms: Double?) -> Bool {
+        guard (1...3600).contains(amount),
+              kilograms.map({ previous.unit == "次" && (0...1000).contains($0) }) ?? true,
+              let index = data.logs.firstIndex(where: { $0.id == workoutID }),
+              let setIndex = data.logs[index].sets.firstIndex(of: previous) else { return false }
+        var log = data.logs[index]
+        log.sets[setIndex] = SetRecord(id: previous.id, exercise: previous.exercise, reps: amount,
+                                       kilograms: kilograms, timed: previous.timed, timeUnit: previous.timeUnit)
+        return mutate { model in
+            model.logs[index] = log
+            for i in model.posts.indices where model.posts[i].workout?.id == workoutID {
+                model.posts[i].workout = log
+            }
+        }
+    }
+
     func removeWorkout(_ id: UUID, includingRecordings: Bool = false) {
         let recordings = includingRecordings ? Set(clips.filter { $0.workoutID == id }.map(\.id)) : []
         guard mutate({ model in

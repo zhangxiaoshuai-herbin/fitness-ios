@@ -504,7 +504,7 @@ struct WorkoutLog: Codable, Equatable, Identifiable {
     var id = UUID()
     let date: Date
     let name: String
-    let sets: [SetRecord]
+    var sets: [SetRecord]
     let withinPlan: Bool
     var capturedClips: Int?
     var finishedAt: Date?

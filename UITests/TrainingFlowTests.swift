@@ -81,6 +81,17 @@ final class TrainingFlowTests: XCTestCase {
         XCTAssertTrue(finish.isHittable)
         finish.tap()
         XCTAssertTrue(app.navigationBars["训练报告"].waitForExistence(timeout: 10))
+        let correct = app.buttons["report.correctSet"].firstMatch
+        if !correct.isHittable { app.swipeUp() }
+        XCTAssertTrue(correct.waitForExistence(timeout: 10))
+        correct.tap()
+        let correctedWeight = app.textFields["report.correctWeight"]
+        XCTAssertTrue(correctedWeight.waitForExistence(timeout: 10))
+        correctedWeight.tap()
+        let previousWeight = try XCTUnwrap(correctedWeight.value as? String)
+        correctedWeight.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previousWeight.count) + "37.5")
+        app.buttons["保存更正"].tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "37.5 kg")).firstMatch.waitForExistence(timeout: 10))
         app.terminate()
         app.launch()
         XCTAssertTrue(app.tabBars.buttons["我的"].waitForExistence(timeout: 15))
@@ -95,7 +106,7 @@ final class TrainingFlowTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Squat历史"].waitForExistence(timeout: 10))
         app.buttons["history.useSet"].tap()
         XCTAssertTrue(weight.waitForExistence(timeout: 10))
-        XCTAssertEqual(weight.value as? String, "32.5")
+        XCTAssertEqual(weight.value as? String, "37.5")
         XCTAssertFalse(app.staticTexts["已完成 1 组"].exists)
         app.buttons["记录一组"].tap()
         XCTAssertTrue(app.staticTexts["已完成 1 组"].waitForExistence(timeout: 10))

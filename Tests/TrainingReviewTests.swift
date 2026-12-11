@@ -2,6 +2,40 @@ import XCTest
 @testable import Fitness
 
 final class TrainingReviewTests: XCTestCase {
+    @MainActor
+    func testCorrectionRefreshesReportHistoryAndLocalTrainingCard() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "state.json")
+        let store = FitnessStore(stateURL: url)
+        let goals = [Exercise(name: "腿举", sets: 1, reps: 8, kilograms: 40)]
+        let draft = try XCTUnwrap(store.openWorkout(TrainingSession(name: "腿日", exercises: goals), withinPlan: true))
+        let original = SetRecord(exercise: "腿举", reps: 6, kilograms: 30)
+        let hold = SetRecord(exercise: "平板支撑", reps: 30, kilograms: nil, timed: true, timeUnit: "秒")
+        XCTAssertTrue(store.addSet(original, to: draft.id, exerciseIndex: 0))
+        XCTAssertTrue(store.addSet(hold, to: draft.id, exerciseIndex: 0))
+        let log = try XCTUnwrap(store.finishWorkout(draft.id))
+        XCTAssertTrue(store.addPost(text: "今天的训练", workout: log))
+        XCTAssertEqual(TrainingReview(log: log, history: []).planProgress.met, 0)
+        XCTAssertFalse(store.correctSet(original, in: log.id, amount: 0, kilograms: 42.5))
+        XCTAssertFalse(store.correctSet(hold, in: log.id, amount: 35, kilograms: 12))
+        XCTAssertTrue(store.correctSet(original, in: log.id, amount: 8, kilograms: 42.5))
+        XCTAssertFalse(store.correctSet(original, in: log.id, amount: 9, kilograms: 50))
+        XCTAssertTrue(store.correctSet(hold, in: log.id, amount: 45, kilograms: nil))
+        let restored = FitnessStore(stateURL: url)
+        let updated = try XCTUnwrap(restored.data.logs.first)
+        XCTAssertEqual(updated.id, log.id)
+        XCTAssertEqual(updated.finishedAt, log.finishedAt)
+        XCTAssertEqual(updated.plannedExercises, goals)
+        XCTAssertEqual(updated.sets.map(\.id), log.sets.map(\.id))
+        XCTAssertEqual(updated.weightedVolume, 340)
+        XCTAssertEqual(updated.activitySeconds, 45)
+        XCTAssertEqual(TrainingReview(log: updated, history: restored.data.logs).planProgress.met, 1)
+        XCTAssertEqual(restored.data.posts.first?.workout, updated)
+        let visits = TrainingReview.visits(for: "腿举", unit: "次", before: .now.addingTimeInterval(30), in: restored.data.logs)
+        XCTAssertEqual(visits.first?.sets.first?.kilograms, 42.5)
+    }
+
     func testActionHistoryUsesFinishTimePreservesIndividualSetsAndMatchesUnit() {
         let now = Date()
         let first = SetRecord(exercise: "提踵", reps: 10, kilograms: nil)

@@ -296,10 +296,13 @@ struct ReportView: View {
     @EnvironmentObject private var store: FitnessStore
     @Environment(\.dismiss) private var dismiss
     @State private var showShare = false
+    @State private var correcting: SetRecord?
     let log: WorkoutLog
     var presented = false
+    private var currentLog: WorkoutLog { store.data.logs.first { $0.id == log.id } ?? log }
 
     var body: some View {
+        let log = currentLog
         let clips = store.clips.filter { $0.workoutID == log.id }
         let review = TrainingReview(log: log, history: store.data.logs)
         Screen {
@@ -391,6 +394,14 @@ struct ReportView: View {
                             Text("第 \(index + 1) 组")
                             Spacer()
                             Text(recordLabel(record)).foregroundStyle(Ink.muted).monospacedDigit()
+                            Button {
+                                correcting = record
+                            } label: {
+                                Image(systemName: "pencil").frame(width: 44, height: 44)
+                                    .foregroundStyle(Ink.accent)
+                            }.buttonStyle(.plain)
+                                .accessibilityLabel("更正\(row.id.name)第 \(index + 1) 组")
+                                .accessibilityIdentifier("report.correctSet")
                         }
                     }
                 }
@@ -403,7 +414,10 @@ struct ReportView: View {
         .toolbar {
             if presented { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
         }
-        .sheet(isPresented: $showShare) { NavigationStack { PostEditor(workout: log) } }
+        .sheet(isPresented: $showShare) { NavigationStack { PostEditor(workout: currentLog) } }
+        .sheet(item: $correcting) { record in
+            NavigationStack { SetCorrectionView(workoutID: log.id, record: record) }
+        }
     }
 
     private func metric(_ value: Int, _ label: String) -> some View {
@@ -412,6 +426,56 @@ struct ReportView: View {
                 .monospacedDigit().foregroundStyle(Ink.accent)
             Text(label).font(.subheadline).foregroundStyle(Ink.muted)
         }.accessibilityElement(children: .combine)
+    }
+}
+
+private struct SetCorrectionView: View {
+    @EnvironmentObject private var store: FitnessStore
+    @Environment(\.dismiss) private var dismiss
+    let workoutID: UUID
+    let record: SetRecord
+    @State private var amount: String
+    @State private var weight: String
+    @State private var error: String?
+
+    init(workoutID: UUID, record: SetRecord) {
+        self.workoutID = workoutID
+        self.record = record
+        _amount = State(initialValue: String(record.reps))
+        _weight = State(initialValue: record.kilograms.map { String($0) } ?? "")
+    }
+
+    var body: some View {
+        let value = Int(amount.trimmingCharacters(in: .whitespacesAndNewlines))
+        let invalidWeight = record.unit == "次" && MeasurementInput.invalid(weight, range: 0...1000)
+        Form {
+            Section(record.exercise) {
+                TextField(record.unit == "次" ? "次数" : "时长（\(record.unit)）", text: $amount)
+                    .keyboardType(.numberPad)
+                    .accessibilityIdentifier("report.correctAmount")
+                if record.unit == "次" {
+                    TextField("本组重量（kg，选填）", text: $weight).keyboardType(.decimalPad)
+                        .accessibilityIdentifier("report.correctWeight")
+                }
+            }
+            if let error { Text(error).foregroundStyle(Ink.warning) }
+        }
+        .navigationTitle("更正记组")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("保存更正") {
+                    guard let value else { return }
+                    let kilograms = record.unit == "次" ? MeasurementInput.value(weight) : nil
+                    if store.correctSet(record, in: workoutID, amount: value, kilograms: kilograms) {
+                        dismiss()
+                    } else {
+                        error = store.storageError ?? "这组记录已更新，请返回报告后重试。"
+                    }
+                }.disabled((value.map { !(1...3600).contains($0) } ?? true) || invalidWeight)
+            }
+        }
     }
 }
 
