@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreGraphics
 import XCTest
 #if os(iOS)
 @testable import Fitness
@@ -28,6 +29,23 @@ final class RecordedMotionTests: XCTestCase {
     func testInclinedLegPressAgainstOneObservedReturn() async throws {
         try await check("legpress-observed", station: .legPress, target: CGPoint(x: 0.28, y: 0.35),
                         completionWindows: [4.15...5.16])
+    }
+
+    func testRotatedLegPressPoseMapsBackToVideoCoordinates() throws {
+        let width = 160, height = 90
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                             bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let image = try XCTUnwrap(context.makeImage())
+        let upright = CGPoint(x: 0.25, y: 0.42)
+        let same = try XCTUnwrap(PoseInput(image))
+        XCTAssertEqual(same.sourceLocation(of: upright), upright)
+        let turned = try XCTUnwrap(PoseInput(image, rotating: .pi / 2))
+        let fromTurn = try XCTUnwrap(turned.sourceLocation(of: CGPoint(x: 1 - upright.y, y: upright.x)))
+        XCTAssertEqual(fromTurn.x, upright.x, accuracy: 0.01)
+        XCTAssertEqual(fromTurn.y, upright.y, accuracy: 0.01)
+        let diagonal = try XCTUnwrap(PoseInput(image, rotating: .pi / 4))
+        XCTAssertNil(diagonal.sourceLocation(of: CGPoint(x: 0.01, y: 0.01)))
     }
 
     func testObliqueLegPressCountsOnlyObservedReturnsOrRequestsReview() async throws {

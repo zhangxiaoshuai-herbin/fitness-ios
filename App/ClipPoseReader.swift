@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreGraphics
 import Vision
 
 struct PosePerson {
