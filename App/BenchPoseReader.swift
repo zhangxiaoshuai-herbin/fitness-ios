@@ -18,7 +18,7 @@ struct StationCrop {
             var shoulders: [CGPoint] = [], reach: CGFloat = 0
             for arm in armJointNames {
                 let points = arm.compactMap { name -> CGPoint? in
-                    guard let p = try? person.body.recognizedPoint(name), p.confidence >= 0.4 else { return nil }
+                    guard let p = person.joints[name], p.confidence >= 0.4 else { return nil }
                     return CGPoint(x: p.location.x * w, y: (1-p.location.y) * h)
                 }
                 if points.count == 3 {
@@ -80,7 +80,7 @@ private struct StationPose {
     func matchesSelectedArm(_ person: PosePerson, crop: StationCrop, image: CGImage) -> Bool {
         for (side, names) in armJointNames.enumerated() {
             let matches = zip(names, [5+side,7+side,9+side]).map { name, i -> Bool in
-                guard joints[i].score >= 0.35, let p = try? person.body.recognizedPoint(name),
+                guard joints[i].score >= 0.35, let p = person.joints[name],
                       p.confidence >= 0.4 else { return false }
                 let q = crop.normalized(joints[i].point, image: image)
                 return hypot((q.x-p.location.x)*CGFloat(image.width), (q.y-p.location.y)*CGFloat(image.height))

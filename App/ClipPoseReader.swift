@@ -2,9 +2,49 @@ import AVFoundation
 import Vision
 
 struct PosePerson {
-    let body: VNHumanBodyPoseObservation
+    struct Joint {
+        let location: CGPoint
+        let confidence: Float
+    }
+
+    let joints: [VNHumanBodyPoseObservation.JointName: Joint]
     let torso: TorsoLocation
     let box: CGRect
+}
+
+struct PoseInput {
+    let image: CGImage
+    private let toSource: CGAffineTransform
+    private let sourceSize: CGSize
+
+    init?(_ source: CGImage, rotating radians: CGFloat = 0) {
+        let rect = CGRect(x: 0, y: 0, width: source.width, height: source.height)
+        sourceSize = rect.size
+        guard radians != 0 else {
+            image = source
+            toSource = .identity
+            return
+        }
+        var rotation = CGAffineTransform(rotationAngle: radians)
+        let bounds = rect.applying(rotation).integral
+        rotation.tx = -bounds.minX
+        rotation.ty = -bounds.minY
+        guard let context = CGContext(data: nil, width: Int(bounds.width), height: Int(bounds.height),
+                                      bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        context.concatenate(rotation)
+        context.draw(source, in: rect)
+        guard let rotated = context.makeImage() else { return nil }
+        image = rotated
+        toSource = rotation.inverted()
+    }
+
+    func sourceLocation(of point: CGPoint) -> CGPoint? {
+        if toSource.isIdentity { return point }
+        let pixels = CGPoint(x: point.x * CGFloat(image.width), y: point.y * CGFloat(image.height)).applying(toSource)
+        let location = CGPoint(x: pixels.x / sourceSize.width, y: pixels.y / sourceSize.height)
+        return (0...1).contains(location.x) && (0...1).contains(location.y) ? location : nil
+    }
 }
 
 struct PoseFrame {
@@ -25,6 +65,7 @@ struct ClipPoseReader {
     let usesBench: Bool
     let usesPulldown: Bool
     let usesPushup: Bool
+    private let usesLegPress: Bool
 
     init(asset: AVAsset, station: String, batchSize: Int? = nil) {
         generator = AVAssetImageGenerator(asset: asset)
@@ -35,7 +76,9 @@ struct ClipPoseReader {
         self.batchSize = batchSize ?? (station == GymStation.pushup.rawValue ? 8 : 1)
         usesBench = station == GymStation.bench.rawValue
         usesPulldown = station == GymStation.cable.rawValue
-        usesKnee = station == GymStation.rack.rawValue || station == GymStation.legPress.rawValue
+        let legPress = station == GymStation.legPress.rawValue
+        usesLegPress = legPress
+        usesKnee = station == GymStation.rack.rawValue || legPress
         usesPushup = station == GymStation.pushup.rawValue
     }
 
@@ -60,29 +103,83 @@ struct ClipPoseReader {
     private func detectPose(image: CGImage, time: Double) throws -> PoseFrame {
         try Task.checkCancellation()
         return try autoreleasepool {
-            let pose = VNDetectHumanBodyPoseRequest()
-            #if targetEnvironment(simulator)
-            pose.usesCPUOnly = true
-            #endif
-            try VNImageRequestHandler(cgImage: image, options: [:]).perform([pose])
-            let people = (pose.results ?? []).compactMap { body -> PosePerson? in
-                guard let points = try? body.recognizedPoints(.all) else { return nil }
-                let core: [VNHumanBodyPoseObservation.JointName] = [.leftShoulder, .rightShoulder, .leftHip, .rightHip]
-                let anchors = core.compactMap { points[$0] }.filter { $0.confidence >= 0.35 }
-                guard anchors.count >= 2 else { return nil }
-                let xs = anchors.map { $0.location.x }, ys = anchors.map { $0.location.y }
-                let left = xs.min()!, bottom = ys.min()!
-                let width = xs.max()! - left, height = ys.max()! - bottom
-                let size = max(width, height)
-                guard size > 0.045 else { return nil }
-                let center = CGPoint(x: left + width/2, y: bottom + height/2)
-                let box = CGRect(x: left, y: bottom, width: width, height: height)
-                    .insetBy(dx: -max(0.015, size*0.15), dy: -max(0.015, size*0.15))
-                    .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
-                return PosePerson(body: body, torso: TorsoLocation(center: center, span: size), box: box)
-            }.sorted { $0.torso.center.x < $1.torso.center.x }
-            return PoseFrame(image: image, people: people, time: time)
+            guard let source = PoseInput(image) else { return PoseFrame(image: image, people: [], time: time) }
+            var people = try detectPeople(in: source)
+            if usesLegPress {
+                for radians in [-CGFloat.pi / 4, CGFloat.pi / 4] {
+                    try Task.checkCancellation()
+                    guard let rotated = PoseInput(image, rotating: radians) else { continue }
+                    let reclined = try detectPeople(in: rotated).filter { hasInclinedTorso($0, in: image) }
+                    let previousView = people
+                    for candidate in reclined {
+                        let matching = previousView.indices.filter { i in
+                            hasInclinedTorso(previousView[i], in: image) && sameTorso(previousView[i], candidate)
+                        }
+                        if let i = matching.first {
+                            if matching.count == 1, legConfidence(candidate, in: image) > legConfidence(people[i], in: image) {
+                                people[i] = candidate
+                            }
+                        } else {
+                            people.append(candidate)
+                        }
+                    }
+                }
+            }
+            return PoseFrame(image: image, people: people.sorted { $0.torso.center.x < $1.torso.center.x }, time: time)
         }
+    }
+
+    private func detectPeople(in input: PoseInput) throws -> [PosePerson] {
+        let pose = VNDetectHumanBodyPoseRequest()
+        #if targetEnvironment(simulator)
+        pose.usesCPUOnly = true
+        #endif
+        try VNImageRequestHandler(cgImage: input.image, options: [:]).perform([pose])
+        return (pose.results ?? []).compactMap { body -> PosePerson? in
+            guard let points = try? body.recognizedPoints(.all) else { return nil }
+            let joints = points.compactMapValues { point -> PosePerson.Joint? in
+                guard let location = input.sourceLocation(of: point.location) else { return nil }
+                return PosePerson.Joint(location: location, confidence: point.confidence)
+            }
+            let core: [VNHumanBodyPoseObservation.JointName] = [.leftShoulder, .rightShoulder, .leftHip, .rightHip]
+            let anchors = core.compactMap { joints[$0] }.filter { $0.confidence >= 0.35 }
+            guard anchors.count >= 2 else { return nil }
+            let xs = anchors.map { $0.location.x }, ys = anchors.map { $0.location.y }
+            let left = xs.min()!, bottom = ys.min()!
+            let width = xs.max()! - left, height = ys.max()! - bottom
+            let size = max(width, height)
+            guard size > 0.045 else { return nil }
+            let center = CGPoint(x: left + width/2, y: bottom + height/2)
+            let box = CGRect(x: left, y: bottom, width: width, height: height)
+                .insetBy(dx: -max(0.015, size*0.15), dy: -max(0.015, size*0.15))
+                .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+            return PosePerson(joints: joints, torso: TorsoLocation(center: center, span: size), box: box)
+        }
+    }
+
+    private func hasInclinedTorso(_ person: PosePerson, in image: CGImage) -> Bool {
+        let sides: [(VNHumanBodyPoseObservation.JointName, VNHumanBodyPoseObservation.JointName)] =
+            [(.leftShoulder, .leftHip), (.rightShoulder, .rightHip)]
+        return sides.contains { shoulder, hip in
+            guard let upper = person.joints[shoulder], let lower = person.joints[hip],
+                  min(upper.confidence, lower.confidence) >= 0.35 else { return false }
+            let dx = abs(upper.location.x - lower.location.x) * CGFloat(image.width)
+            let dy = (upper.location.y - lower.location.y) * CGFloat(image.height)
+            return dy > 0 && dx >= dy * 0.33 && dx <= dy * 3
+        }
+    }
+
+    private func sameTorso(_ first: PosePerson, _ second: PosePerson) -> Bool {
+        let dx = first.torso.center.x - second.torso.center.x
+        let dy = first.torso.center.y - second.torso.center.y
+        let shared = first.box.intersection(second.box)
+        return hypot(dx, dy) <= 0.045 && !shared.isEmpty &&
+            shared.width * shared.height >= 0.55 * min(first.box.width * first.box.height, second.box.width * second.box.height)
+    }
+
+    private func legConfidence(_ person: PosePerson, in image: CGImage) -> Double {
+        max(angle(person, side: .left, image: image)?.score ?? 0,
+            angle(person, side: .right, image: image)?.score ?? 0)
     }
 
     func angle(_ person: PosePerson, side: PoseSide, image: CGImage) -> (angle: Double, score: Double)? {
@@ -93,12 +190,12 @@ struct ClipPoseReader {
         case (false, .left): joints = [.leftShoulder, .leftElbow, .leftWrist]
         case (false, .right): joints = [.rightShoulder, .rightElbow, .rightWrist]
         }
-        let points = joints.compactMap { try? person.body.recognizedPoint($0) }
+        let points = joints.compactMap { person.joints[$0] }
         guard points.count == 3, let score = points.map(\.confidence).min(), score >= 0.4 else { return nil }
         let p = points.map { CGPoint(x: $0.location.x * CGFloat(image.width), y: $0.location.y * CGFloat(image.height)) }
         if usesPushup {
             let ankle = side == .left ? VNHumanBodyPoseObservation.JointName.leftAnkle : .rightAnkle
-            guard let foot = try? person.body.recognizedPoint(ankle), foot.confidence >= 0.3 else { return nil }
+            guard let foot = person.joints[ankle], foot.confidence >= 0.3 else { return nil }
             let span = abs(foot.location.x * CGFloat(image.width) - p[0].x)
             let rise = abs(foot.location.y * CGFloat(image.height) - p[0].y)
             guard span >= CGFloat(image.width) * 0.18, span >= rise * 1.15 else { return nil }
