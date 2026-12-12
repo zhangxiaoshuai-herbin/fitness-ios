@@ -110,6 +110,31 @@ final class TrainingFlowTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["已完成 1 组"].exists)
         app.buttons["记录一组"].tap()
         XCTAssertTrue(app.staticTexts["已完成 1 组"].waitForExistence(timeout: 10))
+
+        finish.tap()
+        XCTAssertTrue(app.navigationBars["训练报告"].waitForExistence(timeout: 10))
+        let historyFromReport = app.buttons["查看Squat动作历史"]
+        for _ in 0..<3 where !historyFromReport.isHittable { app.swipeUp() }
+        XCTAssertTrue(historyFromReport.isHittable)
+        historyFromReport.tap()
+        let historyBar = app.navigationBars["Squat历史"]
+        XCTAssertTrue(historyBar.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["最近 2 次"].exists)
+        app.buttons["单组最高负重"].tap()
+        XCTAssertTrue(app.staticTexts["最近一次 37.5 kg"].waitForExistence(timeout: 10))
+        attachPreview("动作负重趋势", in: app)
+
+        historyBar.buttons.firstMatch.tap()
+        let repeatWorkout = app.buttons["report.repeatWorkout"]
+        for _ in 0..<4 where !repeatWorkout.isHittable { app.swipeUp() }
+        XCTAssertTrue(repeatWorkout.isHittable)
+        repeatWorkout.tap()
+        XCTAssertTrue(app.navigationBars["训练中"].waitForExistence(timeout: 10))
+        XCTAssertTrue(weight.waitForExistence(timeout: 10))
+        XCTAssertEqual(weight.value as? String, "37.5")
+        XCTAssertFalse(app.staticTexts["已完成 1 组"].exists)
+        XCTAssertFalse(finish.isEnabled)
+        attachPreview("按历史记录再练", in: app)
     }
     @MainActor
     func testGeneratedWeekCanBeAdoptedAndSurvivesRelaunch() throws {
@@ -142,5 +167,13 @@ final class TrainingFlowTests: XCTestCase {
         XCTAssertTrue(training.waitForExistence(timeout: 15))
         training.tap()
         XCTAssertTrue(app.staticTexts["全身训练"].firstMatch.waitForExistence(timeout: 10))
+    }
+
+    @MainActor
+    private func attachPreview(_ title: String, in app: XCUIApplication) {
+        let preview = XCTAttachment(screenshot: app.screenshot())
+        preview.name = title
+        preview.lifetime = .keepAlways
+        add(preview)
     }
 }

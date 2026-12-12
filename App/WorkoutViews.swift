@@ -502,6 +502,7 @@ struct ReportView: View {
                 Button(store.data.workoutDraft == nil ? "按这次再练" : "继续当前训练") {
                     repeating = store.data.workoutDraft ?? store.repeatWorkout(log.id)
                 }.buttonStyle(ActionButton(prominent: false))
+                    .accessibilityIdentifier("report.repeatWorkout")
             }
             Button("写训练心得") { showShare = true }.buttonStyle(ActionButton())
         }
