@@ -187,8 +187,16 @@ final class TrainingFlowTests: XCTestCase {
         XCTAssertTrue(adopt.isHittable)
         adopt.tap()
         XCTAssertTrue(app.staticTexts["全身训练"].firstMatch.waitForExistence(timeout: 10))
-        app.buttons["编辑训练计划"].tap()
-        app.buttons["plan.adjust.一"].tap()
+        // The updated training week can appear underneath the dismissing recommendation sheet.
+        XCTAssertTrue(adopt.waitForNonExistence(timeout: 15))
+        let edit = app.buttons["编辑训练计划"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: edit)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed)
+        edit.tap()
+        XCTAssertTrue(app.navigationBars["编辑训练计划"].waitForExistence(timeout: 15))
+        let monday = app.buttons["plan.adjust.一"]
+        XCTAssertTrue(monday.waitForExistence(timeout: 10))
+        monday.tap()
         app.buttons["移到周二"].tap()
         let save = app.buttons["保存计划"]
         for _ in 0..<8 where !save.isHittable { app.swipeUp() }
