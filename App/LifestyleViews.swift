@@ -404,8 +404,21 @@ private struct PrivacyView: View {
     @EnvironmentObject private var store: FitnessStore
     @Environment(\.dismiss) private var dismiss
     @State private var confirming = false
+
+    private func releaseLink(_ key: String) -> URL? {
+        guard let value = Bundle.main.object(forInfoDictionaryKey: key) as? String,
+              let url = URL(string: value), url.scheme?.lowercased() == "https", url.host != nil else { return nil }
+        return url
+    }
+
     var body: some View {
         Screen {
+            if let privacy = releaseLink("FitnessPrivacyPolicyURL"), let support = releaseLink("FitnessSupportURL") {
+                Panel {
+                    Link("隐私政策", destination: privacy).frame(minHeight: 44)
+                    Link("联系支持", destination: support).frame(minHeight: 44)
+                }
+            }
             Panel {
                 Text("本机资料和录像").font(.headline)
                 Text("身体资料和饮食偏好用于安排训练与推荐餐食。资料、计划、训练记录、本机手记、照片副本和静音录像保存在 App 的私有目录，并排除在 iCloud 备份之外。")

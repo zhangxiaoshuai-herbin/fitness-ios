@@ -30,6 +30,8 @@ SwiftUI 原生工程，最低 iOS 17。使用哑光黑、石墨灰和荧光黄�
 3. 查看 Xcode 构建结果及 XCTest，包含全部可练日期组合和旧训练记录兼容测试。构建成功后可下载模拟器应用和测试结果。模拟器应用供 Mac 的 iOS 模拟器使用。
 4. 准备 iPhone 内测时，在你自己的 Apple Developer 和 App Store Connect 中注册 Bundle ID 并创建 App。把 project.yml 的 App Bundle ID（以及测试 ID 前缀）改为自己的值。用自己的 Codemagic 项目配置 Apple 签名集成，将 codemagic-testflight.example.yaml 的工作流合并到现有 codemagic.yaml，替换集成名和 Bundle ID。若用过该版本号，先同步构建号或提高它，再上传。构建出现在 App Store Connect 后，从 TestFlight 添加内测人员。不把证书、私钥或密码提交到仓库。
 
+正式发布页面的初稿在 `release-pages`。核对上线版的数据流程和服务条款，填写实际运营者、隐私政策生效日期和有人处理的支持邮箱，再将两个页面放在已获授权、无需登录的 HTTPS 站点。在 Codemagic 设置 `FITNESS_PRIVACY_POLICY_URL` 和 `FITNESS_SUPPORT_URL`，并把同一对链接填到 App Store Connect。签名工作流会将链接写入「我的 → 隐私与本机数据」。
+
 本项目的免签工作流在配置 GitHub Webhook 后会随 `ios-preview/*` 分支推送自动运行。可在 Codemagic 的 Webhooks 页面查看交付，在构建详情核对提交。初次构建或交付异常时，可以手动选同一分支启动免签工作流。
 
 ## 在 Mac 上打开

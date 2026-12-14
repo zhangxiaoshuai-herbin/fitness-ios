@@ -13,6 +13,10 @@ workflows:
         distribution_type: app_store
         bundle_identifier: com.example.your-fitness-app
     scripts:
+      - name: 配置发布版隐私和支持链接
+        script: |
+          set -euo pipefail
+          python3 scripts/configure_release_links.py App/Info.plist
       - name: 创建 Xcode 工程
         script: |
           set -euo pipefail
