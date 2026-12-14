@@ -124,3 +124,9 @@ html[data-fitness-community] #main{padding-bottom:24px}
 .history-bar-date{font-size:.65rem;color:var(--muted)}
 .weekly-review .stats{grid-template-columns:repeat(auto-fit,minmax(90px,1fr))}
 .weekly-review .panel :is(h3,p){margin:0}
+
+.next-set-fields{min-width:0;margin:0;padding:.65rem .85rem .85rem;border:1px solid var(--line);border-radius:14px}
+.next-set-fields legend{padding-inline:.35rem;font-weight:700}
+.next-set-fields .button{width:100%;margin-top:.75rem}
+#batch-set summary{min-height:44px;align-content:center;cursor:pointer}
+#batch-set[open] .two{margin:.4rem 0}

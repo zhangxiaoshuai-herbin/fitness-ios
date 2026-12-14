@@ -30,6 +30,9 @@ const FitnessWorkout = (() => {
           !Array.isArray(value.entries) || !value.entries.length ||
           !value.entries.every(e=>e && typeof e.name==='string')) return null;
       if (!Number.isInteger(value.selected) || !value.entries[value.selected]) value.selected=0;
+      for(const entry of value.entries){
+        if(entry.untouched===true && String(entry.sets)==='1')entry.sets='0';
+      }
       return value;
     } catch { return null; }
   }
@@ -86,7 +89,7 @@ const FitnessWorkout = (() => {
   const catalog=()=>availableMovements().map(m=>({...m,...exercises.find(ex=>ex.name===m.name)}));
   function entryFor(name) {
     const item=catalog().find(ex=>ex.name===name) || exercises[0];
-    return {name:item.name,sets:'1',amount:unitFor(item.name)==='秒'?'20':unitFor(item.name)==='分钟'?'15':'8',untouched:true};
+    return {name:item.name,sets:'0',amount:unitFor(item.name)==='秒'?'20':unitFor(item.name)==='分钟'?'15':'8',untouched:true};
   }
 
   const unitFor = name => availableMovements().find(m=>m.name===name)?.unit||'次';
@@ -148,8 +151,8 @@ const FitnessWorkout = (() => {
   function addMovement(name) {
     if(!availableMovements().some(m=>m.name===name))return;
     if(!current()){start('自由训练',name);return;}
-    let index=draft.entries.findIndex(e=>e.name===name);
-    if(index<0){index=draft.entries.length;draft.entries.push({...entryFor(name),sets:draft.planTargets?'0':'1'});}
+    let index=draft.entries.map(e=>e.name).lastIndexOf(name);
+    if(index<0){index=draft.entries.length;draft.entries.push(entryFor(name));}
     draft.selected=index;
     if(!save(draftKey,draft))return;
     if(page()==='workout')render();else location.hash='workout';
@@ -183,23 +186,44 @@ const FitnessWorkout = (() => {
     const candidate=draft.repeatFrom?draft.planTargets?.[row.targetIndex]:draft.planTargets?.find(e=>e.name===row.name && e.unit===unit);
     const target=candidate?.name===row.name && candidate.unit===unit?candidate:null;
     const visits=movementHistory(row.name);
+    const recorded=draft.entries.filter(e=>e.name===row.name && Number(e.sets)>0);
+    const setCount=recorded.reduce((n,e)=>n+Number(e.sets),0);
+    const prior=visits[0]?.entries;
+    let ordinal=setCount, previous;
+    for(const entry of prior || []){
+      previous=entry;
+      if(ordinal<Number(entry.sets))break;
+      ordinal-=Number(entry.sets);
+    }
+    const recent=recorded.at(-1);
+    const suggestion=(Number(row.sets)===0 && target) || recent || previous || row;
+    const next=row.pendingSet || suggestion;
+    const weight=next.kg??'';
     return '<section class="app-page workout-page">'+returnLink('today','返回今天')+
       head(escape(draft.name),'本次训练 · '+escape(draft.date))+
       '<form id="workout-entry" class="form"><article class="panel vspace"><div class="section-heading"><h2>动作记录</h2>'+
-      (hasMultiple?'<button type="button" id="remove-exercise" class="button quiet compact">移除此动作</button>':'')+'</div>'+tabs+
+      (hasMultiple?'<button type="button" id="remove-exercise" class="button quiet compact">'+(names.filter(n=>n===row.name).length>1?'移除这批记录':'移除此动作')+'</button>':'')+'</div>'+tabs+
       (target?'<p class="muted">'+(draft.repeatFrom?'参考 '+escape(draft.repeatFrom.date)+' · ':'开练时的计划 · ')+escape(target.sets)+' 组 × '+escape(target.amount)+' '+escape(unit)+(target.kg!=null && target.kg!==''?' · '+escape(target.kg)+' kg':'')+'</p>':'')+
       '<label>训练动作<select name="exercise">'+options+'</select></label>'+
-      '<div class="two"><label>完成组数<input name="sets" type="number" inputmode="numeric" min="'+(draft.planTargets?'0':'1')+'" max="99" step="1" required value="'+escape(row.sets)+'"></label>'+
+      '<strong id="recorded-summary">本动作已记 '+setCount+' 组</strong>'+
+      (recent?'<p class="muted">上一组 · '+escape(recent.amount)+' '+escape(unit)+(unit==='次' && recent.kg!=null && recent.kg!==''?' · '+escape(recent.kg)+' kg':'')+'</p>':'')+
+      '<fieldset class="next-set-fields"><legend>第 '+(setCount+1)+' 组</legend><div class="two">'+
+      '<label>'+(unit==='次'?'本组次数':'本组时长（'+escape(unit)+'）')+'<input form="next-set" name="nextAmount" type="number" inputmode="numeric" min="1" max="'+maxAmount(row.name)+'" step="1" required value="'+escape(next.amount)+'"></label>'+
+      (unit==='次'?'<label>本组重量（kg，选填）<input form="next-set" name="nextKg" type="number" inputmode="decimal" min="0" max="1000" step="any" value="'+escape(weight)+'"></label>':'')+
+      '</div><button type="submit" form="next-set" class="button primary" id="record-set">记一组</button></fieldset>'+
+      '<details id="batch-set"><summary>批量填写或更正这批记录</summary><div class="two">'+
+      '<label>这批组数<input name="sets" type="number" inputmode="numeric" min="0" max="99" step="1" required value="'+escape(row.sets)+'"></label>'+
       '<label>每组'+(unit==='次'?'次数':'时长（'+unit+'）')+'<input name="amount" type="number" inputmode="numeric" min="1" max="'+maxAmount(row.name)+'" step="1" required value="'+escape(row.amount)+'"></label></div>'+
-      (unit==='次'?'<label>每次负重（kg，选填）<input name="kg" type="number" inputmode="decimal" min="0" max="1000" step="0.01" value="'+escape(row.kg??'')+'"></label>':'')+
-      (draft.planTargets?'<button type="button" class="button quiet compact" id="record-set">记一组</button>':'')+
-      (visits.length?'<div class="workout-history"><p class="muted">上次同动作 · '+escape(doseLabel(visits[0].dose,unit))+'</p>'+
+      (unit==='次'?'<label>这批每组重量（kg，选填）<input name="kg" type="number" inputmode="decimal" min="0" max="1000" step="any" value="'+escape(row.kg??'')+'"></label>':'')+
+      '</details>'+
+      (visits.length?'<div class="workout-history"><p class="muted">上次第 '+Math.min(setCount+1,visits[0].dose.sets)+' 组 · '+
+        escape(previous.amount)+' '+escape(unit)+(unit==='次' && previous.kg!=null && previous.kg!==''?' · '+escape(previous.kg)+' kg':'')+'</p>'+
         '<button type="button" id="workout-history" class="button quiet compact">查看动作历史（'+visits.length+' 次）</button></div>':'')+
       '<p class="muted">'+escape(selectedExercise.cue)+'</p>'+
       '<div class="actions"><button type="button" class="button quiet compact" id="add-exercise">添加动作</button></div></article>'+
       '<div class="workout-actions actions">'+(shootingGuide(row.name)?'<button type="button" class="button quiet" id="workout-camera">拍摄这个动作</button>':'')+
       '<button type="submit" class="button primary">完成训练</button>'+
-      '<button type="submit" class="button quiet" id="workout-video-only" formnovalidate hidden disabled>仅用录像完成</button></div></form>'+
+      '<button type="submit" class="button quiet" id="workout-video-only" formnovalidate hidden disabled>仅用录像完成</button></div></form><form id="next-set"></form>'+
       '<div id="workout-clip">'+clipLink(draft.id)+'</div><p class="muted">'+
       (temporaryOnly?'当前进度仅保留在此标签页。':'已输入的组数和次数会保存在这个浏览器，关闭后可从「今天」继续。')+
       '</p><button type="button" id="discard-workout" class="button quiet compact">放弃本次训练</button></section>';
@@ -226,7 +250,7 @@ const FitnessWorkout = (() => {
       return saved;
     }
     const videoFinish=form.querySelector('#workout-video-only');
-    let finishing=false, clipCount=0;
+    let finishing=false, clipCount=0, finishRecordedOnly=false;
     function manualEntries(){
       return !!draft?.entries.some(e=>Number(e.sets)>0 && !e.untouched);
     }
@@ -251,9 +275,55 @@ const FitnessWorkout = (() => {
         draft=null; location.replace('#today');
       };
     };
+    const nextForm=document.getElementById('next-set');
+    const nextFields=nextForm.elements;
+    function pendingValues(){
+      return {amount:nextFields.nextAmount.value,kg:nextFields.nextKg?.value??''};
+    }
+    function appendSet(amount,kg){
+      const name=row.name;
+      const last=draft.entries.filter(e=>e.name===name && Number(e.sets)>0).at(-1);
+      const sameLoad=unitFor(name)!=='次' || ((row.kg??'')==='' ? kg==='' : kg!=='' && Number(row.kg)===Number(kg));
+      delete row.pendingSet;
+      if(Number(row.sets)===0){
+        Object.assign(row,{sets:'1',amount,kg,untouched:false});
+      }else if(last===row && Number(row.amount)===Number(amount) && sameLoad && Number(row.sets)<99){
+        row.sets=String(Number(row.sets)+1);
+        row.untouched=false;
+      }else{
+        const entry={name,sets:'1',amount,kg,untouched:false};
+        if(row.targetIndex!=null)entry.targetIndex=row.targetIndex;
+        draft.entries.push(entry);
+        draft.selected=draft.entries.length-1;
+      }
+      if(save(draftKey,draft)){render();alertText('已记录一组');}
+    }
+    nextForm.onsubmit=event=>{
+      event.preventDefault();
+      if(!form.isConnected || !nextForm.reportValidity() || !form.reportValidity() || !sync())return;
+      const values=pendingValues();
+      appendSet(values.amount,values.kg);
+    };
     form.oninput=event=>{
-      if([fields.sets,fields.amount,fields.kg].includes(event.target))row.untouched=false;
-      sync();
+      if(event.target.form===nextForm){
+        row.pendingSet=pendingValues();
+        save(draftKey,draft);
+        return;
+      }
+      if([fields.sets,fields.amount,fields.kg].includes(event.target)){
+        row.untouched=false;
+        sync();
+        const count=draft?.entries.filter(e=>e.name===row.name).reduce((n,e)=>n+(Number(e.sets)||0),0);
+        const summary=form.querySelector('#recorded-summary');
+        if(form.isConnected && summary){
+          summary.textContent='本动作已记 '+count+' 组';
+          form.querySelector('.next-set-fields legend').textContent='第 '+(count+1)+' 组';
+        }
+      }
+    };
+    const batch=form.querySelector('#batch-set');
+    batch.ontoggle=()=>{
+      if(!batch.open && form.isConnected && form.checkValidity())render();
     };
     const historyButton=form.querySelector('#workout-history');
     if(historyButton)historyButton.onclick=()=>{
@@ -266,29 +336,19 @@ const FitnessWorkout = (() => {
           dialog.close();render();alertText('训练记录已更新，请重新选择动作。');return;
         }
         const amount=String(entry.amount), kg=entry.kg==null?'':String(entry.kg);
-        const sameLoad=unitFor(row.name)!=='次' || ((row.kg??'')==='' ? kg==='' : kg!=='' && Number(row.kg)===Number(kg));
-        if(firstSet)Object.assign(row,{sets:'1',amount,kg,untouched:false});
-        else if(Number(row.amount)===Number(amount) && sameLoad && Number(row.sets)<99)row.sets=String(Number(row.sets)+1);
-        else {
-          draft.entries.push({name:row.name,sets:'1',amount,kg});
-          draft.selected=draft.entries.length-1;
-        }
         dialog.close();
-        if(save(draftKey,draft)){render();alertText('已按历史记录添加一组');}
+        appendSet(amount,kg);
       });
     };
-    const record=form.querySelector('#record-set');
-    if(record)record.onclick=()=>{
-      if(!form.reportValidity())return;
-      if(Number(fields.sets.value)>=99){alertText('每个动作最多记 99 组。');return;}
-      fields.sets.value=String(Number(fields.sets.value)+1);
-      row.untouched=false;
-      sync();
-    };
     fields.exercise.onchange=()=>{
+      if(Number(row.sets)>0 || draft.planTargets || draft.entries.some(e=>e.name===fields.exercise.value)){
+        addMovement(fields.exercise.value);
+        return;
+      }
       const previousUnit=unitFor(row.name);
       row.name=fields.exercise.value;
       delete row.kg;
+      delete row.pendingSet;
       if (previousUnit!==unitFor(row.name)) row.amount=entryFor(row.name).amount;
       save(draftKey,draft);
       render();
@@ -322,6 +382,30 @@ const FitnessWorkout = (() => {
       if (!current() || !form.isConnected || finishing) return;
       if (!sync()) return;
       const videoOnly=event.submitter===videoFinish;
+      const pending=draft.entries.filter(e=>e.pendingSet);
+      if(!videoOnly && !finishRecordedOnly && pending.length){
+        const first=pending[0], snapshot=draftSnapshot;
+        openDialog('还有未确认的组','<p>'+escape(first.name)+'有已填写但尚未记下的一组。'+
+          (pending.length>1?'另有 '+(pending.length-1)+' 处待确认。':'')+'</p><div class="actions">'+
+          '<button type="button" id="resume-pending-set" class="button primary">回到待记的一组</button>'+
+          (manualEntries()?'<button type="button" id="finish-recorded-sets" class="button quiet">仅保存已记组</button>':'')+'</div>');
+        const stillCurrent=()=>form.isConnected && draftSnapshot===snapshot && draft.entries.includes(first);
+        dialog.querySelector('#resume-pending-set').onclick=()=>{
+          dialog.close();
+          if(!stillCurrent())return;
+          draft.selected=draft.entries.indexOf(first);
+          if(save(draftKey,draft)){render();document.querySelector('[name=nextAmount]')?.focus();}
+        };
+        const finish=dialog.querySelector('#finish-recorded-sets');
+        if(finish)finish.onclick=()=>{
+          dialog.close();
+          if(!stillCurrent())return;
+          finishRecordedOnly=true;
+          form.requestSubmit();
+          finishRecordedOnly=false;
+        };
+        return;
+      }
       let savedClips=0;
       if(videoOnly){
         if(manualEntries())return;
@@ -334,7 +418,7 @@ const FitnessWorkout = (() => {
         if(!savedClips){alertText('请先保存至少一段本次训练录像。');refreshClips();return;}
       }
       try { data={...defaults,...JSON.parse(localStorage.getItem(storageKey)||'{}')}; } catch {}
-      const unrecorded=entry=>Array.isArray(draft.planTargets) && String(entry.sets)==='0';
+      const unrecorded=entry=>String(entry.sets)==='0';
       const completed=videoOnly?[]:draft.entries.filter(entry=>!unrecorded(entry));
       if(!completed.length && !videoOnly){alertText('请先记录至少一组，再完成训练。');return;}
       const invalid=videoOnly?-1:draft.entries.findIndex(entry=>!unrecorded(entry) && !valid(entry));
