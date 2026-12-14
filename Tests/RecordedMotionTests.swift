@@ -118,19 +118,6 @@ final class RecordedMotionTests: XCTestCase {
         XCTAssertLessThan(chosen.distance, 0.24, "检测到的人偏离人工标注的训练者")
         var steps = [String]()
         let review: MotionReview
-        if station == .rack || station == .pushup {
-            let serial = ClipPoseReader(asset: asset, station: station.rawValue, parallelVision: false)
-            var serialTrace = [String]()
-            var baseline = try await serial.analyze(seed: seed, index: chosen.index, duration: duration,
-                                                   trace: { serialTrace.append($0) }) { _ in }
-            XCTAssertEqual(serialTrace, steps)
-            var candidate = review
-            let serialTime = baseline.processingSeconds ?? 0, parallelTime = candidate.processingSeconds ?? 0
-            baseline.processingSeconds = nil
-            candidate.processingSeconds = nil
-            XCTAssertEqual(candidate, baseline, "并行执行不应改变跟踪停止位置或单次动作报告")
-            print("FITNESS_VISION_COMPARISON \(name) serial=\(serialTime) parallel=\(parallelTime)")
-        }
         if station == .pushup {
             let selection = ClipAnalysisSelection(requestedTime: 0, frameTime: seed.time,
                                                   torso: seed.people[chosen.index].torso)
@@ -191,6 +178,19 @@ final class RecordedMotionTests: XCTestCase {
         add(attachment)
         print("FITNESS_RECORDED_MOTION \(name) expected=\(completionWindows.count) \(String(decoding: encoded, as: UTF8.self))")
         #if os(macOS)
+        if station == .rack || station == .pushup {
+            let serial = ClipPoseReader(asset: asset, station: station.rawValue, parallelVision: false)
+            var serialTrace = [String]()
+            var baseline = try await serial.analyze(seed: seed, index: chosen.index, duration: duration,
+                                                   trace: { serialTrace.append($0) }) { _ in }
+            XCTAssertEqual(serialTrace, steps)
+            var candidate = review
+            let serialTime = baseline.processingSeconds ?? 0, parallelTime = candidate.processingSeconds ?? 0
+            baseline.processingSeconds = nil
+            candidate.processingSeconds = nil
+            XCTAssertEqual(candidate, baseline, "并行执行不应改变跟踪停止位置或单次动作报告")
+            print("FITNESS_VISION_COMPARISON \(name) serial=\(serialTime) parallel=\(parallelTime)")
+        }
         if station == .pushup {
             let sequential = ClipPoseReader(asset: asset, station: station.rawValue, batchSize: 1)
             let baseline = try await sequential.analyze(seed: seed, index: chosen.index, duration: duration) { _ in }
