@@ -18,6 +18,15 @@ final class ExternalRecordingTests: XCTestCase {
         XCTAssertFalse(TrainingClip(station: legPress.station, workoutID: nil, source: .gym).canAnalyze)
         XCTAssertNil(ImportedExercise(rawValue: "水平腿举"))
         XCTAssertEqual(ImportedExercise.other.captureURL(ticket), ticket)
+        XCTAssertNil(StationInvitation.exercise(in: ticket))
+        for action in ImportedExercise.allCases where action != .other {
+            let fixed = try XCTUnwrap(StationInvitation.parse(action.captureURL(ticket).absoluteString))
+            XCTAssertEqual(StationInvitation.exercise(in: fixed), action)
+            XCTAssertEqual(ImportedExercise.bench.captureURL(fixed), fixed)
+            XCTAssertEqual(ImportedExercise.other.captureURL(fixed), fixed)
+        }
+        XCTAssertNil(StationInvitation.parse(ticket.absoluteString + "/squat/bench"))
+        XCTAssertNil(StationInvitation.parse(ticket.absoluteString + "/"))
         for invalid in ["http://" + host + path, "https://" + host + ".example.org" + path,
                         "https://user@" + host + path, "https://" + host + ":8080" + path,
                         "https://" + host + path + "/extra", "https://" + host + "/#station",

@@ -11,26 +11,36 @@ enum StationInvitation {
               parts.path == "/" || parts.path.isEmpty, parts.query == nil,
               let fragment = parts.percentEncodedFragment else { return nil }
         let fields = fragment.split(separator: "/", omittingEmptySubsequences: false)
-        guard fields.count == 3, fields[0] == "pair",
+        guard (3...4).contains(fields.count), fields[0] == "pair",
               let station = UUID(uuidString: String(fields[1])),
               let ticket = UUID(uuidString: String(fields[2])) else { return nil }
-        return URL(string: "https://\(host)/#pair/\(station.uuidString.lowercased())/\(ticket.uuidString.lowercased())")
+        let base = "https://\(host)/#pair/\(station.uuidString.lowercased())/\(ticket.uuidString.lowercased())"
+        if fields.count == 3 { return URL(string: base) }
+        guard ImportedExercise.allCases.contains(where: { $0.presetKey == String(fields[3]) }) else { return nil }
+        return URL(string: base + "/" + fields[3])
+    }
+
+    static func exercise(in invitation: URL) -> ImportedExercise? {
+        guard let fields = invitation.fragment?.split(separator: "/"), fields.count == 4 else { return nil }
+        return ImportedExercise.allCases.first { $0.presetKey == String(fields[3]) }
     }
 }
 
 enum ImportedExercise: String, CaseIterable, Identifiable {
     case other = "仅保存录像", squat = "杠铃背蹲", bench = "杠铃卧推", pulldown = "高位下拉", legPress = "腿举", pushup = "俯卧撑"
     var id: Self { self }
-    func captureURL(_ invitation: URL) -> URL {
-        let preset: String
+    var presetKey: String? {
         switch self {
-        case .other: return invitation
-        case .squat: preset = "squat"
-        case .bench: preset = "bench"
-        case .pulldown: preset = "pulldown"
-        case .legPress: preset = "legpress"
-        case .pushup: preset = "pushup"
+        case .other: nil
+        case .squat: "squat"
+        case .bench: "bench"
+        case .pulldown: "pulldown"
+        case .legPress: "legpress"
+        case .pushup: "pushup"
         }
+    }
+    func captureURL(_ invitation: URL) -> URL {
+        guard StationInvitation.exercise(in: invitation) == nil, let preset = presetKey else { return invitation }
         var parts = URLComponents(url: invitation, resolvingAgainstBaseURL: false)
         let fragment = parts?.fragment ?? ""
         parts?.fragment = fragment + "/" + preset
