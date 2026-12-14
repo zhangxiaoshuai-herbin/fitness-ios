@@ -53,8 +53,14 @@ enum PhoneRecordingFile {
             let asset = AVURLAsset(url: prefix == nil ? url : temporary)
             guard let track = try await asset.loadTracks(withMediaType: .video).first,
                   try await asset.load(.isPlayable) else { throw CocoaError(.fileReadCorruptFile) }
-            let duration = try await track.load(.timeRange).duration.seconds
+            let range = try await track.load(.timeRange)
+            let duration = range.duration.seconds
             guard duration.isFinite && duration > 0 else { throw CocoaError(.fileReadCorruptFile) }
+            // A readable sample table alone does not guarantee decodable video data.
+            let generator = AVAssetImageGenerator(asset: asset)
+            generator.maximumSize = CGSize(width: 64, height: 64)
+            let nearEnd = range.start + CMTime(seconds: max(0, duration - 0.1), preferredTimescale: 600)
+            _ = try await generator.image(at: nearEnd)
             return prefix == nil ? nil : temporary
         } catch {
             if prefix != nil { try? FileManager.default.removeItem(at: temporary) }
