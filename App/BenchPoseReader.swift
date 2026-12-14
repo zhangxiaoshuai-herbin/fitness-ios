@@ -63,6 +63,8 @@ struct StationCrop {
 
     private init(rect: CGRect, rotation: CGFloat) { self.rect = rect; self.rotation = rotation }
 
+    var unrotated: Self { StationCrop(rect: rect, rotation: 0) }
+
     func expandedForClippedJoints() -> Self {
         StationCrop(rect: rect.insetBy(dx: -0.225 * rect.width, dy: -0.225 * rect.height), rotation: rotation)
     }
@@ -87,12 +89,15 @@ struct StationCrop {
         return rgba
     }
 
-    func normalized(_ point: CGPoint, image: CGImage) -> CGPoint {
+    func originalPoint(_ point: CGPoint) -> CGPoint {
         let dx = point.x-96, dy = point.y-128
-        let x = 96 + cos(rotation)*dx - sin(rotation)*dy
-        let y = 128 + sin(rotation)*dx + cos(rotation)*dy
-        return CGPoint(x: (rect.minX + x * rect.width/192) / CGFloat(image.width),
-                       y: 1 - (rect.minY + y * rect.height/256) / CGFloat(image.height))
+        return CGPoint(x: 96 + cos(rotation)*dx - sin(rotation)*dy, y: 128 + sin(rotation)*dx + cos(rotation)*dy)
+    }
+
+    func normalized(_ point: CGPoint, image: CGImage) -> CGPoint {
+        let original = originalPoint(point)
+        return CGPoint(x: (rect.minX + original.x * rect.width/192) / CGFloat(image.width),
+                       y: 1 - (rect.minY + original.y * rect.height/256) / CGFloat(image.height))
     }
 }
 
@@ -111,6 +116,19 @@ private struct StationJoint {
 
 private struct StationPose {
     let joints: [StationJoint]
+
+    var strongestLeg: Double {
+        max(angle(left: true, leg: true)?.score ?? 0, angle(left: false, leg: true)?.score ?? 0)
+    }
+
+    func sameTorso(as other: Self) -> Bool {
+        (0...1).contains { side in
+            [5+side,11+side].allSatisfy { i in
+                let a = joints[i], b = other.joints[i]
+                return min(a.score, b.score) >= 0.2 && hypot(a.point.x-b.point.x, a.point.y-b.point.y) <= 16
+            }
+        }
+    }
 
     func matchesSelectedLimb(_ person: PosePerson, crop: StationCrop, image: CGImage, leg: Bool) -> Bool {
         let first = leg ? 11 : 5
@@ -152,7 +170,7 @@ private struct StationPose {
                 let shoulder = joints[i], original = seed.joints[i]
                 return min(shoulder.score, original.score) >= 0.35 &&
                     hypot(shoulder.point.x-original.point.x, shoulder.point.y-original.point.y) <= 22
-            } && min(joints[11].score,joints[12].score) >= 0.25
+            } && max(joints[11].score,joints[12].score) >= 0.3 && min(joints[11].score,joints[12].score) >= 0.17
             guard hipsStillVisible || shouldersStillVisible else { return nil }
         }
         return CGPoint(x: core.map { $0.point.x }.reduce(0,+)/4, y: core.map { $0.point.y }.reduce(0,+)/4)
@@ -281,7 +299,8 @@ extension ClipPoseReader {
         let started = ProcessInfo.processInfo.systemUptime
         let selected = seed.people[index]
         let model = try StationPoseModel()
-        var crop = StationCrop(person: selected, image: seed.image, pulldown: usesPulldown, legPress: usesLegPress)
+        let oriented = StationCrop(person: selected, image: seed.image, pulldown: usesPulldown, legPress: usesLegPress)
+        var crop = oriented.unrotated
         var seedPixels = try crop.pixels(seed.image)
         var seedPose = try model.pose(seedPixels)
         if usesBench && seedPose.touchesCropEdge {
@@ -314,7 +333,17 @@ extension ClipPoseReader {
             requested += ClipFrameBatch.interval
             let issue: TrackingStop? = try autoreleasepool {
                 let rgba = time == seed.time ? seedPixels : try crop.pixels(input)
-                let pose = time == seed.time ? seedPose : try model.pose(rgba)
+                var pose = time == seed.time ? seedPose : try model.pose(rgba)
+                if usesLegPress && time != seed.time && (pose.strongestLeg < 0.45 || pose.torso(lockedTo: seedPose, legPress: true) == nil) {
+                    let alternate = try model.pose(oriented.pixels(input))
+                    let mapped = StationPose(joints: alternate.joints.map {
+                        StationJoint(point: oriented.originalPoint($0.point), score: $0.score)
+                    })
+                    if mapped.strongestLeg > pose.strongestLeg, mapped.sameTorso(as: pose),
+                       mapped.torso(lockedTo: seedPose, legPress: true) != nil {
+                        pose = mapped
+                    }
+                }
                 guard let torso = pose.torso(lockedTo: samples == 0 ? nil : seedPose, legPress: usesLegPress) else {
                     if let trace {
                         let core = [5,6,11,12].map { String(describing: pose.joints[$0]) }

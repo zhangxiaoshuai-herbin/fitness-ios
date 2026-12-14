@@ -142,6 +142,7 @@ final class RecordedMotionTests: XCTestCase {
                 }
                 steps.append("probe time=\(frame.time) poses=\(observed)")
             }
+            if let crop = steps.first(where: { $0.hasPrefix("station crop") }) { print("FITNESS_CROP \(name) " + crop) }
             if station != .rack { print("FITNESS_STATION_TRACK \(name) " + steps.filter { $0.hasPrefix("station") }.suffix(6).joined(separator: " | ")) }
             print("FITNESS_MOTION_LAST_MATCH \(name) " + (steps.last(where: { $0.hasPrefix("time=") }) ?? "no step"))
             print("FITNESS_MOTION_POSES \(name) " + steps.filter { $0.hasPrefix("probe") }.joined(separator:" | "))
