@@ -34,6 +34,9 @@ struct PhoneCaptureView: View {
                 }
             } else if camera.state == .interrupted {
                 Text("相机暂时被系统占用。恢复后请重新对齐器械。")
+            } else if camera.state == .needsRestart {
+                Button("重新打开相机") { Task { await camera.resumeAfterInterruption() } }
+                    .buttonStyle(ActionButton())
             } else {
                 ZStack {
                     CameraPreview(session: camera.session)
@@ -64,7 +67,9 @@ struct PhoneCaptureView: View {
                         let name = station.rawValue
                         camera.message = nil
                         camera.record {
-                            store.reservePhoneClip(station: name, workoutID: workoutID)
+                            let destination = store.reservePhoneClip(station: name, workoutID: workoutID)
+                            if destination != nil { savedClipID = nil }
+                            return destination
                         } save: { file in
                             if let clip = await store.finishPhoneClip(at: file) {
                                 camera.message = "已存入本机录像"
@@ -79,6 +84,9 @@ struct PhoneCaptureView: View {
                 }
             }
             if let message = camera.message { Text(message).foregroundStyle(Ink.muted) }
+            if !busy, !store.pendingPhoneClips(for: workoutID).isEmpty {
+                NavigationLink("查看待保存录像") { ClipLibrary(workoutID: workoutID) }
+            }
             if !busy, let savedClipID, let clip = store.clips.first(where: { $0.id == savedClipID }) {
                 NavigationLink {
                     if clip.recordedExerciseName != nil { ClipAnalysisView(clip: clip) }
@@ -98,12 +106,16 @@ struct PhoneCaptureView: View {
         .onChange(of: station) { _, next in confirmed = false; camera.select(next) }
         .onChange(of: camera.level) { _, aligned in if !aligned { confirmed = false } }
         .onChange(of: camera.outlineReady) { _, aligned in if !aligned { confirmed = false } }
-        .onReceive(NotificationCenter.default.publisher(for: AVCaptureSession.wasInterruptedNotification, object: camera.session)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: AVCaptureSession.wasInterruptedNotification, object: camera.session).receive(on: DispatchQueue.main)) { _ in
             confirmed = false
             camera.interrupt()
         }
-        .onReceive(NotificationCenter.default.publisher(for: AVCaptureSession.interruptionEndedNotification, object: camera.session)) { _ in
-            if phase == .active { Task { await camera.open() } }
+        .onReceive(NotificationCenter.default.publisher(for: AVCaptureSession.runtimeErrorNotification, object: camera.session).receive(on: DispatchQueue.main)) { _ in
+            confirmed = false
+            camera.interrupt(needsRestart: true)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVCaptureSession.interruptionEndedNotification, object: camera.session).receive(on: DispatchQueue.main)) { _ in
+            if phase == .active { Task { await camera.resumeAfterInterruption() } }
         }
         .task(id: phase) {
             if phase == .active { await camera.open() }

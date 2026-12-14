@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 
 final class PhoneCamera: NSObject, ObservableObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVideoDataOutputSampleBufferDelegate {
-    enum State: Equatable { case preparing, denied, unavailable, interrupted, ready, recording, saving }
+    enum State: Equatable { case preparing, denied, unavailable, interrupted, needsRestart, ready, recording, saving }
     @Published private(set) var state: State = .preparing
     @Published private(set) var level = false
     @Published private(set) var outlineReady = false
@@ -166,13 +166,18 @@ final class PhoneCamera: NSObject, ObservableObject, AVCaptureFileOutputRecordin
         queue.async { if self.output.isRecording { self.output.stopRecording() } }
     }
 
-    @MainActor func interrupt() {
+    @MainActor func interrupt(needsRestart: Bool = false) {
         guard active else { return }
         motion.stopDeviceMotionUpdates()
         level = false
         select(displayedStation)
         if state == .recording { stop() }
-        if state != .saving { state = .interrupted }
+        if state != .saving { state = needsRestart ? .needsRestart : .interrupted }
+    }
+
+    @MainActor func resumeAfterInterruption() async {
+        guard active, state == .interrupted || state == .needsRestart else { return }
+        await open()
     }
 
     @MainActor func close() {

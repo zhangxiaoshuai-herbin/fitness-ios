@@ -15,7 +15,7 @@ final class PhoneRecordingRecoveryTests: XCTestCase {
         try FileManager.default.copyItem(at: fixture, to: movie)
         await store.recoverPendingPhoneClips()
         XCTAssertTrue(store.clips.isEmpty, "正在录制的片段须等待相机交还文件")
-        XCTAssertTrue(store.addSet(SetRecord(exercise: "深蹲", reps: 6), to: draft.id, exerciseIndex: 0))
+        XCTAssertTrue(store.addSet(SetRecord(exercise: "深蹲", reps: 6, kilograms: nil), to: draft.id, exerciseIndex: 0))
         let log = try XCTUnwrap(store.finishWorkout(draft.id))
         XCTAssertEqual(log.capturedClips, 0)
         XCTAssertTrue(store.addPost(text: "训练日记", workout: log))
