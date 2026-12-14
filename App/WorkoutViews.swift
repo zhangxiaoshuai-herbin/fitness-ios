@@ -61,6 +61,8 @@ private struct WorkoutRecorder: View {
                     } label: {
                         Label("查看或分析本次录像 · \(recordedClips) 段", systemImage: "film")
                     }.foregroundStyle(Ink.accent)
+                } else if !store.pendingPhoneClips(for: workoutID).isEmpty {
+                    NavigationLink("查看待保存录像") { ClipLibrary(workoutID: workoutID) }
                 } else {
                     Label("可手动记组，也可直接拍摄训练", systemImage: "dumbbell").foregroundStyle(Ink.muted)
                 }
@@ -452,6 +454,9 @@ struct ReportView: View {
                     }
                 }
                 NavigationLink { ClipLibrary(workoutID: log.id) } label: { Text("回看本次录像") }
+                    .buttonStyle(ActionButton(prominent: false))
+            } else if !store.pendingPhoneClips(for: log.id).isEmpty {
+                NavigationLink("查看待保存录像") { ClipLibrary(workoutID: log.id) }
                     .buttonStyle(ActionButton(prominent: false))
             }
             ForEach(review.rows) { row in

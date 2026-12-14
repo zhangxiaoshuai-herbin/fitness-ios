@@ -32,6 +32,8 @@ struct PhoneCaptureView: View {
                 if camera.state == .denied, let url = URL(string: UIApplication.openSettingsURLString) {
                     Button("打开系统设置") { openURL(url) }
                 }
+            } else if camera.state == .interrupted {
+                Text("相机暂时被系统占用。恢复后请重新对齐器械。")
             } else {
                 ZStack {
                     CameraPreview(session: camera.session)
@@ -61,10 +63,14 @@ struct PhoneCaptureView: View {
                     Button("开始录像") {
                         let name = station.rawValue
                         camera.message = nil
-                        camera.record { file in
-                            if store.saveClip(file: file, station: name, workoutID: workoutID) {
+                        camera.record {
+                            store.reservePhoneClip(station: name, workoutID: workoutID)
+                        } save: { file in
+                            if let clip = await store.finishPhoneClip(at: file) {
                                 camera.message = "已存入本机录像"
-                                savedClipID = store.clips.first?.id
+                                savedClipID = clip.id
+                            } else {
+                                camera.message = "未能读取可播放的片段。可在本机录像中查看待恢复项目。"
                             }
                         }
                     }.buttonStyle(ActionButton()).disabled(!confirmed || !camera.level || !camera.outlineReady || camera.state != .ready)
@@ -92,6 +98,13 @@ struct PhoneCaptureView: View {
         .onChange(of: station) { _, next in confirmed = false; camera.select(next) }
         .onChange(of: camera.level) { _, aligned in if !aligned { confirmed = false } }
         .onChange(of: camera.outlineReady) { _, aligned in if !aligned { confirmed = false } }
+        .onReceive(NotificationCenter.default.publisher(for: AVCaptureSession.wasInterruptedNotification, object: camera.session)) { _ in
+            confirmed = false
+            camera.interrupt()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVCaptureSession.interruptionEndedNotification, object: camera.session)) { _ in
+            if phase == .active { Task { await camera.open() } }
+        }
         .task(id: phase) {
             if phase == .active { await camera.open() }
             else { confirmed = false; camera.close() }
@@ -104,11 +117,32 @@ struct ClipLibrary: View {
     @State private var deleting: TrainingClip?
     var workoutID: UUID?
     private var clips: [TrainingClip] { store.clips.filter { workoutID == nil || $0.workoutID == workoutID } }
+    private var pending: [TrainingClip] {
+        store.pendingPhoneClips(for: workoutID)
+    }
+    @State private var retryMessage: String?
     var body: some View {
         Screen {
-            if clips.isEmpty {
+            if clips.isEmpty && pending.isEmpty {
                 EmptyMessage(title: "暂无训练录像", message: "在手机三脚架入口拍一组动作，保存后可在这里回看。", icon: "film")
             }
+            ForEach(pending) { clip in
+                Panel {
+                    Text(clip.station + " · 待保存").font(.headline)
+                    Text(clip.date.formatted(date: .abbreviated, time: .shortened))
+                    if store.busyPhoneClips.contains(clip.id) {
+                        Text("正在录制或整理片段…")
+                    } else {
+                        Button("恢复可播放的片段") {
+                            Task {
+                                retryMessage = await store.recoverPhoneClip(clip) ? "已恢复到本机录像。" : "暂时无法读取片段。"
+                            }
+                        }
+                        Button("删除未完成录像", role: .destructive) { deleting = clip }
+                    }
+                }
+            }
+            if let retryMessage { Text(retryMessage).font(.footnote) }
             ForEach(clips) { clip in
                 Panel {
                     NavigationLink {
