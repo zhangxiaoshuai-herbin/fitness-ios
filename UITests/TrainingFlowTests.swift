@@ -161,7 +161,9 @@ final class TrainingFlowTests: XCTestCase {
         skip.tap()
         app.tabBars.buttons["训练"].tap()
         app.buttons["training.generate"].tap()
-        app.buttons["training.preview"].tap()
+        let preview = app.buttons["training.preview"]
+        if !preview.isHittable { app.swipeUp() }
+        preview.tap()
         let adopt = app.buttons["training.adopt"]
         XCTAssertTrue(adopt.waitForExistence(timeout: 10))
         let view = XCTAttachment(screenshot: app.screenshot())
@@ -175,12 +177,21 @@ final class TrainingFlowTests: XCTestCase {
         XCTAssertTrue(adopt.isHittable)
         adopt.tap()
         XCTAssertTrue(app.staticTexts["全身训练"].firstMatch.waitForExistence(timeout: 10))
+        app.buttons["编辑训练计划"].tap()
+        app.buttons["plan.adjust.一"].tap()
+        app.buttons["移到周二"].tap()
+        let save = app.buttons["保存计划"]
+        for _ in 0..<8 where !save.isHittable { app.swipeUp() }
+        save.tap()
+        XCTAssertTrue(app.staticTexts["周二"].waitForExistence(timeout: 10))
         app.terminate()
         app.launch()
         let training = app.tabBars.buttons["训练"]
         XCTAssertTrue(training.waitForExistence(timeout: 15))
         training.tap()
         XCTAssertTrue(app.staticTexts["全身训练"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["周二"].exists)
+        XCTAssertFalse(app.staticTexts["周一"].exists)
     }
 
     @MainActor
