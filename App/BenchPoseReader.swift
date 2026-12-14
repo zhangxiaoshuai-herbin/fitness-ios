@@ -286,7 +286,9 @@ extension ClipPoseReader {
                     if let anchor, let seatedSeed, let seatedPrevious {
                         guard hypot(torso.x-anchor.x, torso.y-anchor.y) <= 24,
                               hypot(current.hips.x-seatedSeed.hips.x, current.hips.y-seatedSeed.hips.y) <= 32,
-                              current.distance(to: seatedPrevious) < 0.18, current.distance(to: seatedSeed) < 0.60
+                              (current.distance(to: seatedPrevious) < 0.18 ||
+                               (usesLegPress && current.distance(to: seatedSeed) < 0.10)),
+                              current.distance(to: seatedSeed) < 0.60
                         else {
                             trace?("station seated identity at \(time): torso=\(torso), anchor=\(anchor), pelvis=\(current.hips), seed pelvis=\(seatedSeed.hips), appearance change=\(current.distance(to: seatedPrevious)), from seed=\(current.distance(to: seatedSeed))")
                             return .weakTrack
