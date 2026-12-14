@@ -1,0 +1,43 @@
+name: 检查取景页面响应
+on:
+  push:
+    branches: [ci/inspect-station-test]
+permissions:
+  contents: read
+jobs:
+  station:
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 运行扫码界面测试并采集卡顿堆栈
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+          device="$(xcrun simctl list devices available -j | python3 scripts/select_simulator.py)"
+          xcrun simctl bootstatus "$device" -b
+          export SIMULATOR_ID="$device"
+          python3 -u - <<'PY'
+          import os,subprocess,threading,time
+          def sample():
+              time.sleep(18)
+              p=subprocess.run(["pgrep","-x","Fitness"],capture_output=True,text=True)
+              for pid in p.stdout.split():
+                  path="/tmp/Fitness-"+pid+".sample"
+                  subprocess.run(["/usr/bin/sample",pid,"3","10","-file",path])
+                  if os.path.exists(path):
+                      with open(path) as f:
+                          data=f.read()
+                      print("STATION_MAIN_THREAD",data.split("Call graph:")[-1][:24000],flush=True)
+          args=["xcodebuild","test","-project","Fitness.xcodeproj","-scheme","Fitness","-destination","platform=iOS Simulator,id="+os.environ["SIMULATOR_ID"],"-parallel-testing-enabled","NO","-only-testing:FitnessUITests/TrainingFlowTests/testExternalCameraSourcesOpenFromActiveWorkout","CODE_SIGNING_ALLOWED=NO"]
+          child=subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+          scheduled=False
+          for line in child.stdout:
+              print(line,end="")
+              if not scheduled and ("Type '" in line and "TextField" in line or "App event loop idle notification not received" in line):
+                  scheduled=True
+                  threading.Thread(target=sample).start()
+          raise SystemExit(child.wait())
+          PY
