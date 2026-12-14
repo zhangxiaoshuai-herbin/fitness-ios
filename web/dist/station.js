@@ -5,12 +5,19 @@ const FitnessStation=(()=>{
   const online='https://fitness-calendar-training.zhw445611.chatgpt.site/';
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const byId=id=>document.getElementById(id);
+  const presets={squat:'杠铃背蹲',bench:'杠铃卧推',pulldown:'高位下拉',legpress:'腿举',pushup:'俯卧撑'};
+  const presetStorage='fitness-station-exercise-v1';
+  let preferredPreset='';
+  try{
+    const saved=localStorage.getItem(presetStorage);
+    if(Object.hasOwn(presets,saved))preferredPreset=saved;
+  }catch{}
   function readLink(){
-    const match=/^#pair\/([a-f0-9-]{36})\/([a-f0-9-]{36})(?:\/(squat|bench|pulldown|legpress|pushup))?$/.exec(location.hash);
-    if(!match)return false;
+    const match=/^#pair\/([a-f0-9-]{36})\/([a-f0-9-]{36})(?:\/([a-z]+))?$/.exec(location.hash);
+    if(!match || (match[3] && !Object.hasOwn(presets,match[3])))return false;
     invitation={id:match[1],ticket:match[2]};
-    const name=({squat:'杠铃背蹲',bench:'杠铃卧推',pulldown:'高位下拉',legpress:'腿举',pushup:'俯卧撑'})[match[3]];
-    const preset=name?{fitnessStationPreset:true,fitnessCameraExercise:name,fitnessCameraEquipment:shootingGuide(name).station}:null;
+    const name=presets[match[3]];
+    const preset=name?{fitnessStationPreset:true,fitnessCameraExercise:name,fitnessCameraEquipment:shootingGuide(name).station}:{fitnessCameraEquipment:FitnessEquipment.templates[0].id};
     history.replaceState({fitnessStationLink:crypto.randomUUID(),...preset},'','#camera');
     return true;
   }
@@ -42,8 +49,9 @@ const FitnessStation=(()=>{
     const s=host;
     host=null;
     if(s){stopPeer(s);if(s.control)api('shutdown',{id:s.id,control:s.control},true).catch(()=>{});}
-    const end=byId('station-end');
+    const end=byId('station-end'), select=byId('station-preset');
     if(end)end.hidden=true;
+    if(select)select.disabled=false;
     const box=byId('station-code');
     if(box)box.replaceChildren();
     const link=byId('station-link');
@@ -66,7 +74,7 @@ const FitnessStation=(()=>{
     s.ticket=ticket;box.replaceChildren();link.hidden=true;
     if(!ticket)return;
     const url=new URL(location.href);
-    url.hash='pair/'+s.id+'/'+ticket;
+    url.hash='pair/'+s.id+'/'+ticket+(s.preset?'/'+s.preset:'');
     const code=qrcode(0,'M');code.addData(url.href);code.make();
     box.innerHTML=code.createSvgTag({cellSize:5,margin:20,scalable:true});
     link.href=url.href;link.hidden=false;
@@ -110,7 +118,8 @@ const FitnessStation=(()=>{
   }
   async function launchHost(){
     if(host){closeHost();return;}
-    const s={};host=s;
+    const s={preset:preferredPreset};host=s;
+    byId('station-preset').disabled=true;
     const status=byId('station-status');
     byId('station-open').textContent='关闭工位';
     byId('station-open').className='button quiet';
@@ -198,14 +207,25 @@ const FitnessStation=(()=>{
     }catch(e){if(viewer===s)closeViewer();throw e;}
   }
   function view(){
+    const selected=host?.preset??preferredPreset;
+    const options=Object.entries(presets).map(([key,name])=>{
+      const equipment=FitnessEquipment.templates.find(t=>t.id===shootingGuide(name).station);
+      return '<option value="'+key+'" '+(key===selected?'selected':'')+'>'+escape(equipment.name+' · '+name)+'</option>';
+    }).join('');
     return '<a class="focus-back" href="#camera">‹ 返回拍摄</a>'+head('合作健身房工位','将这台带摄像头的设备固定在器械旁，屏幕朝向训练者。')+
       '<section class="panel vspace"><h2>扫码连接摄像头</h2><p>训练者用手机系统相机扫码，登录后确认连接。两台设备需连接同一可互访的 Wi-Fi。</p>'+
+      '<label>这台设备拍什么<select id="station-preset" class="select" '+(host?'disabled':'')+'><option value="">通用工位 · 扫码后选器械</option>'+options+'</select></label>'+
       '<div id="station-code" class="station-code"></div><p id="station-status" role="status">工位未启用</p>'+
       '<button class="button primary" id="station-end" hidden>结束本次连接并换码</button>'+
       '<button class="button primary" id="station-open">启用这台设备</button> <a id="station-link" class="button quiet" hidden>本次连接链接</a>'+
       '<p class="muted">请保持设备亮屏。每个二维码限一人使用，空闲时每分钟更新。训练录像保存在训练者手机。</p></section>';
   }
   function mount(){
+    byId('station-preset').onchange=event=>{
+      if(host)return;
+      preferredPreset=Object.hasOwn(presets,event.target.value)?event.target.value:'';
+      try{localStorage.setItem(presetStorage,preferredPreset);}catch{}
+    };
     byId('station-open').onclick=launchHost;
     if(host){byId('station-open').textContent='关闭工位';byId('station-open').className='button quiet';}
   }

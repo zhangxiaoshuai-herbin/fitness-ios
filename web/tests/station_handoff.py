@@ -67,6 +67,11 @@ try:
         host=page('operator')
         host.add_init_script(bootstrap)
         host.goto(url+'#station')
+        pick=host.get_by_label('这台设备拍什么')
+        assert pick.input_value()==''
+        pick.select_option('legpress')
+        host.reload()
+        assert pick.input_value()=='legpress'
         host.locator('#station-open').click()
         host.locator('#station-code svg').wait_for()
         link=host.locator('#station-link').get_attribute('href')
@@ -75,9 +80,10 @@ try:
         image=cv2.imdecode(np.frombuffer(host.locator('#station-code svg').screenshot(),dtype=np.uint8),cv2.IMREAD_GRAYSCALE)
         decoded,_,_=cv2.QRCodeDetector().detectAndDecode(image)
         assert decoded==link, 'The QR image must decode to the exact one-use invitation'
+        assert link.endswith('/legpress') and pick.is_disabled()
         a=page('first')
         b=page('second')
-        b.goto(decoded+'/pushup')
+        b.goto(decoded.rsplit('/',1)[0]+'/pushup')
         assert b.locator('#camera-equipment').input_value()=='mat'
         assert b.locator('#camera-equipment').is_disabled()
         assert b.get_by_role('heading',name='俯卧撑的动作取景').is_visible()
@@ -86,9 +92,9 @@ try:
         a.locator('#workout-entry').wait_for()
         workout_id=a.evaluate('FitnessWorkout.id()')
         host.evaluate("mockCamera.equipment='legpress'")
-        a.goto(decoded+'/squat')
+        a.goto(decoded.rsplit('/',1)[0]+'/squat')
         assert a.locator('#camera-equipment').input_value()=='rackSide'
-        a.goto(decoded+'/legpress')
+        a.goto(decoded)
         assert a.locator('#camera-equipment').input_value()=='legpress'
         assert a.get_by_role('heading',name='腿举的动作取景').is_visible()
         assert a.locator('#camera-equipment').is_disabled()
@@ -133,7 +139,7 @@ try:
         assert host.locator('#station-open').inner_text()=='关闭工位'
         host.wait_for_function("(old)=>!document.querySelector('#station-link').hidden && document.querySelector('#station-link').href!==old",arg=link)
         fresh=host.locator('#station-link').get_attribute('href')
-        assert fresh.rsplit('/',1)[0]==link.rsplit('/',1)[0]
+        assert fresh.rsplit('/',2)[0]==link.rsplit('/',2)[0] and fresh.endswith('/legpress')
         # A transient camera failure only ends that participant's turn.
         host.evaluate("mockCamera.deny=true")
         b.goto(fresh)
@@ -148,8 +154,8 @@ try:
         second_id=b.evaluate('FitnessWorkout.id()')
         assert second_id!=workout_id
         b.goto(host.locator('#station-link').get_attribute('href'))
-        assert b.locator('#camera-equipment').is_enabled()
-        b.locator('#camera-equipment').select_option('legpress')
+        assert b.locator('#camera-equipment').is_disabled()
+        assert b.locator('#camera-equipment').input_value()=='legpress'
         b.locator('#camera-attach').check()
         b.get_by_role('button',name='确认连接工位').click()
         b.wait_for_function("document.querySelector('#live').videoWidth>0")
@@ -183,6 +189,16 @@ try:
             pg.get_by_role('button',name='回看',exact=True).click()
             pg.wait_for_function("document.querySelector('dialog video')?.readyState>=2")
             pg.locator('dialog').get_by_role('button',name='关闭').click()
+        host.locator('#station-open').click()
+        for preset,expected in (('squat','rackSide'),('bench','bench'),('pulldown','pulldown'),('pushup','mat'),('','rack')):
+            pick.select_option(preset)
+            host.locator('#station-open').click()
+            host.locator('#station-code svg').wait_for()
+            invitation=host.locator('#station-link').get_attribute('href')
+            b.goto(invitation)
+            assert b.locator('#camera-equipment').input_value()==expected
+            assert b.locator('#camera-equipment').is_disabled()==bool(preset)
+            host.locator('#station-open').click()
         for pg,expected in ((a,1),(b,1),(host,0)):
             pg.goto(url+'#profile')
             pg.wait_for_timeout(350)
