@@ -233,6 +233,7 @@ struct ClipPoseReader {
             let continuity = FrameContinuity.check(previous: previous.time, requested: requested, actual: decoded.actualTime.seconds)
             if continuity == .gap { stopReason = .frameGap; break }
             if continuity == .repeated { requested += interval; continue }
+            var frameRequest = requested
             var next = try detectPose(image: decoded.image, time: decoded.actualTime.seconds)
             var follow = try match(from: previous, index: previousIndex, to: next)
             if usesPushup, follow.index == nil, previous.people.count == 1,
@@ -240,7 +241,8 @@ struct ClipPoseReader {
                 // The prone torso can disappear or shrink to two shoulder points
                 // for one decode. Check the next frame without bypassing identity.
                 do {
-                    next = try await frame(requested + 0.045)
+                    frameRequest = requested + 0.045
+                    next = try await frame(frameRequest)
                 } catch let error as AVError where error.code == .noImageAtTime {
                     try Task.checkCancellation()
                     stopReason = .frameGap
@@ -272,7 +274,7 @@ struct ClipPoseReader {
             end = next.time
             samples += 1
             movement.add(left: angle(target, side: .left, image: next.image),
-                         right: angle(target, side: .right, image: next.image), at: end)
+                         right: angle(target, side: .right, image: next.image), at: end, requestedTime: frameRequest)
             if samples.isMultiple(of: 4) { await progress(min(1, (end-seed.time)/max(interval,duration-seed.time))) }
         }
         return movement.review(start: seed.time, end: end, samples: samples, stop: stopReason,
@@ -356,11 +358,18 @@ extension BendFrame {
     func still(from url: URL) async throws -> CGImage? {
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: 800, height: 800)
+        generator.maximumSize = CGSize(width: 720, height: 720)
         generator.requestedTimeToleranceBefore = .zero
-        generator.requestedTimeToleranceAfter = .zero
-        let sample = try await generator.image(at: CMTime(seconds: time, preferredTimescale: 60000))
-        guard abs(sample.actualTime.seconds - time) < 0.002 else { return nil }
-        return sample.image
+        generator.requestedTimeToleranceAfter = CMTime(seconds: 0.08, preferredTimescale: 600)
+        // Replay the same decoder request first. Movie edits can place a presentation
+        // time between ticks, so independently check the returned frame before drawing.
+        for candidate in [requestedTime, time, max(0, time - 0.005)].compactMap({ $0 }) {
+            try Task.checkCancellation()
+            let seek = CMTime(seconds: candidate, preferredTimescale: 600)
+            if let sample = try? await generator.image(at: seek), abs(sample.actualTime.seconds - time) < 0.002 {
+                return sample.image
+            }
+        }
+        return nil
     }
 }

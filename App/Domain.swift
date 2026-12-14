@@ -449,6 +449,7 @@ struct BendFrame: Codable, Equatable {
     let time: Double
     let angle: Double
     let points: [CGPoint]
+    var requestedTime: Double?
     var hasVisiblePoints: Bool {
         points.count == 3 && points.allSatisfy { (0...1).contains($0.x) && (0...1).contains($0.y) }
     }
@@ -460,11 +461,11 @@ private struct BendObservation {
     private var lowest = Double.infinity
     private var uncertain = false
 
-    mutating func observe(_ sample: LimbSample?, at time: Double) {
+    mutating func observe(_ sample: LimbSample?, at time: Double, requestedTime: Double?) {
         guard let sample else { uncertain = true; return }
         guard sample.angle <= 115 else { recent.removeAll(keepingCapacity: true); return }
         lowest = min(lowest, sample.angle)
-        let frame = BendFrame(time: time, angle: sample.angle, points: sample.points)
+        let frame = BendFrame(time: time, angle: sample.angle, points: sample.points, requestedTime: requestedTime)
         guard sample.score >= 0.4, frame.hasVisiblePoints else { uncertain = true; return }
         if let last = recent.last, time <= last.time || time - last.time > 0.26 { uncertain = true }
         recent.append(frame)
@@ -530,8 +531,8 @@ struct JointCycleTrack {
     private var returnOnset: Double?
     private var returnPeak = 0.0
 
-    mutating func add(_ value: LimbSample?, at time: Double) {
-        bend.observe(value, at: time)
+    mutating func add(_ value: LimbSample?, at time: Double, requestedTime: Double? = nil) {
+        bend.observe(value, at: time, requestedTime: requestedTime)
         if let value {
             if jointMissing {
                 // Retain an already observed phase across a single sample only
@@ -604,9 +605,9 @@ struct BilateralMovementTrack {
     private var left = JointCycleTrack()
     private var right = JointCycleTrack()
 
-    mutating func add(left lhs: LimbSample?, right rhs: LimbSample?, at time: Double) {
-        left.add(lhs, at: time)
-        right.add(rhs, at: time)
+    mutating func add(left lhs: LimbSample?, right rhs: LimbSample?, at time: Double, requestedTime: Double? = nil) {
+        left.add(lhs, at: time, requestedTime: requestedTime)
+        right.add(rhs, at: time, requestedTime: requestedTime)
     }
 
     func review(start: Double, end: Double, samples: Int, stop: TrackingStop?,
