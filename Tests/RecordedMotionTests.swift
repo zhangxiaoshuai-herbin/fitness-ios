@@ -7,33 +7,10 @@ import XCTest
 
 final class RecordedMotionTests: XCTestCase {
     func testMissingVideoIntervalPreservesOnlyRepetitionsBeforeTheCut() async throws {
-        for (name, station, target, cut) in [
-            ("squat-observed", GymStation.rack, CGPoint(x: 0.55, y: 0.57), 4.0),
-            ("bench-observed", GymStation.bench, CGPoint(x: 0.53, y: 0.45), 2.75)
-        ] {
-            let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: "mp4"))
-            let tracks = try await AVURLAsset(url: url).loadTracks(withMediaType: .video)
-            let source = try XCTUnwrap(tracks.first)
-            let composition = AVMutableComposition()
-            let video = try XCTUnwrap(composition.addMutableTrack(withMediaType: .video,
-                                                                  preferredTrackID: kCMPersistentTrackID_Invalid))
-            video.preferredTransform = try await source.load(.preferredTransform)
-            let length = CMTime(seconds: cut, preferredTimescale: 600)
-            let section = CMTimeRange(start: .zero, duration: length)
-            try video.insertTimeRange(section, of: source, at: .zero)
-            let resume = CMTime(seconds: cut + 1.5, preferredTimescale: 600)
-            try video.insertTimeRange(section, of: source, at: resume)
-            let reader = ClipPoseReader(asset: composition, station: station.rawValue)
-            let seed = try await seedFrame(reader)
-            let index = try XCTUnwrap(seed.people.indices.min {
-                let a = seed.people[$0].torso.center, b = seed.people[$1].torso.center
-                return hypot(a.x - target.x, a.y - target.y) < hypot(b.x - target.x, b.y - target.y)
-            })
-            let result = try await reader.analyze(seed: seed, index: index, duration: cut * 2 + 1.5) { _ in }
-            XCTAssertTrue(result.interrupted, name)
-            XCTAssertEqual(result.completions.count, 1, name)
-            XCTAssertLessThan(result.end, resume.seconds, name)
-        }
+        try await check("squat-frame-gap", station: .rack, target: CGPoint(x: 0.55, y: 0.57),
+                        completionWindows: [2.75...3.75], interruptedAt: 3.75...4.05, expectedStop: .frameGap)
+        try await check("bench-frame-gap", station: .bench, target: CGPoint(x: 0.53, y: 0.45),
+                        completionWindows: [2.1...2.6], interruptedAt: 2.5...2.80, expectedStop: .frameGap)
     }
 
     func testPushupAgainstThreeObservedReturns() async throws {
@@ -117,7 +94,7 @@ final class RecordedMotionTests: XCTestCase {
 
     private func check(_ name: String, station: GymStation, target: CGPoint,
                        completionWindows: [ClosedRange<Double>], interruptedAt: ClosedRange<Double>? = nil,
-                       allowExplicitReview: Bool = false) async throws {
+                       expectedStop: TrackingStop? = nil, allowExplicitReview: Bool = false) async throws {
         let url = try XCTUnwrap(Bundle(for: RecordedMotionTests.self).url(forResource: name, withExtension: "mp4"))
         let asset = AVURLAsset(url: url)
         let duration = try await asset.load(.duration).seconds
@@ -197,6 +174,7 @@ final class RecordedMotionTests: XCTestCase {
             }
             return
         }
+        if let expectedStop { XCTAssertEqual(review.stopReason, expectedStop) }
         XCTAssertTrue(review.hasUsableCoverage)
         XCTAssertEqual(review.interrupted, interruptedAt != nil)
         if let interruptedAt { XCTAssertTrue(interruptedAt.contains(review.end), "中断位置不在遮挡区间内：\(review.end)") }

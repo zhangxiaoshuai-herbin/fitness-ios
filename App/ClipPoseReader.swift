@@ -66,7 +66,7 @@ struct ClipPoseReader {
     let usesBench: Bool
     let usesPulldown: Bool
     let usesPushup: Bool
-    private let usesLegPress: Bool
+    let usesLegPress: Bool
 
     init(asset: AVAsset, station: String, batchSize: Int? = nil) {
         generator = AVAssetImageGenerator(asset: asset)
@@ -214,7 +214,7 @@ struct ClipPoseReader {
         var previous = seed
         var previousIndex = index
         guard seed.association.isDistinct(index) else { throw PoseSelectionError.overlappingPeople }
-        if usesBench || usesPulldown {
+        if usesBench || usesPulldown || usesLegPress {
             return try await analyzeFixedStation(seed: seed, index: index, duration: duration, trace: trace, progress: progress)
         }
         var movement = BilateralMovementTrack()
