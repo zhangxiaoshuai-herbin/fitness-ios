@@ -337,25 +337,32 @@ extension ClipPoseReader {
             let issue: TrackingStop? = try autoreleasepool {
                 let rgba = time == seed.time ? seedPixels : try crop.pixels(input)
                 var pose = time == seed.time ? seedPose : try model.pose(rgba)
-                if usesLegPress && time != seed.time && (pose.strongestLeg < 0.45 || pose.torso(lockedTo: seedPose, previous: previousPose, legPress: true) == nil) {
+                var limbPose = pose
+                var center = pose.torso(lockedTo: samples == 0 ? nil : seedPose, previous: previousPose, legPress: usesLegPress)
+                if usesLegPress && time != seed.time && (pose.strongestLeg < 0.45 || center == nil) {
                     let alternate = try model.pose(oriented.pixels(input))
                     let mapped = StationPose(joints: alternate.joints.map {
                         StationJoint(point: oriented.originalPoint($0.point), score: $0.score)
                     })
-                    if mapped.strongestLeg > pose.strongestLeg, mapped.sameTorso(as: pose),
-                       mapped.torso(lockedTo: seedPose, previous: previousPose, legPress: true) != nil {
-                        pose = mapped
+                    if mapped.sameTorso(as: pose),
+                       let alternateCenter = mapped.torso(lockedTo: seedPose, previous: previousPose, legPress: true) {
+                        if mapped.strongestLeg > pose.strongestLeg { limbPose = mapped }
+                        // Keep the identity anchor in the same view when only the leg is obscured.
+                        if center == nil {
+                            pose = mapped
+                            center = alternateCenter
+                        }
                     }
                 }
-                guard let torso = pose.torso(lockedTo: samples == 0 ? nil : seedPose, previous: previousPose, legPress: usesLegPress) else {
+                guard let torso = center else {
                     if let trace {
                         let core = [5,6,11,12].map { String(describing: pose.joints[$0]) }
                         trace("station insufficient torso t=\(time), joints=\(core)")
                     }
                     return .personMissing
                 }
-                let left = pose.angle(left: true, leg: usesLegPress)
-                let right = pose.angle(left: false, leg: usesLegPress)
+                let left = limbPose.angle(left: true, leg: usesLegPress)
+                let right = limbPose.angle(left: false, leg: usesLegPress)
                 if let trace {
                     trace("station frame t=\(time) torso=\(torso), left=\(String(describing: left)), right=\(String(describing: right))")
                 }
