@@ -92,6 +92,44 @@ struct Plan: Codable, Equatable {
     var isEmpty: Bool { mode == .fixed ? fixed.isEmpty : rotation.isEmpty }
     var moved: [Date: Date] = [:]
 
+    mutating func moveTrainingDay(from source: Weekday, to destination: Weekday) {
+        guard source != destination, let session = fixed[source] else { return }
+        fixed[source] = fixed[destination]
+        fixed[destination] = session
+    }
+
+    // A recurring timetable edit can change where an existing one-off postponement belongs.
+    mutating func preserveProgress(from saved: Plan, calendar: Calendar = .current) {
+        guard mode == saved.mode else {
+            moved = [:]
+            cursor = 0
+            lastProgressDay = nil
+            rotationDeferredDay = nil
+            return
+        }
+        if mode == .fixed {
+            moved = saved.moved.filter { origin, destination in
+                let from = Weekday.on(origin, calendar: calendar)
+                let to = Weekday.on(destination, calendar: calendar)
+                return fixed[from] != nil && fixed[from]?.id == saved.fixed[from]?.id &&
+                    fixed[to]?.id == saved.fixed[to]?.id
+            }
+            return
+        }
+        lastProgressDay = saved.lastProgressDay
+        rotationDeferredDay = saved.rotationDeferredDay
+        cursor = 0
+        guard !saved.rotation.isEmpty else { return }
+        let start = max(0, saved.cursor) % saved.rotation.count
+        for offset in saved.rotation.indices {
+            let next = saved.rotation[(start + offset) % saved.rotation.count]
+            if let index = rotation.firstIndex(where: { $0.id == next.id }) {
+                cursor = index
+                break
+            }
+        }
+    }
+
     static func suggested(profile: Athlete, days: Set<Weekday>) -> Plan {
         let squat = profile.equipment == .dumbbell ? "哑铃杯式深蹲" : "徒手深蹲"
         let push = profile.equipment == .gym ? "器械推胸" : "斜面俯卧撑"

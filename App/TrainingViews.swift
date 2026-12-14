@@ -305,6 +305,9 @@ private struct WeeklyPreferences: View {
                 Text("已选 \(days.count) 天，包含轻松活动日。").foregroundStyle(Ink.muted)
             }
             Panel {
+                Picker("训练目标", selection: $profile.goal) {
+                    ForEach(Goal.allCases) { Text($0.rawValue).tag($0) }
+                }
                 Picker("训练经验", selection: $profile.experience) {
                     ForEach(Experience.allCases) { Text($0.rawValue).tag($0) }
                 }
@@ -392,8 +395,16 @@ struct PlanEditor: View {
                             ChoiceRow(title: day.label, subtitle: current?.name ?? "休息 · 点击添加", icon: "calendar")
                         }.buttonStyle(.plain)
                         if current != nil {
-                            Button("设为休息日", role: .destructive) { draft.fixed.removeValue(forKey: day) }
-                                .font(.footnote)
+                            SwiftUI.Menu("调整训练日") {
+                                ForEach(Weekday.allCases.filter { $0 != day }) { target in
+                                    let title = draft.fixed[target].map { "与" + target.label + "「" + $0.name + "」互换" }
+                                        ?? "移到" + target.label
+                                    Button(title) { draft.moveTrainingDay(from: day, to: target) }
+                                }
+                                Divider()
+                                Button("设为休息日", role: .destructive) { draft.fixed.removeValue(forKey: day) }
+                            }
+                            .accessibilityIdentifier("plan.adjust." + day.symbol)
                         }
                     }
                 }
@@ -446,16 +457,12 @@ struct PlanEditor: View {
     }
 
     private func save() {
-        if draft.fixed != store.plan.fixed { draft.moved.removeAll() }
-        if draft.mode != store.plan.mode || draft.rotation.map(\.id) != store.plan.rotation.map(\.id) {
-            draft.cursor = 0
-            draft.lastProgressDay = nil
-            draft.rotationDeferredDay = nil
-        }
         if let initialProfile {
             store.completeOnboarding(profile: initialProfile, plan: draft)
-        } else if store.savePlan(draft) {
-            dismiss()
+        } else {
+            var updated = draft
+            updated.preserveProgress(from: store.plan)
+            if store.savePlan(updated) { dismiss() }
         }
     }
 }
