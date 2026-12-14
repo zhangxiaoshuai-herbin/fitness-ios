@@ -27,6 +27,32 @@ final class MealShopTests: XCTestCase {
         XCTAssertNil(MealShops.deliveryPage.query)
     }
     @MainActor
+    func testEatenMealsAreExplicitAndSurviveChangedRecommendationsAndRelaunch() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "state.json")
+        let store = FitnessStore(stateURL: url)
+        let day = Calendar.current.startOfDay(for: .now)
+        let yesterday = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -1, to: day))
+        let tomorrow = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: day))
+        store.switchMeal(.lunch, date: day)
+        XCTAssertNil(store.eatenMeal(.lunch, date: day))
+        XCTAssertTrue(store.recordMeal(.lunch, date: day, description: " 牛肉面 "))
+        XCTAssertTrue(store.recordMeal(.lunch, date: yesterday, description: "番茄炒蛋"))
+        store.switchMeal(.lunch, date: day)
+        store.chooseMealCity(.beijing)
+        let reopened = FitnessStore(stateURL: url)
+        XCTAssertEqual(reopened.eatenMeal(.lunch, date: day), "牛肉面")
+        XCTAssertNil(reopened.eatenMeal(.dinner, date: day))
+        XCTAssertFalse(reopened.recordMeal(.lunch, date: tomorrow, description: "面"))
+        XCTAssertFalse(reopened.recordMeal(.lunch, date: day, description: " "))
+        XCTAssertTrue(reopened.recordMeal(.lunch, date: day, description: "牛肉面、青菜"))
+        XCTAssertTrue(reopened.recordMeal(.lunch, date: day, description: nil))
+        XCTAssertNil(reopened.eatenMeal(.lunch, date: day))
+        XCTAssertEqual(reopened.eatenMeal(.lunch, date: yesterday), "番茄炒蛋")
+    }
+
+    @MainActor
     func testMealAfterFinishRespectsDatePreferenceAndCity() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

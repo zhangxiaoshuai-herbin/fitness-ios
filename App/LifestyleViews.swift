@@ -6,6 +6,7 @@ struct MealsView: View {
     @EnvironmentObject private var store: FitnessStore
     @State private var showSettings = false
     @State private var day = Date.now
+    @State private var diaryMeal: Meal?
     @State private var editingShop: MealOption?
     @State private var delivery: MealDeliveryRequest?
 
@@ -71,6 +72,16 @@ struct MealsView: View {
                         Text("当前预算和偏好下暂无示例餐品")
                         Button("调整饮食偏好") { showSettings = true }.frame(minHeight: 44)
                     }
+                    if Calendar.current.startOfDay(for: day) <= Calendar.current.startOfDay(for: .now) {
+                        Divider()
+                        Button {
+                            diaryMeal = meal
+                        } label: {
+                            ChoiceRow(title: store.eatenMeal(meal, date: day) ?? "记录实际用餐",
+                                      subtitle: store.eatenMeal(meal, date: day) == nil ? meal.rawValue : "已吃 · 点此修改",
+                                      icon: "fork.knife")
+                        }.buttonStyle(.plain)
+                    }
                 }
             }
         }
@@ -81,6 +92,12 @@ struct MealsView: View {
             }
         }
         .sheet(isPresented: $showSettings) { NavigationStack { DietSettings(profile: store.profile) } }
+        .sheet(item: $diaryMeal) { meal in
+            NavigationStack {
+                EatenMealEditor(meal: meal, day: day, saved: store.eatenMeal(meal, date: day),
+                                suggestion: store.selectedMeal(meal, date: day)?.name)
+            }
+        }
         .sheet(item: $delivery) { request in
             NavigationStack { MealDeliveryView(request: request) }
         }
@@ -89,6 +106,47 @@ struct MealsView: View {
                 NavigationStack { MealShopEditor(item: item, city: city, saved: store.data.mealShops?[city.rawValue]?[item.id]) }
             }
         }
+    }
+}
+
+private struct EatenMealEditor: View {
+    @EnvironmentObject private var store: FitnessStore
+    @Environment(\.dismiss) private var dismiss
+    let meal: Meal
+    let day: Date
+    let saved: String?
+    @State private var text: String
+    @State private var confirmingRemoval = false
+    @State private var message: String?
+
+    init(meal: Meal, day: Date, saved: String?, suggestion: String?) {
+        self.meal = meal
+        self.day = day
+        self.saved = saved
+        _text = State(initialValue: saved ?? suggestion ?? "")
+    }
+
+    var body: some View {
+        Screen {
+            Text(day.formatted(date: .long, time: .omitted)).foregroundStyle(Ink.muted)
+            TextField("实际吃了什么", text: $text, axis: .vertical)
+                .lineLimit(2...5).textFieldStyle(.roundedBorder)
+            if text.count > 120 { Text("最多可写 120 个字").foregroundStyle(Ink.warning) }
+            Button("保存用餐记录") { save(text) }.buttonStyle(ActionButton())
+                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || text.count > 120)
+            if saved != nil { Button("删除这餐记录", role: .destructive) { confirmingRemoval = true } }
+            if let message { Text(message).foregroundStyle(Ink.warning) }
+        }
+        .navigationTitle("记录" + meal.rawValue)
+        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
+        .confirmationDialog("删除这餐记录？", isPresented: $confirmingRemoval) {
+            Button("删除记录", role: .destructive) { save(nil) }
+        }
+    }
+
+    private func save(_ value: String?) {
+        if store.recordMeal(meal, date: day, description: value) { dismiss() }
+        else { message = store.storageError ?? "请检查日期和用餐内容。" }
     }
 }
 

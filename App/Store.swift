@@ -13,6 +13,7 @@ struct AppData: Codable {
     var clips: [TrainingClip]?
     var pendingPhoneClips: [TrainingClip]?
     var mealSelections: [String: String] = [:]
+    var mealDiary: [String: String]?
     var mealCity: MealCity?
     var mealShops: MealShopDirectory?
     var personalMovements: [LibraryMovement]?
@@ -672,6 +673,24 @@ final class FitnessStore: ObservableObject {
         guard choices.count > 1 else { return }
         let current = choices.firstIndex { $0.id == selectedMeal(meal, date: date)?.id } ?? 0
         mutate { $0.mealSelections[mealKey(meal, date)] = choices[(current + 1) % choices.count].id }
+    }
+
+    func eatenMeal(_ meal: Meal, date: Date) -> String? {
+        data.mealDiary?[mealKey(meal, date)]
+    }
+
+    @discardableResult
+    func recordMeal(_ meal: Meal, date: Date, description: String?) -> Bool {
+        let day = Calendar.current.startOfDay(for: date)
+        guard day <= Calendar.current.startOfDay(for: .now) else { return false }
+        let text = description?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let text, text.isEmpty || text.count > 120 { return false }
+        let key = mealKey(meal, date)
+        return mutate { state in
+            var entries = state.mealDiary ?? [:]
+            entries[key] = text
+            state.mealDiary = entries.isEmpty ? nil : entries
+        }
     }
 
     private func mealKey(_ meal: Meal, _ date: Date) -> String {
