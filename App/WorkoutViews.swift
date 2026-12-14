@@ -440,8 +440,13 @@ struct ReportView: View {
                                       icon: "figure.strengthtraining.traditional")
                         }.buttonStyle(.plain)
                         if let motion = clip.review, clip.pendingAnalysis == nil, clip.analysisFailure == nil {
-                            if let stop = motion.stopReason {
-                                Text(stop.guidance).font(.footnote).foregroundStyle(Ink.muted)
+                            if motion.stopReason != nil || motion.jointGapRange != nil {
+                                if let stop = motion.stopReason {
+                                    Text(stop.guidance).font(.footnote).foregroundStyle(Ink.muted)
+                                }
+                                NavigationLink(motion.reviewLink.label) {
+                                    ClipPlayer(url: store.clipURL(clip), startTime: motion.reviewLink.time)
+                                }
                             } else if motion.needsCoverageReview || !motion.hasUsableCoverage {
                                 Text("请回看并核对整组次数。下次拍摄前先试做一次，检查同侧关节是否全程入画。")
                                     .font(.footnote).foregroundStyle(Ink.muted)

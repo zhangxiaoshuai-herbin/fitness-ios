@@ -345,10 +345,20 @@ struct MotionReview: Codable, Equatable {
     var cycles: [ObservedCycle]?
     var stopReason: TrackingStop?
     var longestJointGap: Double?
+    var longestJointGapStart: Double?
+
+    var startsMidClip: Bool { start > 0.25 }
+
+    var jointGapRange: ClosedRange<Double>? {
+        guard needsCoverageReview, let gap = longestJointGap, gap >= 0.375,
+              let lower = longestJointGapStart, lower >= start, lower <= end, lower + gap <= end + 0.000_001 else { return nil }
+        return lower...min(end, lower + gap)
+    }
 
     var reviewLink: (label: String, time: Double) {
         if stopReason?.countsDisagree == true { return ("回看整组核对次数", 0) }
         if interrupted { return ("回看跟踪中断处", max(start, end - 1)) }
+        if let gap = jointGapRange { return ("回看关节不清处", max(start, gap.lowerBound - 1)) }
         return ("回看分析片段", start)
     }
 
@@ -406,6 +416,9 @@ struct MotionReview: Codable, Equatable {
         guard hasUsableCoverage else { return "有效画面不足，建议回看录像" }
         if needsCoverageReview {
             return completions.isEmpty ? "关节画面有缺失，本组次数待核对" : "可见片段确认 \(completions.count) 次，整组待核对"
+        }
+        if startsMidClip {
+            return completions.isEmpty ? "选定起点之后未识别到完整往返" : "选定起点之后识别到 \(completions.count) 次，片头待核对"
         }
         return completions.isEmpty ? "所选片段未识别到完整往返" : "所选片段识别到 \(completions.count) 次完整往返"
     }
@@ -528,6 +541,7 @@ struct JointCycleTrack {
     private var missingTimes: [Double] = []
     private var bentTimes: [Double] = []
     private(set) var longestGap = 0.0
+    private(set) var longestGapStart: Double?
     private var returnOnset: Double?
     private var returnPeak = 0.0
 
@@ -552,7 +566,10 @@ struct JointCycleTrack {
             missingTimes.append(time)
             let start = lastVisible ?? previousTime ?? time
             lastVisible = start
-            longestGap = max(longestGap, time - start)
+            if time - start > longestGap {
+                longestGap = time - start
+                longestGapStart = start
+            }
             jointMissing = true
             returnOnset = nil
             previousTime = time
@@ -622,7 +639,7 @@ struct BilateralMovementTrack {
         return MotionReview(start: start, end: end, completions: cycles.map(\.end),
                             visibleSamples: side.visible, samples: samples, interrupted: reason != nil,
                             processingSeconds: processingSeconds, cycles: cycles, stopReason: reason,
-                            longestJointGap: side.longestGap)
+                            longestJointGap: side.longestGap, longestJointGapStart: side.longestGapStart)
     }
 }
 

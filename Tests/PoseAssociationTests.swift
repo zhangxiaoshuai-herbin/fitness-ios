@@ -67,6 +67,42 @@ final class PoseAssociationTests: XCTestCase {
         XCTAssertFalse(result.needsCoverageReview)
     }
 
+    func testReportSeeksToLongestGapOnTheSideUsedForCounting() throws {
+        var track = BilateralMovementTrack()
+        let observed = LimbSample(angle: 160, score: 0.8)
+        let start = 3.0
+        for index in 0..<80 {
+            let missing = (16...18).contains(index) || (40...45).contains(index)
+            track.add(left: missing ? nil : observed, right: index < 60 ? nil : observed,
+                      at: start + Double(index) / 8)
+        }
+        let review = track.review(start: start, end: start + 79.0 / 8, samples: 80,
+                                  stop: nil, processingSeconds: 1)
+        let restored = try JSONDecoder().decode(MotionReview.self, from: JSONEncoder().encode(review))
+        XCTAssertEqual(restored.jointGapRange, 7.875...8.625)
+        XCTAssertEqual(restored.reviewLink.label, "回看关节不清处")
+        XCTAssertEqual(restored.reviewLink.time, 6.875)
+        var older = restored
+        older.longestJointGapStart = nil
+        let legacy = try JSONDecoder().decode(MotionReview.self, from: JSONEncoder().encode(older))
+        XCTAssertNil(legacy.jointGapRange)
+        XCTAssertEqual(legacy.reviewLink.time, start)
+        let stopped = track.review(start: start, end: 12, samples: 80, stop: .uncertainMatch, processingSeconds: 1)
+        XCTAssertNil(stopped.jointGapRange)
+        XCTAssertEqual(stopped.reviewLink.time, 11)
+    }
+
+    func testReportDistinguishesRepetitionsAfterALateStart() {
+        let partial = MotionReview(start: 3, end: 8, completions: [6], visibleSamples: 40,
+                                   samples: 40, interrupted: false)
+        XCTAssertTrue(partial.startsMidClip)
+        XCTAssertEqual(partial.headline, "选定起点之后识别到 1 次，片头待核对")
+        let complete = MotionReview(start: 0.125, end: 5, completions: [3], visibleSamples: 40,
+                                    samples: 40, interrupted: false)
+        XCTAssertFalse(complete.startsMidClip)
+        XCTAssertEqual(complete.headline, "所选片段识别到 1 次完整往返")
+    }
+
     func testMissingElbowCanPreserveAnObservedHoldButCannotSupplyAMissingTransition() {
         func count(_ angles: [Double?]) -> Int {
             var track = JointCycleTrack()

@@ -33,7 +33,14 @@ struct ClipAnalysisView: View {
                     Text("片段 \(stamp(review.start))–\(stamp(review.end)) · 关节可见 \(review.visibleSamples)/\(review.samples) 帧")
                         .font(.footnote).foregroundStyle(Ink.muted)
                     Text(review.stopReason?.guidance ?? (review.interrupted ? "跟踪到最后一次确认的位置。可回看中断处核对次数。" : "已分析至片段结尾。可回看录像核对次数。"))
-                    if review.needsCoverageReview {
+                    if review.startsMidClip {
+                        Text("片头至 \(stamp(review.start)) 未参与分析，核对整组次数时可从片头回看。")
+                            .font(.footnote).foregroundStyle(Ink.muted)
+                    }
+                    if let gap = review.jointGapRange {
+                        Text("关节连续不清的最长片段 · \(stamp(gap.lowerBound))–\(stamp(gap.upperBound))")
+                            .font(.footnote).foregroundStyle(Ink.warning)
+                    } else if review.needsCoverageReview {
                         Text("部分画面中关节位置不清，自动次数只覆盖能确认的往返。可回看整组并保存自己核对的次数。")
                             .font(.footnote).foregroundStyle(Ink.warning)
                     }
@@ -93,7 +100,7 @@ struct ClipAnalysisView: View {
                 Button(confirmed == nil ? "手动核对本段次数" : "修改核对次数") {
                     if let confirmed {
                         enteredCount = String(confirmed)
-                    } else if let review, review.start <= 0.25, review.hasUsableCoverage,
+                    } else if let review, !review.startsMidClip, review.hasUsableCoverage,
                               !review.interrupted, !review.needsCoverageReview {
                         enteredCount = String(review.completions.count)
                     } else {
