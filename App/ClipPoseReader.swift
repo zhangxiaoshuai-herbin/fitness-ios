@@ -226,7 +226,10 @@ struct ClipPoseReader {
         var frames = ClipFrameBatch(generator: generator, size: batchSize)
         var requested = seed.time + interval
         while requested < duration - 0.05 {
-            let decoded = try await frames.image(at: requested, before: duration - 0.05)
+            guard let decoded = try await frames.image(at: requested, before: duration - 0.05) else {
+                stopReason = .frameGap
+                break
+            }
             let continuity = FrameContinuity.check(previous: previous.time, requested: requested, actual: decoded.actualTime.seconds)
             if continuity == .gap { stopReason = .frameGap; break }
             if continuity == .repeated { requested += interval; continue }
@@ -236,7 +239,13 @@ struct ClipPoseReader {
                next.people.count <= 1, requested + 0.045 < duration - 0.05 {
                 // The prone torso can disappear or shrink to two shoulder points
                 // for one decode. Check the next frame without bypassing identity.
-                next = try await frame(requested + 0.045)
+                do {
+                    next = try await frame(requested + 0.045)
+                } catch let error as AVError where error.code == .noImageAtTime {
+                    try Task.checkCancellation()
+                    stopReason = .frameGap
+                    break
+                }
                 if FrameContinuity.check(previous: previous.time, requested: requested + 0.045, actual: next.time) == .gap {
                     stopReason = .frameGap
                     break
@@ -311,7 +320,7 @@ struct ClipFrameBatch {
         self.size = size
     }
 
-    mutating func image(at seconds: Double, before end: Double) async throws -> Frame {
+    mutating func image(at seconds: Double, before end: Double) async throws -> Frame? {
         try Task.checkCancellation()
         let requested = CMTime(seconds: seconds, preferredTimescale: 600)
         if size > 1 && (lastRequestedTick.map { requested.value > $0 } ?? true) {
@@ -334,6 +343,11 @@ struct ClipFrameBatch {
         if let cached = results.removeValue(forKey: requested.value) { return cached }
         // Some sparse or unusual timelines fail to decode a frame in a batch.
         // Preserve the single-request behavior for that timestamp.
-        return try await generator.image(at: requested)
+        do {
+            return try await generator.image(at: requested)
+        } catch let error as AVError where error.code == .noImageAtTime {
+            try Task.checkCancellation()
+            return nil
+        }
     }
 }

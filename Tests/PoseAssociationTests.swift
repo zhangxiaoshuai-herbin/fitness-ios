@@ -20,9 +20,9 @@ final class PoseAssociationTests: XCTestCase {
         }
         review.stopReason = .frameGap
         XCTAssertEqual(review.reviewLink.time, 7)
-        review.stopReason = nil
-        review.interrupted = false
-        XCTAssertEqual(review.reviewLink.time, 4)
+        let complete = MotionReview(start: 4, end: 8, completions: [], visibleSamples: 32,
+                                    samples: 32, interrupted: false)
+        XCTAssertEqual(complete.reviewLink.time, 4)
     }
 
     func testBenchArmSelectionUsesCoverageWithoutCombiningOrMaximizingCounts() {
