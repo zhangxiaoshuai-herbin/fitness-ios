@@ -38,6 +38,11 @@ final class RecordedMotionTests: XCTestCase {
                         completionWindows: [4.15...5.16])
     }
 
+    func testLegPressStopsWhenAnotherLifterCoversTheSeat() async throws {
+        try await check("legpress-occluded", station: .legPress, target: CGPoint(x: 0.28, y: 0.35),
+                        completionWindows: [], interruptedAt: 1.25...1.75)
+    }
+
     func testRotatedLegPressPoseMapsBackToVideoCoordinates() throws {
         let width = 160, height = 90
         let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,

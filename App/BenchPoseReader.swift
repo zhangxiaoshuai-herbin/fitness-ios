@@ -110,18 +110,27 @@ private struct StationPose {
         }
     }
 
-    func torso(lockedTo seed: StationPose?) -> CGPoint? {
+    func torso(lockedTo seed: StationPose?, legPress: Bool) -> CGPoint? {
         let core = [5, 6, 11, 12].map { joints[$0] }
         let clear = core.filter { $0.score >= 0.35 }.count >= 3 && core.allSatisfy { $0.score >= 0.17 }
         if !clear {
             // A lowered bar can obscure one shoulder. Both hips must still be
             // confidently on the originally selected bench at the same position.
-            guard let seed, max(joints[5].score, joints[6].score) >= 0.27,
-                  [11, 12].allSatisfy({ i in
+            guard let seed else { return nil }
+            let hipsStillVisible = max(joints[5].score, joints[6].score) >= 0.27 &&
+                  [11, 12].allSatisfy { i in
                       let hip = joints[i], original = seed.joints[i]
                       return hip.score >= 0.4 && original.score >= 0.4 &&
                           hypot(hip.point.x - original.point.x, hip.point.y - original.point.y) < 16
-                  }) else { return nil }
+                  }
+            // At the bottom of a leg press, the knees can overlap the hips.
+            // Keep both shoulders anchored to the selection and retain the hip and shirt checks downstream.
+            let shouldersStillVisible = legPress && [5,6].allSatisfy { i in
+                let shoulder = joints[i], original = seed.joints[i]
+                return min(shoulder.score, original.score) >= 0.35 &&
+                    hypot(shoulder.point.x-original.point.x, shoulder.point.y-original.point.y) <= 22
+            } && min(joints[11].score,joints[12].score) >= 0.25
+            guard hipsStillVisible || shouldersStillVisible else { return nil }
         }
         return CGPoint(x: core.map { $0.point.x }.reduce(0,+)/4, y: core.map { $0.point.y }.reduce(0,+)/4)
     }
@@ -269,7 +278,7 @@ extension ClipPoseReader {
             let issue: TrackingStop? = try autoreleasepool {
                 let rgba = time == seed.time ? seedPixels : try crop.pixels(input)
                 let pose = time == seed.time ? seedPose : try model.pose(rgba)
-                guard let torso = pose.torso(lockedTo: samples == 0 ? nil : seedPose) else {
+                guard let torso = pose.torso(lockedTo: samples == 0 ? nil : seedPose, legPress: usesLegPress) else {
                     if let trace {
                         let core = [5,6,11,12].map { String(describing: pose.joints[$0]) }
                         trace("station insufficient torso t=\(time), joints=\(core)")
