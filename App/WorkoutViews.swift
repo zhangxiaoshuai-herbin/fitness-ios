@@ -425,15 +425,15 @@ struct ReportView: View {
             if !clips.isEmpty {
                 Panel {
                     Text("录像分析").font(.headline)
-                    ForEach(clips) { clip in
+                    ForEach(Array(clips.enumerated()), id: \.element.id) { offset, clip in
                         NavigationLink {
                             if clip.recordedExerciseName != nil { ClipAnalysisView(clip: clip) }
                             else { ClipPlayer(url: store.clipURL(clip)) }
                         } label: {
-                            ChoiceRow(title: clip.station, subtitle: store.analysisLabel(for: clip),
+                            ChoiceRow(title: "第 \(clips.count - offset) 段 · \(clip.station)", subtitle: store.analysisLabel(for: clip),
                                       icon: "figure.strengthtraining.traditional")
                         }.buttonStyle(.plain)
-                        if let motion = clip.review {
+                        if let motion = clip.review, clip.pendingAnalysis == nil, clip.analysisFailure == nil {
                             if let stop = motion.stopReason {
                                 Text(stop.guidance).font(.footnote).foregroundStyle(Ink.muted)
                             } else if motion.needsCoverageReview || !motion.hasUsableCoverage {

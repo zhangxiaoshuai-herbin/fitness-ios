@@ -17,12 +17,18 @@ struct ClipAnalysisView: View {
     @State private var addingVideoSet = false
     @State private var enteredCount = ""
     private var confirmed: Int? { store.clips.first { $0.id == clip.id }?.confirmedRepetitions }
-    private var choosing: Bool { clip.canAnalyze && (review == nil || reselecting) }
+    private var failure: ClipAnalysisFailure? { store.clips.first { $0.id == clip.id }?.analysisFailure }
+    private var choosing: Bool {
+        clip.canAnalyze && (reselecting || failure == .choosePerson || (review == nil && failure?.retrySelection == nil))
+    }
     private var review: MotionReview? { store.clips.first { $0.id == clip.id }?.review }
     var body: some View {
         Screen {
             if let review {
                 Panel {
+                    if analyzing || queuePosition != nil || failure != nil {
+                        Text("上次完成的分析").font(.footnote).foregroundStyle(Ink.muted)
+                    }
                     Text(review.headline).font(.title2.bold())
                     Text("片段 \(stamp(review.start))–\(stamp(review.end)) · 关节可见 \(review.visibleSamples)/\(review.samples) 帧")
                         .font(.footnote).foregroundStyle(Ink.muted)
@@ -75,7 +81,9 @@ struct ClipAnalysisView: View {
                     }
                 }
             }
-            if let failure = store.analysisFailures[clip.id] { Text(failure).foregroundStyle(Ink.warning) }
+            if let warning = store.analysisFailures[clip.id] ?? failure?.message {
+                Text(warning).foregroundStyle(Ink.warning)
+            }
             Panel {
                 if let confirmed { Text("本人核对 · \(confirmed) 次").font(.headline) }
                 NavigationLink("回看整段录像") { ClipPlayer(url: store.clipURL(clip), startTime: 0) }
@@ -107,6 +115,10 @@ struct ClipAnalysisView: View {
             } else if let queuePosition {
                 Text("等候分析 · 排在第 \(queuePosition) 段").font(.headline)
                 Button("移出分析队列") { store.cancelAnalysis(for: clip.id) }.buttonStyle(ActionButton(prominent: false))
+            } else if failure?.retrySelection != nil && !reselecting {
+                Button("从上次选定的画面重试") { store.retryAnalysis(for: clip.id) }
+                    .buttonStyle(ActionButton())
+                Button("重新选择起点和训练者") { reselecting = true }.buttonStyle(ActionButton(prominent: false))
             } else if choosing {
                 Text("先找到准备动作的画面，点选自己的编号。应用跟踪选中的人，统计可见的伸展、弯曲及回位。结果供回看参考。")
                     .font(.subheadline)

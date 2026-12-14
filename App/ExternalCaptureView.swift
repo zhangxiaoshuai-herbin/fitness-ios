@@ -59,13 +59,12 @@ struct ExternalCaptureView: View {
             }
             if processing { ProgressView("正在整理静音录像…") }
             if !status.isEmpty { Text(status).font(.footnote).accessibilityLabel(status) }
-            if let saved {
+            if let saved, let current = store.clips.first(where: { $0.id == saved.id }) {
                 NavigationLink {
-                    if saved.recordedExerciseName != nil { ClipAnalysisView(clip: saved) }
-                    else { ClipPlayer(url: store.clipURL(saved)) }
+                    if current.recordedExerciseName != nil { ClipAnalysisView(clip: current) }
+                    else { ClipPlayer(url: store.clipURL(current)) }
                 } label: {
-                    ChoiceRow(title: saved.canAnalyze ? "选择训练者并分析" : store.analysisLabel(for: saved),
-                              subtitle: saved.station, icon: "film")
+                    ChoiceRow(title: current.station, subtitle: store.analysisLabel(for: current), icon: "film")
                 }
             }
         }

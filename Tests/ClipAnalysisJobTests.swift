@@ -3,6 +3,58 @@ import XCTest
 
 final class ClipAnalysisJobTests: XCTestCase {
     @MainActor
+    func testFailedAnalysisSurvivesRelaunchAndOnlyRetriesTheSelectedPerson() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let state = folder.appending(path: "state.json")
+        let store = FitnessStore(stateURL: state)
+        let movie = folder.appending(path: "movie.mov")
+        try Data([1]).write(to: movie)
+        XCTAssertTrue(store.saveClip(file: movie, station: GymStation.pushup.rawValue, workoutID: nil))
+        let clip = try XCTUnwrap(store.clips.first)
+        let oldReview = MotionReview(start: 0, end: 2, completions: [2], visibleSamples: 9, samples: 9, interrupted: false)
+        XCTAssertTrue(store.saveReview(oldReview, for: clip.id))
+        XCTAssertTrue(store.confirmRepetitions(3, for: clip.id))
+        let target = ClipAnalysisSelection(requestedTime: 1.25, frameTime: 1.27,
+                                           torso: TorsoLocation(center: CGPoint(x: 0.6, y: 0.4), span: 0.2),
+                                           queuedAt: Date(timeIntervalSince1970: 42))
+        XCTAssertTrue(store.enqueueAnalysis(for: clip.id, selection: target))
+        store.suspendPendingAnalyses()
+        let failed = try XCTUnwrap(store.startAnalysis(for: clip.id) { _ in throw CocoaError(.fileReadUnknown) })
+        await failed.value
+
+        let reopened = FitnessStore(stateURL: state)
+        reopened.resumePendingAnalyses()
+        XCTAssertNil(reopened.analyzingClip)
+        let saved = try XCTUnwrap(reopened.clips.first)
+        XCTAssertEqual(saved.analysisFailure?.retrySelection, target)
+        XCTAssertNil(saved.pendingAnalysis)
+        XCTAssertEqual(saved.review, oldReview)
+        XCTAssertEqual(saved.confirmedRepetitions, 3)
+        XCTAssertEqual(reopened.analysisLabel(for: saved), saved.analysisFailure?.message)
+        XCTAssertTrue(reopened.retryAnalysis(for: clip.id))
+        XCTAssertFalse(reopened.retryAnalysis(for: clip.id))
+        let retry = try XCTUnwrap(reopened.clips.first?.pendingAnalysis)
+        XCTAssertEqual(retry.torso, target.torso)
+        XCTAssertEqual(retry.frameTime, target.frameTime)
+        XCTAssertEqual(retry.requestedTime, target.requestedTime)
+        XCTAssertGreaterThan(retry.queuedAt, target.queuedAt)
+
+        reopened.suspendPendingAnalyses()
+        let lost = try XCTUnwrap(reopened.startAnalysis(for: clip.id) { _ in throw ClipSelectionLost() })
+        await lost.value
+        let afterLoss = FitnessStore(stateURL: state)
+        XCTAssertEqual(afterLoss.clips.first?.analysisFailure, .choosePerson)
+        XCTAssertFalse(afterLoss.retryAnalysis(for: clip.id))
+        XCTAssertTrue(afterLoss.enqueueAnalysis(for: clip.id, selection: target))
+        XCTAssertNil(afterLoss.clips.first?.analysisFailure)
+        afterLoss.cancelAnalysis(for: clip.id)
+        XCTAssertEqual(afterLoss.clips.first?.review, oldReview)
+        XCTAssertEqual(afterLoss.clips.first?.confirmedRepetitions, 3)
+    }
+
+    @MainActor
     func testSavedQueueRestartsInOrderAndHonorsCancellation() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

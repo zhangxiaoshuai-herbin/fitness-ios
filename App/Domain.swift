@@ -228,6 +228,25 @@ struct TrainingClip: Codable, Equatable, Identifiable {
     var review: MotionReview?
     var confirmedRepetitions: Int?
     var pendingAnalysis: ClipAnalysisSelection?
+    var analysisFailure: ClipAnalysisFailure?
+}
+
+enum ClipAnalysisFailure: Codable, Equatable {
+    case choosePerson
+    case processing(ClipAnalysisSelection?)
+
+    var retrySelection: ClipAnalysisSelection? {
+        if case let .processing(selection) = self { return selection }
+        return nil
+    }
+
+    var message: String {
+        switch self {
+        case .choosePerson: "无法确认上次选中的训练者，请重新点选本人。"
+        case .processing(nil): "这段录像分析中断，请重新选择起点。"
+        case .processing: "这段录像分析中断，可从上次选定的画面重试。"
+        }
+    }
 }
 
 struct ClipAnalysisSelection: Codable, Equatable {

@@ -347,10 +347,14 @@ final class FitnessStore: ObservableObject {
                 if !saveReview(result, for: id) { analysisFailures[id] = storageError ?? "分析结果保存失败，请重试。" }
             } catch {
                 if !Task.isCancelled, analysisToken == token {
-                    _ = clearPendingAnalysis(for: id)
-                    analysisFailures[id] = error is ClipSelectionLost
-                        ? "无法确认之前选中的训练者，请重新点选本人。"
-                        : "这一段未能分析完成，可重新选择起点后再试。"
+                    if let index = clips.firstIndex(where: { $0.id == id }) {
+                        let failure: ClipAnalysisFailure = error is ClipSelectionLost
+                            ? .choosePerson : .processing(clips[index].pendingAnalysis)
+                        if !mutate({
+                            $0.clips?[index].analysisFailure = failure
+                            $0.clips?[index].pendingAnalysis = nil
+                        }) { analysisFailures[id] = storageError ?? failure.message }
+                    }
                 }
             }
         }
@@ -365,8 +369,18 @@ final class FitnessStore: ObservableObject {
     func enqueueAnalysis(for id: UUID, selection: ClipAnalysisSelection) -> Bool {
         guard analyzingClip != id, queuedAnalysisPosition(for: id) == nil,
               let index = clips.firstIndex(where: { $0.id == id && $0.canAnalyze }),
-              mutate({ $0.clips?[index].pendingAnalysis = selection }) else { return false }
+              mutate({
+                  $0.clips?[index].pendingAnalysis = selection
+                  $0.clips?[index].analysisFailure = nil
+              }) else { return false }
         return enqueueSavedAnalysis(for: clips[index], selection: selection)
+    }
+
+    @discardableResult
+    func retryAnalysis(for id: UUID) -> Bool {
+        guard var selection = clips.first(where: { $0.id == id })?.analysisFailure?.retrySelection else { return false }
+        selection.queuedAt = .now
+        return enqueueAnalysis(for: id, selection: selection)
     }
 
     func resumePendingAnalyses() {
@@ -434,8 +448,8 @@ final class FitnessStore: ObservableObject {
         if analyzingClip == clip.id { return "正在分析 · " + analysisProgress.formatted(.percent.precision(.fractionLength(0))) }
         if let position = queuedAnalysisPosition(for: clip.id) { return "等候分析 · 排在第 \(position) 段" }
         if clip.pendingAnalysis != nil && analysisFailures[clip.id] == nil { return "已保存分析起点 · 等待恢复" }
+        if let failure = analysisFailures[clip.id] ?? clip.analysisFailure?.message { return failure }
         if let count = clip.confirmedRepetitions { return "本人核对 · \(count) 次" }
-        if let failure = analysisFailures[clip.id] { return failure }
         if clip.canAnalyze { return clip.review?.headline ?? "点选训练者，分析本段动作" }
         return clip.recordedExerciseName == nil ? "回看整段录像" : "回看并核对次数"
     }
@@ -445,6 +459,7 @@ final class FitnessStore: ObservableObject {
         return mutate {
             $0.clips?[index].review = review
             $0.clips?[index].pendingAnalysis = nil
+            $0.clips?[index].analysisFailure = nil
         }
     }
 
