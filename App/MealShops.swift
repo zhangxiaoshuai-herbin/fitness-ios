@@ -10,11 +10,32 @@ struct MealShop: Codable, Equatable {
     let url: String
 
     var destination: URL? {
-        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              let parts = URLComponents(string: url), parts.scheme?.lowercased() == "https",
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return Self.httpsURL(url)
+    }
+
+    private static func httpsURL(_ value: String) -> URL? {
+        guard let parts = URLComponents(string: value), parts.scheme?.lowercased() == "https",
               let host = parts.host, !host.isEmpty, parts.user == nil, parts.password == nil
         else { return nil }
         return parts.url
+    }
+
+    private static let shareLinks = try! NSRegularExpression(
+        pattern: #"https?://[^\s<>"“”「」『』【】，。！？；、（）]+"#, options: .caseInsensitive)
+
+    static func link(inShareText text: String) -> URL? {
+        let fullRange = NSRange(text.startIndex..<text.endIndex, in: text)
+        let candidates = shareLinks.matches(in: text, range: fullRange).compactMap { match -> String? in
+            guard let range = Range(match.range, in: text) else { return nil }
+            var value = String(text[range])
+            if range.lowerBound > text.startIndex,
+               text[text.index(before: range.lowerBound)] == "(", value.hasSuffix(")") { value.removeLast() }
+            return value
+        }
+        let unique = Set(candidates)
+        guard unique.count == 1, let value = unique.first else { return nil }
+        return httpsURL(value)
     }
 }
 

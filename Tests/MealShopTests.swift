@@ -2,6 +2,17 @@ import XCTest
 @testable import Fitness
 
 final class MealShopTests: XCTestCase {
+    func testShopShareTextPreservesDishAndRejectsAmbiguousLinks() {
+        let url = "https://shop.example/order?dish=42&from=share#menu"
+        for text in [url, "【哈尔滨门店】点这里：\(url)，进店点餐", "分享\n(\(url))", "\(url) \(url)"] {
+            XCTAssertEqual(MealShop.link(inShareText: text)?.absoluteString, url)
+        }
+        for text in ["只有口令", "http://shop.example", "https://user@shop.example",
+                     "\(url)\n另一家：https://other.example/order"] {
+            XCTAssertNil(MealShop.link(inShareText: text))
+        }
+    }
+
     func testUnlinkedMealHasAUsableSearchKeywordWithoutPersonalData() throws {
         let chicken = try XCTUnwrap(Menu.options.first { $0.id == "chicken" })
         XCTAssertEqual(MealShops.deliveryKeyword(for: chicken), "鸡腿饭")
