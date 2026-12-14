@@ -198,7 +198,7 @@ final class TrainingReviewTests: XCTestCase {
         XCTAssertEqual(review.rows.map(\.actual.amount), [0, 0, 10])
         XCTAssertEqual(review.rows[1].target?.amount, 50)
         XCTAssertNil(review.rows[2].target)
-        XCTAssertTrue(review.next?.contains("没有手动记组") == true)
+        XCTAssertEqual(review.next, "哑铃卧推原定 3 组，共 24 次 · 12 kg，本次没有记组。")
     }
 
     func testPreviousComparableSessionExcludesLaterRecordsAndKeepsLoadRangeAndUnits() throws {
