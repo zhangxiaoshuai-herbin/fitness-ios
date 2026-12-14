@@ -74,7 +74,8 @@ struct ClipPoseReader {
         generator.maximumSize = CGSize(width: 720, height: 720)
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = CMTime(seconds: 0.08, preferredTimescale: 600)
-        self.batchSize = batchSize ?? (station == GymStation.pushup.rawValue ? 8 : 1)
+        let batchDecode = station == GymStation.pushup.rawValue || station == GymStation.rack.rawValue
+        self.batchSize = batchSize ?? (batchDecode ? 8 : 1)
         usesBench = station == GymStation.bench.rawValue
         usesPulldown = station == GymStation.cable.rawValue
         let legPress = station == GymStation.legPress.rawValue

@@ -183,14 +183,18 @@ final class RecordedMotionTests: XCTestCase {
         add(attachment)
         print("FITNESS_RECORDED_MOTION \(name) expected=\(completionWindows.count) \(String(decoding: encoded, as: UTF8.self))")
         #if os(macOS)
-        if station == .pushup {
+        if station == .pushup || station == .rack {
             let sequential = ClipPoseReader(asset: asset, station: station.rawValue, batchSize: 1)
-            let baseline = try await sequential.analyze(seed: seed, index: chosen.index, duration: duration) { _ in }
-            XCTAssertEqual(review.cycles, baseline.cycles)
-            XCTAssertEqual(review.samples, baseline.samples)
-            XCTAssertEqual(review.visibleSamples, baseline.visibleSamples)
-            XCTAssertEqual(review.stopReason, baseline.stopReason)
-            print("FITNESS_DECODE_COMPARISON \(name) sequential=\(baseline.processingSeconds ?? 0) batch=\(review.processingSeconds ?? 0)")
+            var trace = [String]()
+            var baseline = try await sequential.analyze(seed: seed, index: chosen.index, duration: duration,
+                                                       trace: { trace.append($0) }) { _ in }
+            var batched = review
+            let serialSeconds = baseline.processingSeconds ?? 0, batchSeconds = batched.processingSeconds ?? 0
+            batched.processingSeconds = nil
+            baseline.processingSeconds = nil
+            XCTAssertEqual(batched, baseline, "批量读帧须保留完整动作报告和跟踪中断位置")
+            XCTAssertEqual(trace, steps, "两种读帧方式须跟踪同一帧中的同一训练者")
+            print("FITNESS_DECODE_COMPARISON \(name) sequential=\(serialSeconds) batch=\(batchSeconds)")
         }
         #endif
         if allowExplicitReview {
