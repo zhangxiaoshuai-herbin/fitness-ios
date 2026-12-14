@@ -6,13 +6,27 @@ import Vision
 /// network never chooses a new person or follows the most active region.
 struct StationCrop {
     let rect: CGRect // source pixels, top-left origin
+    private let rotation: CGFloat
 
     init(person: PosePerson, image: CGImage, pulldown: Bool, legPress: Bool) {
         let w = CGFloat(image.width), h = CGFloat(image.height)
         let extent = max(person.box.width * w, person.box.height * h)
+        var tilt: CGFloat = 0
         var height = min(h * 1.5, max(h * 0.30, extent * 5.6))
         var center = CGPoint(x: person.torso.center.x * w, y: (1 - person.torso.center.y) * h)
         if legPress {
+            // Present the reclined torso upright to the pose model. Fix this transform at selection.
+            let sides: [(VNHumanBodyPoseObservation.JointName, VNHumanBodyPoseObservation.JointName)] =
+                [(.leftShoulder, .leftHip), (.rightShoulder, .rightHip)]
+            var confidence: Float = 0.35
+            for (upper, lower) in sides {
+                guard let shoulder = person.joints[upper], let hip = person.joints[lower] else { continue }
+                let score = min(shoulder.confidence, hip.confidence)
+                let rise = (shoulder.location.y - hip.location.y) * h
+                guard score >= confidence, rise > 0 else { continue }
+                tilt = max(-.pi/3, min(.pi/3, atan2((shoulder.location.x-hip.location.x)*w, rise)))
+                confidence = score
+            }
             let names = legJointNames.flatMap { $0 } + [.leftShoulder, .rightShoulder]
             let points = names.compactMap { person.joints[$0] }.filter { $0.confidence >= 0.4 }
             let xs = points.map { $0.location.x * w }, ys = points.map { (1 - $0.location.y) * h }
@@ -43,13 +57,14 @@ struct StationCrop {
             }
         }
         let size = CGSize(width: height * 0.75, height: height)
+        rotation = tilt
         rect = CGRect(x: center.x - size.width/2, y: center.y - size.height/2, width: size.width, height: size.height)
     }
 
-    private init(rect: CGRect) { self.rect = rect }
+    private init(rect: CGRect, rotation: CGFloat) { self.rect = rect; self.rotation = rotation }
 
     func expandedForClippedJoints() -> Self {
-        StationCrop(rect: rect.insetBy(dx: -0.225 * rect.width, dy: -0.225 * rect.height))
+        StationCrop(rect: rect.insetBy(dx: -0.225 * rect.width, dy: -0.225 * rect.height), rotation: rotation)
     }
 
     func pixels(_ image: CGImage) throws -> [UInt8] {
@@ -61,6 +76,11 @@ struct StationCrop {
                                       bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
             else { throw CocoaError(.coderInvalidValue) }
             ctx.interpolationQuality = .low
+            if rotation != 0 {
+                ctx.translateBy(x: 96, y: 128)
+                ctx.rotate(by: rotation)
+                ctx.translateBy(x: -96, y: -128)
+            }
             ctx.draw(image, in: CGRect(x: -rect.minX * scale, y: 256 + (rect.minY - CGFloat(image.height)) * scale,
                                        width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale))
         }
@@ -68,8 +88,11 @@ struct StationCrop {
     }
 
     func normalized(_ point: CGPoint, image: CGImage) -> CGPoint {
-        CGPoint(x: (rect.minX + point.x * rect.width/192) / CGFloat(image.width),
-                y: 1 - (rect.minY + point.y * rect.height/256) / CGFloat(image.height))
+        let dx = point.x-96, dy = point.y-128
+        let x = 96 + cos(rotation)*dx - sin(rotation)*dy
+        let y = 128 + sin(rotation)*dx + cos(rotation)*dy
+        return CGPoint(x: (rect.minX + x * rect.width/192) / CGFloat(image.width),
+                       y: 1 - (rect.minY + y * rect.height/256) / CGFloat(image.height))
     }
 }
 
