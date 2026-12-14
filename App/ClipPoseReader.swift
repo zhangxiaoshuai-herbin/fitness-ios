@@ -62,13 +62,15 @@ struct ClipSelectionLost: Error {}
 struct ClipPoseReader {
     let generator: AVAssetImageGenerator
     let batchSize: Int
+    let parallelVision: Bool
     let usesKnee: Bool
     let usesBench: Bool
     let usesPulldown: Bool
     let usesPushup: Bool
     let usesLegPress: Bool
 
-    init(asset: AVAsset, station: String, batchSize: Int? = nil) {
+    init(asset: AVAsset, station: String, batchSize: Int? = nil, parallelVision: Bool = true) {
+        self.parallelVision = parallelVision
         generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 720, height: 720)
@@ -234,9 +236,9 @@ struct ClipPoseReader {
             if continuity == .gap { stopReason = .frameGap; break }
             if continuity == .repeated { requested += interval; continue }
             var frameRequest = requested
-            var next = try detectPose(image: decoded.image, time: decoded.actualTime.seconds)
-            var follow = try match(from: previous, index: previousIndex, to: next)
-            if usesPushup, follow.index == nil, previous.people.count == 1,
+            var (next, optical) = try await followFrame(decoded, from: previous, index: previousIndex)
+            var match = successor(from: previous, index: previousIndex, to: next, optical: optical)
+            if usesPushup, match == nil, previous.people.count == 1,
                next.people.count <= 1, requested + 0.045 < duration - 0.05 {
                 // The prone torso can disappear or shrink to two shoulder points
                 // for one decode. Check the next frame without bypassing identity.
@@ -252,19 +254,21 @@ struct ClipPoseReader {
                     stopReason = .frameGap
                     break
                 }
-                follow = try match(from: previous, index: previousIndex, to: next)
+                if next.time > previous.time {
+                    optical = try trackingObservation(from: previous, index: previousIndex, to: next.image)
+                    match = successor(from: previous, index: previousIndex, to: next, optical: optical)
+                }
             }
             requested += interval
             try Task.checkCancellation()
             guard next.time > previous.time else { continue }
-            let tracked = follow.optical, match = follow.index
             if let trace {
                 let centers = next.people.map { String(describing: $0.torso.center) + " span=" + String(describing: $0.torso.span) }
-                trace("time=\(next.time) previous=\(previous.people[previousIndex].torso.center) confidence=\(tracked?.confidence ?? 0) tracked=\(String(describing: tracked?.boundingBox)) candidates=\(centers) chosen=\(String(describing: match))")
+                trace("time=\(next.time) previous=\(previous.people[previousIndex].torso.center) confidence=\(optical?.confidence ?? 0) tracked=\(String(describing: optical?.boundingBox)) candidates=\(centers) chosen=\(String(describing: match))")
             }
             guard let match else {
                 if next.people.isEmpty { stopReason = .personMissing }
-                else if (tracked?.confidence ?? 0) < 0.6 { stopReason = .weakTrack }
+                else if (optical?.confidence ?? 0) < 0.6 { stopReason = .weakTrack }
                 else { stopReason = .uncertainMatch }
                 break
             }
@@ -281,17 +285,27 @@ struct ClipPoseReader {
                                processingSeconds: ProcessInfo.processInfo.systemUptime - started, usesKnee: usesKnee)
     }
 
-    private func match(from previous: PoseFrame, index: Int, to next: PoseFrame) throws
-        -> (index: Int?, optical: VNDetectedObjectObservation?) {
-        guard next.time > previous.time else { return (nil, nil) }
-        let optical = try trackingObservation(from: previous, index: index, to: next)
-        guard let optical, optical.confidence >= 0.6 else { return (nil, optical) }
-        return (previous.association.successor(of: index, in: next.association, tracked: optical.boundingBox), optical)
+    private func followFrame(_ decoded: ClipFrameBatch.Frame, from previous: PoseFrame, index: Int) async throws
+        -> (PoseFrame, VNDetectedObjectObservation?) {
+        // Both requests read the same immutable frame; identity is decided only after both finish.
+        if parallelVision {
+            async let optical = trackingObservation(from: previous, index: index, to: decoded.image)
+            let pose = try detectPose(image: decoded.image, time: decoded.actualTime.seconds)
+            return (pose, try await optical)
+        }
+        let pose = try detectPose(image: decoded.image, time: decoded.actualTime.seconds)
+        return (pose, try trackingObservation(from: previous, index: index, to: decoded.image))
+    }
+
+    private func successor(from previous: PoseFrame, index: Int, to next: PoseFrame,
+                           optical: VNDetectedObjectObservation?) -> Int? {
+        guard let optical, optical.confidence >= 0.6 else { return nil }
+        return previous.association.successor(of: index, in: next.association, tracked: optical.boundingBox)
     }
 
     // Start each optical match on the last torso confirmed by both Vision requests.
     // Carrying the optical rectangle indefinitely lets it drift onto stationary equipment.
-    private func trackingObservation(from previous: PoseFrame, index: Int, to next: PoseFrame) throws -> VNDetectedObjectObservation? {
+    private func trackingObservation(from previous: PoseFrame, index: Int, to image: CGImage) throws -> VNDetectedObjectObservation? {
         try autoreleasepool {
             let box = previous.people[index].box
             let seed = VNDetectedObjectObservation(boundingBox: box)
@@ -301,7 +315,7 @@ struct ClipPoseReader {
             try sequence.perform([tracker], on: previous.image)
             guard let initial = tracker.results?.first as? VNDetectedObjectObservation else { return nil }
             tracker.inputObservation = initial
-            try sequence.perform([tracker], on: next.image)
+            try sequence.perform([tracker], on: image)
             return tracker.results?.first as? VNDetectedObjectObservation
         }
     }
