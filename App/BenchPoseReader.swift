@@ -151,7 +151,7 @@ private struct StationPose {
         }
     }
 
-    func torso(lockedTo seed: StationPose?, legPress: Bool) -> CGPoint? {
+    func torso(lockedTo seed: StationPose?, previous: StationPose?, legPress: Bool) -> CGPoint? {
         let core = [5, 6, 11, 12].map { joints[$0] }
         let clear = core.filter { $0.score >= 0.35 }.count >= 3 && core.allSatisfy { $0.score >= 0.17 }
         if !clear {
@@ -165,11 +165,13 @@ private struct StationPose {
                           hypot(hip.point.x - original.point.x, hip.point.y - original.point.y) < 16
                   }
             // At the bottom of a leg press, the knees can overlap the hips.
-            // Keep both shoulders anchored to the selection and retain the hip and shirt checks downstream.
+            // Require both shoulders to continue from the preceding accepted pose. The seat and
+            // shirt are independently checked against the original selection on every frame.
             let shouldersStillVisible = legPress && [5,6].allSatisfy { i in
-                let shoulder = joints[i], original = seed.joints[i]
-                return min(shoulder.score, original.score) >= 0.35 &&
-                    hypot(shoulder.point.x-original.point.x, shoulder.point.y-original.point.y) <= 22
+                guard let prior = previous?.joints[i] else { return false }
+                let shoulder = joints[i]
+                return min(shoulder.score, prior.score) >= 0.35 &&
+                    hypot(shoulder.point.x-prior.point.x, shoulder.point.y-prior.point.y) <= 16
             } && max(joints[11].score,joints[12].score) >= 0.3 && min(joints[11].score,joints[12].score) >= 0.17
             guard hipsStillVisible || shouldersStillVisible else { return nil }
         }
@@ -313,6 +315,7 @@ extension ClipPoseReader {
         var samples = 0, end = seed.time, stop: TrackingStop?
         var anchor: CGPoint?, appearance: BenchAppearance?
         var seatedSeed: SeatedAppearance?, seatedPrevious: SeatedAppearance?
+        var previousPose: StationPose?
         trace?("station crop in source pixels=\(crop.rect), dimensions=\(seed.image.width)x\(seed.image.height)")
         var requested = seed.time
         var frames = ClipFrameBatch(generator: generator, size: 1)
@@ -334,17 +337,17 @@ extension ClipPoseReader {
             let issue: TrackingStop? = try autoreleasepool {
                 let rgba = time == seed.time ? seedPixels : try crop.pixels(input)
                 var pose = time == seed.time ? seedPose : try model.pose(rgba)
-                if usesLegPress && time != seed.time && (pose.strongestLeg < 0.45 || pose.torso(lockedTo: seedPose, legPress: true) == nil) {
+                if usesLegPress && time != seed.time && (pose.strongestLeg < 0.45 || pose.torso(lockedTo: seedPose, previous: previousPose, legPress: true) == nil) {
                     let alternate = try model.pose(oriented.pixels(input))
                     let mapped = StationPose(joints: alternate.joints.map {
                         StationJoint(point: oriented.originalPoint($0.point), score: $0.score)
                     })
                     if mapped.strongestLeg > pose.strongestLeg, mapped.sameTorso(as: pose),
-                       mapped.torso(lockedTo: seedPose, legPress: true) != nil {
+                       mapped.torso(lockedTo: seedPose, previous: previousPose, legPress: true) != nil {
                         pose = mapped
                     }
                 }
-                guard let torso = pose.torso(lockedTo: samples == 0 ? nil : seedPose, legPress: usesLegPress) else {
+                guard let torso = pose.torso(lockedTo: samples == 0 ? nil : seedPose, previous: previousPose, legPress: usesLegPress) else {
                     if let trace {
                         let core = [5,6,11,12].map { String(describing: pose.joints[$0]) }
                         trace("station insufficient torso t=\(time), joints=\(core)")
@@ -400,6 +403,7 @@ extension ClipPoseReader {
                 if overOwner.count > 1 { return .uncertainMatch }
                 if usesBench, let box = overOwner.first, box.maxY > owner.y + crop.rect.height/CGFloat(input.height)*0.45,
                    box.height > crop.rect.height/CGFloat(input.height)*0.8 { return .uncertainMatch }
+                previousPose = pose
                 movement.add(left: left, right: right, at: time)
                 samples += 1
                 end = time
