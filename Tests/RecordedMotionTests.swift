@@ -183,6 +183,24 @@ final class RecordedMotionTests: XCTestCase {
         add(attachment)
         print("FITNESS_RECORDED_MOTION \(name) expected=\(completionWindows.count) \(String(decoding: encoded, as: UTF8.self))")
         #if os(macOS)
+        if station == .rack || station == .pushup {
+            let accurate = ClipPoseReader(asset: asset, station: station.rawValue, fastSinglePersonTracking: false)
+            var trace = [String]()
+            var baseline = try await accurate.analyze(seed: seed, index: chosen.index, duration: duration,
+                                                     trace: { trace.append($0) }) { _ in }
+            var candidate = review
+            let oldTime = baseline.processingSeconds ?? 0, newTime = candidate.processingSeconds ?? 0
+            candidate.processingSeconds = nil
+            baseline.processingSeconds = nil
+            XCTAssertEqual(candidate, baseline, "逐次计数、遮挡和中断前的报告须一致")
+            func selections(_ lines: [String]) -> [String] {
+                lines.filter { $0.hasPrefix("time=") }.map {
+                    String($0.prefix(while: { $0 != " " })) + " " + ($0.components(separatedBy: " chosen=").last ?? "")
+                }
+            }
+            XCTAssertEqual(selections(steps), selections(trace), "每帧选中的训练者须一致")
+            print("FITNESS_TRACKING_COMPARISON \(name) accurate=\(oldTime) candidate=\(newTime)")
+        }
         if station == .pushup {
             let sequential = ClipPoseReader(asset: asset, station: station.rawValue, batchSize: 1)
             let baseline = try await sequential.analyze(seed: seed, index: chosen.index, duration: duration) { _ in }

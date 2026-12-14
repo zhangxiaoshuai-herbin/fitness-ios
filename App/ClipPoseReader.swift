@@ -62,13 +62,15 @@ struct ClipSelectionLost: Error {}
 struct ClipPoseReader {
     let generator: AVAssetImageGenerator
     let batchSize: Int
+    let fastSinglePersonTracking: Bool
     let usesKnee: Bool
     let usesBench: Bool
     let usesPulldown: Bool
     let usesPushup: Bool
     let usesLegPress: Bool
 
-    init(asset: AVAsset, station: String, batchSize: Int? = nil) {
+    init(asset: AVAsset, station: String, batchSize: Int? = nil, fastSinglePersonTracking: Bool = true) {
+        self.fastSinglePersonTracking = fastSinglePersonTracking
         generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 720, height: 720)
@@ -284,19 +286,31 @@ struct ClipPoseReader {
     private func match(from previous: PoseFrame, index: Int, to next: PoseFrame) throws
         -> (index: Int?, optical: VNDetectedObjectObservation?) {
         guard next.time > previous.time else { return (nil, nil) }
-        let optical = try trackingObservation(from: previous, index: index, to: next)
+        let before = previous.association, after = next.association
+        if fastSinglePersonTracking, before.torsos.count == 1, after.torsos.count == 1 {
+            let old = before.torsos[0], new = after.torsos[0]
+            let shift = hypot(new.center.x - old.center.x, new.center.y - old.center.y)
+            if old.span > 0, shift < old.span * 0.15, abs(new.span - old.span) < old.span * 0.15,
+               let quick = try? trackingObservation(from: previous, index: index, to: next, level: .fast),
+               quick.confidence >= 0.8, before.successor(of: index, in: after, tracked: quick.boundingBox) == 0 {
+                return (0, quick)
+            }
+        }
+        try Task.checkCancellation()
+        let optical = try trackingObservation(from: previous, index: index, to: next, level: .accurate)
         guard let optical, optical.confidence >= 0.6 else { return (nil, optical) }
-        return (previous.association.successor(of: index, in: next.association, tracked: optical.boundingBox), optical)
+        return (before.successor(of: index, in: after, tracked: optical.boundingBox), optical)
     }
 
     // Start each optical match on the last torso confirmed by both Vision requests.
     // Carrying the optical rectangle indefinitely lets it drift onto stationary equipment.
-    private func trackingObservation(from previous: PoseFrame, index: Int, to next: PoseFrame) throws -> VNDetectedObjectObservation? {
+    private func trackingObservation(from previous: PoseFrame, index: Int, to next: PoseFrame,
+                                     level: VNRequestTrackingLevel) throws -> VNDetectedObjectObservation? {
         try autoreleasepool {
             let box = previous.people[index].box
             let seed = VNDetectedObjectObservation(boundingBox: box)
             let tracker = VNTrackObjectRequest(detectedObjectObservation: seed)
-            tracker.trackingLevel = .accurate
+            tracker.trackingLevel = level
             let sequence = VNSequenceRequestHandler()
             try sequence.perform([tracker], on: previous.image)
             guard let initial = tracker.results?.first as? VNDetectedObjectObservation else { return nil }
