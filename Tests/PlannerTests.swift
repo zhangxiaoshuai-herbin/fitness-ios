@@ -4,7 +4,7 @@ import XCTest
 final class PlannerTests: XCTestCase {
     func testBundledLibrarySearchUnitsAndLoggedVolume() throws {
         let moves = LibraryMovement.all
-        XCTAssertGreaterThanOrEqual(moves.count, 400)
+        XCTAssertGreaterThanOrEqual(moves.count, 520)
         XCTAssertEqual(moves.first { $0.matches("山羊挺身") }?.name, "罗马椅背伸")
         XCTAssertEqual(moves.first { $0.matches("sled push") }?.exercise.unit, "秒")
         XCTAssertEqual(Set(moves.map { LibraryMovement.nameKey($0.name) }).count, moves.count)
@@ -39,6 +39,13 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(vSquat?.exercise.unit, "次")
         XCTAssertEqual(LibraryMovement.ranked(moves, query: "RKC plank").first?.exercise.unit, "秒")
         XCTAssertEqual(LibraryMovement.ranked(moves, query: "公路骑行").first?.exercise.unit, "分钟")
+        XCTAssertEqual(LibraryMovement.ranked(moves, query: "４５°腿举").first?.name, "腿举")
+        XCTAssertEqual(LibraryMovement.ranked(moves, query: "六角杠硬拉").first?.name, "陷阱杠硬拉")
+        XCTAssertEqual(LibraryMovement.ranked(moves, query: "辅助器下压").first?.name, "辅助双杠臂屈伸")
+        XCTAssertEqual(LibraryMovement.ranked(moves, query: "坐姿下压机").first?.name, "坐姿臂屈伸下压")
+        XCTAssertEqual(LibraryMovement.ranked(moves, query: "史密斯臀桥").first?.name, "史密斯臀桥")
+        XCTAssertEqual(LibraryMovement.ranked(moves, query: "bear hover").first?.exercise.unit, "秒")
+        XCTAssertEqual(LibraryMovement.ranked(moves, query: "spin bike intervals").first?.exercise.unit, "分钟")
     }
     func testRepRequiresACompleteCycleAndDoesNotBridgeMissingJoints() {
         var cycle = MovementCycle()
