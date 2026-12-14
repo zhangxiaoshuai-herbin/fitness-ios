@@ -90,4 +90,31 @@ final class PhoneRecordingRecoveryTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: bad.path))
         XCTAssertTrue(FitnessStore(stateURL: state).pendingPhoneClips(for: nil).isEmpty)
     }
+
+    @MainActor
+    func testMovieWithHeadersButUndecodableSamplesStaysAvailableForRecovery() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = FitnessStore(stateURL: root.appending(path: "state.json"))
+        let file = try XCTUnwrap(store.reservePhoneClip(station: "深蹲架", workoutID: nil))
+        let sample = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "phone-interrupted", withExtension: "mov"))
+        var data = try Data(contentsOf: sample)
+        var offset = 0
+        while offset + 8 <= data.count {
+            let length = data[offset..<offset+4].reduce(0) { $0 * 256 + Int($1) }
+            XCTAssertGreaterThanOrEqual(length, 8)
+            guard length >= 8 else { return }
+            let end = min(offset + length, data.count)
+            if String(decoding: data[offset+4..<offset+8], as: UTF8.self) == "mdat" {
+                data.resetBytes(in: offset+8..<end)
+            }
+            offset = end
+        }
+        try data.write(to: file)
+        let recovered = await store.finishPhoneClip(at: file)
+        XCTAssertNil(recovered)
+        XCTAssertTrue(store.clips.isEmpty)
+        XCTAssertEqual(store.pendingPhoneClips(for: nil).count, 1)
+        XCTAssertEqual(try Data(contentsOf: file), data)
+    }
 }
