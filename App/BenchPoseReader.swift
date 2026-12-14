@@ -238,26 +238,40 @@ private struct BenchAppearance {
 /// color distribution inside its moving shoulder-to-hip quadrilateral.
 private struct SeatedAppearance {
     let histogram: [Double]
+    let shirtColors: [UInt8]
     let hips: CGPoint
-    init?(_ rgba: [UInt8], pose: StationPose) {
+    init?(_ rgba: [UInt8], pose: StationPose, legPress: Bool) {
         let p = pose.joints.map(\.point)
         hips = CGPoint(x: (p[11].x+p[12].x)/2, y: (p[11].y+p[12].y)/2)
         var counts = [Double](repeating: 0, count: 24)
+        var channels = [[UInt8]](repeating: [], count: 3)
         for row in 0..<9 {
-            let a = CGFloat(0.18 + Double(row)*0.08)
+            // On a leg press the knees can cover the lower shirt as the sled comes down.
+            let a = legPress ? CGFloat(0.10 + Double(row)*0.35/8) : CGFloat(0.18 + Double(row)*0.08)
             for col in 0..<9 {
                 let b = CGFloat(0.18 + Double(col)*0.08)
                 let left = CGPoint(x: p[5].x*(1-a)+p[11].x*a, y: p[5].y*(1-a)+p[11].y*a)
                 let right = CGPoint(x: p[6].x*(1-a)+p[12].x*a, y: p[6].y*(1-a)+p[12].y*a)
                 let x = Int((left.x*(1-b)+right.x*b).rounded()), y = Int((left.y*(1-b)+right.y*b).rounded())
                 guard (0..<192).contains(x), (0..<256).contains(y) else { return nil }
-                for c in 0..<3 { counts[c*8 + Int(rgba[(y*192+x)*4+c])/32] += 1 }
+                for c in 0..<3 {
+                    let value = rgba[(y*192+x)*4+c]
+                    if legPress { channels[c].append(value) }
+                    else { counts[c*8 + Int(value)/32] += 1 }
+                }
             }
         }
         histogram = counts.map { sqrt($0/243) }
+        shirtColors = channels.flatMap { $0.sorted() }
     }
 
-    func distance(to other: Self) -> Double { 1 - zip(histogram, other.histogram).reduce(0) { $0 + $1.0*$1.1 } }
+    func distance(to other: Self) -> Double {
+        if !shirtColors.isEmpty {
+            let difference = zip(shirtColors, other.shirtColors).reduce(0) { $0 + abs(Int($1.0)-Int($1.1)) }
+            return Double(difference) / Double(shirtColors.count * 255)
+        }
+        return 1 - zip(histogram, other.histogram).reduce(0) { $0 + $1.0*$1.1 }
+    }
 }
 
 extension ClipPoseReader {
@@ -314,13 +328,14 @@ extension ClipPoseReader {
                     trace("station frame t=\(time) torso=\(torso), left=\(String(describing: left)), right=\(String(describing: right))")
                 }
                 if usesPulldown || usesLegPress {
-                    guard let current = SeatedAppearance(rgba, pose: pose) else { return .personMissing }
+                    guard let current = SeatedAppearance(rgba, pose: pose, legPress: usesLegPress) else { return .personMissing }
                     if let anchor, let seatedSeed, let seatedPrevious {
-                        guard hypot(torso.x-anchor.x, torso.y-anchor.y) <= 24,
+                        let step = hypot(current.hips.x-seatedPrevious.hips.x, current.hips.y-seatedPrevious.hips.y)
+                        guard hypot(torso.x-anchor.x, torso.y-anchor.y) <= (usesLegPress ? 32 : 24),
                               hypot(current.hips.x-seatedSeed.hips.x, current.hips.y-seatedSeed.hips.y) <= 32,
-                              (current.distance(to: seatedPrevious) < 0.18 ||
-                               (usesLegPress && current.distance(to: seatedSeed) < 0.10)),
-                              current.distance(to: seatedSeed) < 0.60
+                              !usesLegPress || step <= 14,
+                              current.distance(to: seatedPrevious) < (usesLegPress ? 0.24 : 0.18),
+                              current.distance(to: seatedSeed) < (usesLegPress ? 0.24 : 0.60)
                         else {
                             trace?("station seated identity at \(time): torso=\(torso), anchor=\(anchor), pelvis=\(current.hips), seed pelvis=\(seatedSeed.hips), appearance change=\(current.distance(to: seatedPrevious)), from seed=\(current.distance(to: seatedSeed))")
                             return .weakTrack
