@@ -2,6 +2,21 @@ import XCTest
 @testable import Fitness
 
 final class PoseAssociationTests: XCTestCase {
+    func testFarKneeMissingDuringTheBendCannotContradictTheVisibleReturn() {
+        func review(missingAt index: Int?, farKneeBent: Bool = false) -> MotionReview {
+            var track = BilateralMovementTrack()
+            for i in 0..<24 {
+                let angle = (8...12).contains(i) ? 85.0 : 165.0
+                let farAngle = farKneeBent && i == 8 ? 90.0 : 165.0
+                track.add(left: (angle, 0.9), right: i == index ? nil : (farAngle, 0.8), at: Double(i)/8)
+            }
+            return track.review(start: 0, end: 2.875, samples: 24, stop: nil, processingSeconds: 0, usesKnee: true)
+        }
+        XCTAssertEqual(review(missingAt: nil).stopReason, .inconsistentLegs)
+        XCTAssertEqual(review(missingAt: 20).stopReason, .inconsistentLegs)
+        XCTAssertEqual(review(missingAt: 9).stopReason, .inconsistentLegs)
+        XCTAssertEqual(review(missingAt: 9, farKneeBent: true).completions.count, 1)
+    }
     func testTrackingCannotBridgeMissingFramesOrAnExtendedFreeze() {
         XCTAssertEqual(FrameContinuity.check(previous: 2, requested: 2.125, actual: 2), .repeated)
         XCTAssertEqual(FrameContinuity.check(previous: 2, requested: 2.25, actual: 2.255), .advance)

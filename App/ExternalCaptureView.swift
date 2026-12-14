@@ -8,7 +8,6 @@ struct ExternalCaptureView: View {
     let workoutID: UUID?
     @EnvironmentObject private var store: FitnessStore
     @Environment(\.openURL) private var openURL
-    @State private var text = ""
     @State private var scanning = false
     @State private var browsing = false
     @State private var picking = false
@@ -34,11 +33,15 @@ struct ExternalCaptureView: View {
                 Button(source == .gym ? "扫描工位二维码" : "扫描设备二维码") {
                     Task { await startScan() }
                 }.buttonStyle(ActionButton())
-                DisclosureGroup("使用连接链接") {
-                    TextField("粘贴设备屏幕上的连接链接", text: $text)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                        .submitLabel(.go).onSubmit { if accept(text) { browsing = true } }
-                    Button("打开取景") { if accept(text) { browsing = true } }.disabled(text.isEmpty)
+                HStack {
+                    Text("已复制设备链接？").font(.subheadline)
+                    Spacer()
+                    PasteButton(payloadType: String.self) { values in
+                        if let link = values.first, accept(link) { browsing = true }
+                    }
+                    .labelStyle(.titleAndIcon)
+                    .accessibilityLabel("粘贴设备链接")
+                    .accessibilityIdentifier("station.pasteInvitation")
                 }
                 if source == .owned {
                     DisclosureGroup("设备怎样显示二维码？") {
@@ -88,34 +91,41 @@ struct ExternalCaptureView: View {
                     .toolbar { Button("取消") { scanning = false } }
             }
         }
-        .fullScreenCover(isPresented: $browsing, onDismiss: { invitation = nil; text = "" }) {
+        .onChange(of: browsing) { _, open in
+            if !open { invitation = nil }
+        }
+        .navigationDestination(isPresented: $browsing) {
             if let invitation {
-                NavigationStack {
-                    VStack(spacing: 0) {
-                        if !browserProblem.isEmpty {
-                            Text(browserProblem).font(.footnote).padding(8)
+                VStack(spacing: 0) {
+                    if !browserProblem.isEmpty {
+                        Text(browserProblem).font(.footnote).padding(8)
+                    }
+                    if processing { ProgressView("正在保存本组录像…") }
+                    StationBrowser(invitation: exercise.captureURL(invitation)) { url in
+                        receive(url, temporary: true)
+                    } problem: { browserProblem = $0 }
+                    .allowsHitTesting(!processing)
+                }.navigationTitle("工位取景").navigationBarTitleDisplayMode(.inline)
+                    .navigationBarBackButtonHidden(true)
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        Button("退出工位") { browsing = false }
+                            .buttonStyle(ActionButton(prominent: false))
+                            .disabled(processing)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .background(Ink.surface)
+                    }
+                    .toolbar {
+                        ToolbarItem(placement: .primaryAction) {
+                            SwiftUI.Menu {
+                                Button("改用 Safari 打开") {
+                                    browsing = false
+                                    openURL(exercise.captureURL(invitation))
+                                }
+                            } label: { Label("其他打开方式", systemImage: "ellipsis.circle") }
+                            .disabled(processing)
                         }
-                        if processing { ProgressView("正在保存本组录像…") }
-                        StationBrowser(invitation: exercise.captureURL(invitation)) { url in
-                            receive(url, temporary: true)
-                        } problem: { browserProblem = $0 }
-                        .allowsHitTesting(!processing)
-                    }.navigationTitle("工位取景").navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("退出工位") { browsing = false }.disabled(processing)
-                            }
-                            ToolbarItem(placement: .primaryAction) {
-                                SwiftUI.Menu {
-                                    Button("改用 Safari 打开") {
-                                        browsing = false
-                                        openURL(exercise.captureURL(invitation))
-                                    }
-                                } label: { Label("其他打开方式", systemImage: "ellipsis.circle") }
-                                .disabled(processing)
-                            }
-                        }
-                }
+                    }
             }
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.movie], allowsMultipleSelection: false) { result in

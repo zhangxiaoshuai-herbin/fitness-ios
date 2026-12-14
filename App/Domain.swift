@@ -415,6 +415,8 @@ struct JointCycleTrack {
     private var lastVisible: Double?
     private var lastAngle: Double?
     private var jointMissing = false
+    private var missingTimes: [Double] = []
+    private var bentTimes: [Double] = []
     private(set) var longestGap = 0.0
     private var returnOnset: Double?
     private var returnPeak = 0.0
@@ -431,10 +433,12 @@ struct JointCycleTrack {
                 jointMissing = false
             }
             visible += 1
+            if value.angle <= 105 { bentTimes.append(time) }
             confidenceSum += value.score
             lastVisible = time
             lastAngle = value.angle
         } else {
+            missingTimes.append(time)
             let start = lastVisible ?? previousTime ?? time
             lastVisible = start
             longestGap = max(longestGap, time - start)
@@ -465,6 +469,23 @@ struct JointCycleTrack {
         if visible != other.visible { return visible > other.visible }
         return confidenceSum >= other.confidenceSum
     }
+
+    // An obscured far-side joint cannot contradict a complete near-side cycle.
+    // Match the two sides in order. Each opposing cycle can explain at most one return.
+    func explainsExtraCycles(comparedWith other: Self) -> Bool {
+        guard cycles.count > other.cycles.count else { return false }
+        var pending = other.cycles[...]
+        for cycle in cycles {
+            if let opposite = pending.first, max(cycle.start, opposite.start) < min(cycle.end, opposite.end) {
+                pending = pending.dropFirst()
+            } else {
+                let interval = cycle.start...cycle.end
+                guard other.missingTimes.contains(where: interval.contains),
+                      other.bentTimes.contains(where: interval.contains) else { return false }
+            }
+        }
+        return pending.isEmpty
+    }
 }
 
 struct BilateralMovementTrack {
@@ -478,9 +499,11 @@ struct BilateralMovementTrack {
 
     func review(start: Double, end: Double, samples: Int, stop: TrackingStop?,
                 processingSeconds: Double, usesKnee: Bool = false) -> MotionReview {
-        let side = left.preferred(over: right) ? left : right
+        let preferLeft = left.preferred(over: right)
+        let side = preferLeft ? left : right
+        let other = preferLeft ? right : left
         let conflicting = samples >= 8 && min(left.visible, right.visible) >= Int(ceil(Double(samples) * 0.9))
-            && left.cycles.count != right.cycles.count
+            && left.cycles.count != right.cycles.count && !side.explainsExtraCycles(comparedWith: other)
         let reason = stop ?? (conflicting ? (usesKnee ? TrackingStop.inconsistentLegs : .inconsistentArms) : nil)
         let cycles = conflicting ? [] : side.cycles
         return MotionReview(start: start, end: end, completions: cycles.map(\.end),

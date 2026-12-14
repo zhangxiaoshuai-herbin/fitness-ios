@@ -43,6 +43,15 @@ private struct WorkoutRecorder: View {
     private var canFinish: Bool { isActive && (!records.isEmpty || recordedClips > 0) }
 
     var body: some View {
+        if let saved {
+            ReportView(log: saved, presented: true)
+                .navigationBarBackButtonHidden(true)
+        } else {
+            recorder
+        }
+    }
+
+    private var recorder: some View {
         Screen {
             Panel {
                 Text(session.name).font(.title2.bold())
@@ -180,11 +189,6 @@ private struct WorkoutRecorder: View {
                 manualUnit = move.unit
                 reps = move.startingAmount
                 weight = ""
-            }
-        }
-        .sheet(item: $saved, onDismiss: { dismiss() }) { log in
-            NavigationStack {
-                ReportView(log: log, presented: true)
             }
         }
         .onAppear {
