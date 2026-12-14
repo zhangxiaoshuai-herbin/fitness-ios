@@ -311,6 +311,27 @@ function usableShop(shop) {
   if (typeof shop?.name!=='string' || !shop.name.trim()) return false;
   try { const u=new URL(shop.url);return u.protocol==='https:' && !u.username && !u.password; } catch {return false;}
 }
+function sharedShopURL(text) {
+  const candidates = new Set();
+  for (const match of text.matchAll(/https?:\/\/[^\s<>"“”「」『』【】，。！？；、（）]+/gi)) {
+    let value = match[0];
+    if (text[match.index - 1] === '(' && value.endsWith(')')) value = value.slice(0, -1);
+    candidates.add(value);
+  }
+  if (candidates.size !== 1) return null;
+  try {
+    const url = new URL([...candidates][0]);
+    return url.protocol === 'https:' && !url.username && !url.password ? url : null;
+  } catch { return null; }
+}
+
+function showShopLinkPreview() {
+  const field = dialog.querySelector('[name=url]');
+  const url = sharedShopURL(field.value);
+  const warning = field.value && !url ? '请保留一个完整的 HTTPS 门店或菜品链接。' : '';
+  field.setCustomValidity(warning);
+  dialog.querySelector('#shop-link-preview').textContent = url ? '将打开 ' + url.host : warning;
+}
 function personalShop(city,key) { return city?data.cityMerchants?.[city]?.[key]:data.merchants?.[key]; }
 function mealShop(city,i,j) {
   const personal=personalShop(city,i+'-'+j);
@@ -443,11 +464,12 @@ function merchantDialog(preselect){
   const key=choices.some(c=>c[0]===preselect)?preselect:choices[0][0];
   const city=mealCities.includes(data.mealCity)?data.mealCity:'';
   const selected=personalShop(city,key);
-  openDialog('管理常点店铺',form('merchant','<label>用餐城市<select required id="match-city" name="city"><option value="">选择城市</option>'+mealCities.map(c=>'<option '+(c===city?'selected':'')+'>'+c+'</option>').join('')+'</select></label><label>餐品<select id="match-food" name="food">'+choices.map(item=>'<option value="'+item[0]+'" '+(item[0]===key?'selected':'')+'>'+item[1]+'</option>').join('')+'</select></label><label>门店名称<input name="name" required maxlength="60" value="'+escape(selected?.name)+'" placeholder="含分店名"></label><label>门店或菜品的点餐链接<input name="url" type="url" required value="'+escape(selected?.url)+'" placeholder="粘贴 HTTPS 分享链接"></label><p class="muted">这条链接保存在本机，只在所选城市和餐品下显示。</p>','保存商家链接'));
+  openDialog('管理常点店铺',form('merchant','<label>用餐城市<select required id="match-city" name="city"><option value="">选择城市</option>'+mealCities.map(c=>'<option '+(c===city?'selected':'')+'>'+c+'</option>').join('')+'</select></label><label>餐品<select id="match-food" name="food">'+choices.map(item=>'<option value="'+item[0]+'" '+(item[0]===key?'selected':'')+'>'+item[1]+'</option>').join('')+'</select></label><label>门店名称<input name="name" required maxlength="60" value="'+escape(selected?.name)+'" placeholder="含分店名"></label><label>外卖分享文案或点餐链接<textarea name="url" rows="2" required placeholder="粘贴门店或菜品分享文字">'+escape(selected?.url)+'</textarea></label><small id="shop-link-preview" role="status"></small><p class="muted">这条链接保存在本机，只在所选城市和餐品下显示。</p>','保存商家链接'));
   const actions=document.createElement('div');
   actions.className='actions';
   actions.innerHTML=button('使用之前未分城市的链接','old-merchant','quiet')+button('移除我的链接','remove-merchant','quiet');
   dialog.querySelector('form').append(actions);
+  dialog.querySelector('[name=url]').addEventListener('input',showShopLinkPreview);
   updateMerchantEditor();
 }
 function updateMerchantEditor(){
@@ -455,6 +477,7 @@ function updateMerchantEditor(){
   const selected=personalShop(city,key);
   dialog.querySelector('[name=name]').value=selected?.name||'';
   dialog.querySelector('[name=url]').value=selected?.url||'';
+  showShopLinkPreview();
   dialog.querySelector('[data-action=old-merchant]').hidden=!city||!!selected||!usableShop(personalShop('',key));
   dialog.querySelector('[data-action=remove-merchant]').hidden=!city||!selected;
 }
@@ -556,6 +579,7 @@ document.addEventListener('click',event=>{
       if(usableShop(old)){
         dialog.querySelector('[name=name]').value=old.name;
         dialog.querySelector('[name=url]').value=old.url;
+        showShopLinkPreview();
       }
       return;
     }
@@ -635,10 +659,9 @@ document.addEventListener('submit',async event=>{
     return;
   }
   if(kind==='merchant'){
-    let url;
-    try {url=new URL(source.get('url'));} catch {alertText('请填写有效的 HTTPS 链接。');return;}
+    const url=sharedShopURL(String(source.get('url')||''));
     const name=String(source.get('name')).trim();
-    if(!name||url.protocol!=='https:'||url.username||url.password){alertText('请填写店名和有效的 HTTPS 点餐链接。');return;}
+    if(!name||!url){alertText('请填写店名，并保留一个 HTTPS 点餐链接。');return;}
     const city=source.get('city'), key=source.get('food');
     if (!mealCities.includes(city)) {alertText('请选择用餐城市。');return;}
     commit({...data,mealCity:city,cityMerchants:{...data.cityMerchants,[city]:{...data.cityMerchants?.[city],[key]:{name,url:url.href}}}},'已保存'+city+'的店铺链接');

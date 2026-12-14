@@ -154,14 +154,20 @@ private struct MealShopEditor: View {
     }
 
     var body: some View {
+        let destination = MealShop.link(inShareText: link)
         Form {
             Section(city.rawValue + " · " + item.name) {
                 TextField("门店名称（含分店名）", text: $name)
-                TextField("粘贴门店或菜品的 HTTPS 点餐链接", text: $link)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                TextField("粘贴外卖分享文案或点餐链接", text: $link, axis: .vertical)
+                    .lineLimit(2...5).textInputAutocapitalization(.never).autocorrectionDisabled()
+                if let host = destination?.host {
+                    Text("将打开 \(host)").font(.footnote).foregroundStyle(Ink.muted)
+                } else if !link.isEmpty {
+                    Text("请保留一个完整的 HTTPS 门店或菜品链接。").font(.footnote).foregroundStyle(Ink.warning)
+                }
             }
             let shop = MealShop(name: name.trimmingCharacters(in: .whitespacesAndNewlines),
-                                url: link.trimmingCharacters(in: .whitespacesAndNewlines))
+                                url: destination?.absoluteString ?? "")
             Button("保存店铺链接") { if store.setMealShop(shop, food: item.id, city: city) { dismiss() } }
                 .disabled(shop.destination == nil)
             if saved != nil {

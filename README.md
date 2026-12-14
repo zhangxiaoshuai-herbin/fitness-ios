@@ -8,7 +8,7 @@ SwiftUI 原生工程，最低 iOS 17。使用哑光黑、石墨灰和荧光黄�
 - [网页版源码](web/)包含手机界面、社区和扫码工位服务。打开 `web/dist/index.html` 可预览本地界面。服务端构建与部署说明见 [Web README](web/README.md)。
 - [原生 iOS 源码](App/)使用仓库根目录的 [project.yml](project.yml) 生成 Xcode 工程，测试工作流见 [codemagic.yaml](codemagic.yaml)。
 
-本次归档对应网页版第 40 版（源提交 `b58bbabc`）和 iOS 开发分支提交 `161dfb7`。
+本次归档对应网页版第 41 版（源提交 `6b98fc48`）和 iOS 开发分支提交 `ebff49b`。
 
 ## 已实现
 
