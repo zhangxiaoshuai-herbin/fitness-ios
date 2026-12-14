@@ -29,7 +29,6 @@ struct ExternalCaptureView: View {
             Panel {
                 Label(source == .gym ? "器械旁的工位" : "自己的拍摄设备", systemImage: "qrcode.viewfinder").font(.headline)
                 Text(source == .gym ? "将手机和器械旁的工位接入同一可互访的 Wi-Fi。" : "支持网页和摄像头的设备可显示连接码。将它与 iPhone 接入同一可互访的 Wi-Fi。")
-                exercisePicker
                 Button(source == .gym ? "扫描工位二维码" : "扫描设备二维码") {
                     Task { await startScan() }
                 }.buttonStyle(ActionButton())
@@ -53,6 +52,7 @@ struct ExternalCaptureView: View {
                 }
             }
             Panel {
+                exercisePicker
                 Text("已有录像").font(.headline)
                 Text(workoutID == nil ? "录像将存入本机录像库。" : "录像将附到本次训练，完成后可从训练报告回看。")
                     .font(.footnote).foregroundStyle(Ink.muted)
@@ -105,7 +105,7 @@ struct ExternalCaptureView: View {
                         receive(url, temporary: true)
                     } problem: { browserProblem = $0 }
                     .allowsHitTesting(!processing)
-                }.navigationTitle("工位取景").navigationBarTitleDisplayMode(.inline)
+                }.navigationTitle(StationInvitation.exercise(in: invitation).map { $0.rawValue + " · 工位取景" } ?? "工位取景").navigationBarTitleDisplayMode(.inline)
                     .navigationBarBackButtonHidden(true)
                     .safeAreaInset(edge: .bottom, spacing: 0) {
                         Button("退出工位") { browsing = false }
@@ -138,7 +138,7 @@ struct ExternalCaptureView: View {
     }
 
     private var exercisePicker: some View {
-        Picker("录像里的动作", selection: $exercise) {
+        Picker("手动选择动作", selection: $exercise) {
             ForEach(ImportedExercise.allCases) { Text($0.rawValue).tag($0) }
         }
     }
@@ -166,7 +166,7 @@ struct ExternalCaptureView: View {
         processing = true
         status = ""
         saved = nil
-        let station = exercise.station
+        let station = (temporary ? invitation.flatMap { StationInvitation.exercise(in: $0) } ?? exercise : exercise).station
         Task { @MainActor in
             let scoped = !temporary && input.startAccessingSecurityScopedResource()
             defer {
