@@ -178,7 +178,7 @@ private struct StationPose {
         return CGPoint(x: core.map { $0.point.x }.reduce(0,+)/4, y: core.map { $0.point.y }.reduce(0,+)/4)
     }
 
-    func angle(left: Bool, leg: Bool) -> (angle: Double, score: Double)? {
+    func angle(left: Bool, leg: Bool, inFrame: ((CGPoint) -> CGPoint)? = nil) -> LimbSample? {
         let first = (leg ? 11 : 5) + (left ? 0 : 1)
         let limb = [first, first+2, first+4].map { joints[$0] }
         guard let score = limb.map(\.score).min(), score >= (leg ? 0.25 : 0.35),
@@ -188,7 +188,7 @@ private struct StationPose {
             let shin = hypot(limb[1].point.x-limb[2].point.x, limb[1].point.y-limb[2].point.y)
             guard min(thigh, shin) >= 12, min(thigh, shin) >= 0.45 * max(thigh, shin) else { return nil }
         }
-        return (angle, score)
+        return LimbSample(angle: angle, score: score, points: inFrame.map { transform in limb.map { transform($0.point) } } ?? [])
     }
 }
 
@@ -361,8 +361,12 @@ extension ClipPoseReader {
                     }
                     return .personMissing
                 }
-                let left = limbPose.angle(left: true, leg: usesLegPress)
-                let right = limbPose.angle(left: false, leg: usesLegPress)
+                func inFrame(_ point: CGPoint) -> CGPoint {
+                    let location = crop.normalized(point, image: input)
+                    return CGPoint(x: location.x, y: 1 - location.y)
+                }
+                let left = limbPose.angle(left: true, leg: usesLegPress, inFrame: inFrame)
+                let right = limbPose.angle(left: false, leg: usesLegPress, inFrame: inFrame)
                 if let trace {
                     trace("station frame t=\(time) torso=\(torso), left=\(String(describing: left)), right=\(String(describing: right))")
                 }

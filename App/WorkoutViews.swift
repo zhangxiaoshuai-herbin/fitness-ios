@@ -445,6 +445,8 @@ struct ReportView: View {
                             } else if motion.needsCoverageReview || !motion.hasUsableCoverage {
                                 Text("请回看并核对整组次数。下次拍摄前先试做一次，检查同侧关节是否全程入画。")
                                     .font(.footnote).foregroundStyle(Ink.muted)
+                            } else if let station = GymStation(rawValue: clip.station), !motion.bendHighlights.isEmpty {
+                                BendReviewLink(station: station, review: motion, url: store.clipURL(clip))
                             } else if !motion.interrupted, let tempo = motion.tempo, tempo.longest - tempo.shortest >= 0.5 {
                                 NavigationLink("回看第 \(tempo.longestIndex + 1) 次 · 本组往返用时最长") {
                                     ClipPlayer(url: store.clipURL(clip), startTime: motion.playbackStart(for: tempo.longestIndex))

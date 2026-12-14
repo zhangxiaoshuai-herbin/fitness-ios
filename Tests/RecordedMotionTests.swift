@@ -147,6 +147,26 @@ final class RecordedMotionTests: XCTestCase {
             print("FITNESS_MOTION_LAST_MATCH \(name) " + (steps.last(where: { $0.hasPrefix("time=") }) ?? "no step"))
             print("FITNESS_MOTION_POSES \(name) " + steps.filter { $0.hasPrefix("probe") }.joined(separator:" | "))
         }
+        let bends = review.cycles?.enumerated().compactMap { index, cycle -> RepBend? in
+            guard let frame = cycle.bendFrame else { return nil }
+            return RepBend(index: index, frame: frame)
+        } ?? []
+        if name == "bench-observed" || name == "squat-observed" {
+            XCTAssertFalse(review.bendHighlights.isEmpty, "清晰侧拍应可以从报告直接查看一次动作定格")
+        }
+        for rep in bends {
+            let image = try await rep.frame.still(from: url)
+            let still = try XCTUnwrap(image)
+            let points = rep.frame.points.map { CGPoint(x: $0.x * CGFloat(still.width), y: $0.y * CGFloat(still.height)) }
+            XCTAssertEqual(points.count, 3)
+            guard points.count == 3 else { continue }
+            let angle = try XCTUnwrap(JointGeometry.angle(from: points[0], through: points[1], to: points[2]))
+            XCTAssertEqual(angle, rep.frame.angle, accuracy: 1, "显示帧上的连线应与报告角度一致")
+            if name == "bench-observed", rep.index < 3 {
+                let observed = [1.50, 3.38, 5.25]
+                XCTAssertEqual(rep.frame.time, observed[rep.index], accuracy: 0.38, "应接近人工复核的卧推低位")
+            }
+        }
         let diagnostics = XCTAttachment(string: steps.joined(separator: "\n"))
         diagnostics.name = name + "-tracking.txt"
         diagnostics.lifetime = .keepAlways

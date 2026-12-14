@@ -365,6 +365,24 @@ struct MotionReview: Codable, Equatable {
         return max(start, completions[index] - 1.5)
     }
 
+    var bendHighlights: [RepBend] {
+        guard hasUsableCoverage, !interrupted, stopReason == nil, !needsCoverageReview,
+              let cycles, cycles.count == completions.count else { return [] }
+        let valid = cycles.enumerated().compactMap { index, cycle -> RepBend? in
+            guard let frame = cycle.bendFrame, frame.hasVisiblePoints,
+                  (0...105).contains(frame.angle), cycle.end == completions[index],
+                  start <= cycle.start, cycle.start <= frame.time, frame.time < cycle.end, cycle.end <= end else { return nil }
+            return RepBend(index: index, frame: frame)
+        }
+        guard let first = valid.first else { return [] }
+        // Compare only fully observed sets. The margin filters small changes in projected angle.
+        if valid.count == cycles.count, let low = valid.min(by: { $0.frame.angle < $1.frame.angle }),
+           let high = valid.max(by: { $0.frame.angle < $1.frame.angle }), high.frame.angle - low.frame.angle >= 15 {
+            return [low, high].sorted { $0.index < $1.index }
+        }
+        return [first]
+    }
+
     var tempo: (median: Double, shortest: Double, longest: Double, longestIndex: Int)? {
         guard hasUsableCoverage, let cycles, cycles.count >= 2, cycles.count == completions.count else { return nil }
         let durations = cycles.map { $0.end - $0.start }
@@ -410,7 +428,59 @@ enum JointGeometry {
 struct ObservedCycle: Codable, Equatable {
     let start: Double
     let bent: Double
-    let end: Double
+    var end: Double
+    var bendFrame: BendFrame?
+}
+
+struct LimbSample {
+    let angle: Double
+    let score: Double
+    // Normalized to the displayed video frame, with the origin at the upper left.
+    var points: [CGPoint] = []
+}
+
+struct RepBend: Identifiable {
+    let index: Int
+    let frame: BendFrame
+    var id: Int { index }
+}
+
+struct BendFrame: Codable, Equatable {
+    let time: Double
+    let angle: Double
+    let points: [CGPoint]
+    var hasVisiblePoints: Bool {
+        points.count == 3 && points.allSatisfy { (0...1).contains($0.x) && (0...1).contains($0.y) }
+    }
+}
+
+private struct BendObservation {
+    private var recent: [BendFrame] = []
+    private var best: BendFrame?
+    private var lowest = Double.infinity
+    private var uncertain = false
+
+    mutating func observe(_ sample: LimbSample?, at time: Double) {
+        guard let sample else { uncertain = true; return }
+        guard sample.angle <= 115 else { recent.removeAll(keepingCapacity: true); return }
+        lowest = min(lowest, sample.angle)
+        let frame = BendFrame(time: time, angle: sample.angle, points: sample.points)
+        guard sample.score >= 0.4, frame.hasVisiblePoints else { uncertain = true; return }
+        if let last = recent.last, time <= last.time || time - last.time > 0.26 { uncertain = true }
+        recent.append(frame)
+        if recent.count > 3 { recent.removeFirst() }
+        guard recent.count == 3 else { return }
+        let ordered = recent.sorted { $0.angle < $1.angle }
+        let middle = ordered[1]
+        if ordered[2].angle - ordered[0].angle <= 18, middle.angle < (best?.angle ?? .infinity) {
+            best = middle
+        }
+    }
+
+    var representative: BendFrame? {
+        guard !uncertain, let best, best.angle <= 105, best.angle - lowest <= 8 else { return nil }
+        return best
+    }
 }
 
 struct MovementCycle {
@@ -446,6 +516,7 @@ struct MovementCycle {
 /// decides which track supplies the report, independently of its rep count.
 struct JointCycleTrack {
     private var counter = MovementCycle()
+    private var bend = BendObservation()
     private(set) var cycles: [ObservedCycle] = []
     private(set) var visible = 0
     private var confidenceSum = 0.0
@@ -459,7 +530,8 @@ struct JointCycleTrack {
     private var returnOnset: Double?
     private var returnPeak = 0.0
 
-    mutating func add(_ value: (angle: Double, score: Double)?, at time: Double) {
+    mutating func add(_ value: LimbSample?, at time: Double) {
+        bend.observe(value, at: time)
         if let value {
             if jointMissing {
                 // Retain an already observed phase across a single sample only
@@ -490,17 +562,19 @@ struct JointCycleTrack {
         // the end of the movement. Refine the playback timestamp on this same side.
         if let onset = returnOnset {
             if let value, time - onset <= 0.375, value.angle >= returnPeak - 3 {
-                if value.angle > returnPeak + 2, let previous = cycles.last {
-                    cycles[cycles.count-1] = ObservedCycle(start: previous.start, bent: previous.bent, end: time)
+                if value.angle > returnPeak + 2, !cycles.isEmpty {
+                    cycles[cycles.count-1].end = time
                     returnPeak = value.angle
                 }
             } else { returnOnset = nil }
         }
-        if counter.add(angle: value?.angle, at: time), let cycle = counter.lastCompletion {
+        if counter.add(angle: value?.angle, at: time), var cycle = counter.lastCompletion {
+            cycle.bendFrame = bend.representative
             cycles.append(cycle)
             returnOnset = time
             returnPeak = value?.angle ?? 180
         }
+        if let value, value.angle >= 150 { bend = BendObservation() }
     }
 
     func preferred(over other: Self) -> Bool {
@@ -530,7 +604,7 @@ struct BilateralMovementTrack {
     private var left = JointCycleTrack()
     private var right = JointCycleTrack()
 
-    mutating func add(left lhs: (angle: Double, score: Double)?, right rhs: (angle: Double, score: Double)?, at time: Double) {
+    mutating func add(left lhs: LimbSample?, right rhs: LimbSample?, at time: Double) {
         left.add(lhs, at: time)
         right.add(rhs, at: time)
     }

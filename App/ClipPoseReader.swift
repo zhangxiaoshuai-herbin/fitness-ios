@@ -183,7 +183,7 @@ struct ClipPoseReader {
             angle(person, side: .right, image: image)?.score ?? 0)
     }
 
-    func angle(_ person: PosePerson, side: PoseSide, image: CGImage) -> (angle: Double, score: Double)? {
+    func angle(_ person: PosePerson, side: PoseSide, image: CGImage) -> LimbSample? {
         let joints: [VNHumanBodyPoseObservation.JointName]
         switch (usesKnee, side) {
         case (true, .left): joints = [.leftHip, .leftKnee, .leftAnkle]
@@ -202,7 +202,7 @@ struct ClipPoseReader {
             guard span >= CGFloat(image.width) * 0.18, span >= rise * 1.15 else { return nil }
         }
         guard let degrees = JointGeometry.angle(from: p[0], through: p[1], to: p[2]) else { return nil }
-        return (degrees, Double(score))
+        return LimbSample(angle: degrees, score: Double(score), points: points.map { CGPoint(x: $0.location.x, y: 1 - $0.location.y) })
     }
 
     func analyze(seed: PoseFrame, index: Int, duration: Double,
@@ -349,5 +349,18 @@ struct ClipFrameBatch {
             try Task.checkCancellation()
             return nil
         }
+    }
+}
+
+extension BendFrame {
+    func still(from url: URL) async throws -> CGImage? {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 800, height: 800)
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        let sample = try await generator.image(at: CMTime(seconds: time, preferredTimescale: 60000))
+        guard abs(sample.actualTime.seconds - time) < 0.002 else { return nil }
+        return sample.image
     }
 }

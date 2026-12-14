@@ -41,6 +41,9 @@ struct ClipAnalysisView: View {
                         Text("本机分析用时 " + seconds.formatted(.number.precision(.fractionLength(1))) + " 秒")
                             .font(.footnote).foregroundStyle(Ink.muted)
                     }
+                    if let station = GymStation(rawValue: clip.station), !review.bendHighlights.isEmpty {
+                        BendReviewLink(station: station, review: review, url: store.clipURL(clip))
+                    }
                     if let tempo = review.tempo {
                         Text("单次往返中位用时 " + secondsLabel(tempo.median))
                             .font(.headline)
