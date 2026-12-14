@@ -86,9 +86,11 @@ final class TrainingFlowTests: XCTestCase {
         let weight = app.textFields["重量（kg，选填）"]
         weight.tap()
         weight.typeText("32.5")
-        name.tap()
-        name.typeText("\n")
-        app.buttons["记录一组"].tap()
+        XCTAssertEqual(weight.value as? String, "32.5")
+        let record = app.buttons["记录一组"]
+        for _ in 0..<4 where !record.isHittable { app.swipeUp() }
+        XCTAssertTrue(record.isHittable)
+        record.tap()
         XCTAssertTrue(app.staticTexts["已完成 1 组"].exists)
         app.terminate()
         app.launch()
