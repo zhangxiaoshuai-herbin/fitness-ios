@@ -163,12 +163,19 @@ function showWeekReview(){
         const type=workoutPlanStatus(log), meta=type===true?'计划内':type===false?'自由训练':'训练记录';
         const dose=log.capturedClips?log.capturedClips+' 段录像':log.sets?log.sets+' 组':'';
         return button('<span class="shortcut-copy"><strong>'+escape(log.name)+'</strong><small>'+meta+(dose?' · '+escape(dose):'')+'</small></span>',
-          'report','quiet home-shortcut','data-index="'+index+'"');
+          'report','quiet home-shortcut',reportTarget(log,index));
       }).join(''):day.scheduled?'':'<p class="muted">暂无训练记录</p>')+'</article>';
   }).join('');
   return '<section class="app-page weekly-review"><a class="focus-back" href="#train">‹ 返回训练</a>'+head('每周复盘')+summary+'<div class="vspace section-gap">'+days+'</div></section>';
 }
-const page = () => Object.hasOwn(nav,location.hash.slice(1)) ? location.hash.slice(1) : 'today';
+function reportTarget(log,index){
+  return log.id?'data-log-id="'+escape(log.id)+'"':'data-index="'+index+'"';
+}
+const page = () => {
+  const route=location.hash.slice(1);
+  if(route.startsWith('result?'))return 'result';
+  return Object.hasOwn(nav,route)?route:'today';
+};
 const button = (label,action,kind='',extra='') => '<button type="button" class="button '+kind+'" data-action="'+action+'" '+extra+'>'+label+'</button>';
 const head = (title,detail='',action='') => '<div class="page-head"><div><h1>'+title+'</h1>'+(detail?'<p class="muted">'+detail+'</p>':'')+'</div>'+action+'</div>';
 const labelDate = index => new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric',weekday:'short'}).format(dateAt(index));
@@ -241,7 +248,7 @@ function showToday() {
   const active = FitnessWorkout.isActive();
   const title = active ? FitnessWorkout.name() : log?.name || plan;
   const status = active?'训练进行中':log?'今日已完成':'今日安排';
-  const action = !active && log ? button('查看训练报告','report','primary','data-index="'+data.logs.indexOf(log)+'"') :
+  const action = !active && log ? button('查看训练报告','report','primary',reportTarget(log,data.logs.indexOf(log))) :
     button(active?'继续训练':plan==='休息'?'开始自由训练':'开始训练','workout','primary');
   const previous=data.logs[0];
   const detail=active?'刚才记下的动作都在，接着练。':log?log.sets+' 组已记入今天的训练报告。':plan==='休息'?'今天安排了休息。想活动一下，也可以记一场自由训练。':
@@ -412,7 +419,7 @@ function showProfile() {
     '<section class="profile-summary panel"><div class="member-identity"><span class="member-avatar" aria-hidden="true">'+escape(Array.from(data.nickname||'我')[0])+'</span><div><small>我的训练手帐</small><h2>'+escape(data.nickname||'我的健身日历')+'</h2></div>'+
     button('改昵称','nickname','quiet compact edit-name')+'</div><div class="profile-week"><small>训练周历</small><h2>本周已练 '+summary.days+' 天</h2><p>计划 '+summary.planned+' 天 · '+(latest?'最近一次 '+escape(latest.name):'完成训练后会在日历上点亮当天')+'</p></div>'+week(false)+'</section>'+snippet+
     '<section class="panel vspace"><h2>训练记录</h2><div class="stats"><div class="stat"><b>'+data.logs.length+'</b><small>次训练</small></div><div class="stat"><b>'+totalSets+'</b><small>累计完成组数</small></div></div>'+
-    (data.logs.length?'<div class="training-list">'+data.logs.map((log,i)=>'<button class="training-item" type="button" data-action="report" data-index="'+i+'"><span class="shortcut-copy"><strong>'+escape(log.name)+'</strong><small>'+escape(log.date)+' · '+log.sets+' 组</small></span><span class="menu-chevron" aria-hidden="true">›</span></button>').join('')+'</div>':'<p class="muted">完成第一场训练后，在这里回看报告。</p>')+'</section>'+
+    (data.logs.length?'<div class="training-list">'+data.logs.map((log,i)=>'<button class="training-item" type="button" data-action="report" '+reportTarget(log,i)+'><span class="shortcut-copy"><strong>'+escape(log.name)+'</strong><small>'+escape(log.date)+' · '+log.sets+' 组</small></span><span class="menu-chevron" aria-hidden="true">›</span></button>').join('')+'</div>':'<p class="muted">完成第一场训练后，在这里回看报告。</p>')+'</section>'+
     '<div id="all-local-clips"></div><div class="section-heading"><h2>饮食设置</h2></div><button type="button" class="home-shortcut" data-action="merchant"><span class="shortcut-icon">'+icon('meals')+'</span><span class="shortcut-copy"><strong>关联点餐商家</strong><small>为常吃的餐品添加店铺链接</small></span><span class="menu-chevron" aria-hidden="true">›</span></button>';
 }
 
@@ -569,7 +576,13 @@ document.addEventListener('click',event=>{
     }
     return;
   }
-  if(action==='report'){FitnessWorkout.showResult(data.logs[Number(trigger.dataset.index)]);return;}
+  if(action==='report'){
+    const id=trigger.dataset.logId;
+    const log=id?data.logs.find(item=>item.id===id):data.logs[Number(trigger.dataset.index)];
+    if(log)FitnessWorkout.showResult(log);
+    else {render();alertText('这次训练已经移除。');}
+    return;
+  }
   if(action==='prepare-journal'){void prepareJournal(trigger);return;}
   if(action==='post'){postDialog();return;}
   if(action==='merchant'){merchantDialog(trigger.dataset.food);return;}

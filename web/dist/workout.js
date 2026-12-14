@@ -6,7 +6,7 @@ const FitnessWorkout = (() => {
   let draft;
   let draftSnapshot;
   let temporaryOnly=false;
-  let selectedResult;
+  let selectedResult, legacyResult;
   let resultReturn = 'today';
 
   function read(key) {
@@ -83,7 +83,7 @@ const FitnessWorkout = (() => {
     try { draftSnapshot=localStorage.getItem(draftKey); } catch { return; }
     if (before!==draftSnapshot || draft===undefined) draft=decodeDraft(draftSnapshot);
     if ((page()==='workout' && before!==draftSnapshot) || (page()==='today' && !dialog.open) ||
-        (page()==='result' && !dialog.open && event.key!==draftKey)) render();
+        (['result','profile','week-review','train'].includes(page()) && !dialog.open && event.key!==draftKey)) render();
   });
 
   const catalog=()=>availableMovements().map(m=>({...m,...exercises.find(ex=>ex.name===m.name)}));
@@ -462,11 +462,17 @@ const FitnessWorkout = (() => {
 
   function showResult(log,route=page(),replace=false) {
     if (!log) return;
-    selectedResult=log;
-    resultReturn=['profile','train','today','week-review'].includes(route)?route:'today';
-    save(resultKey,{log,back:resultReturn});
-    if (replace) location.replace('#result');
-    else location.hash='result';
+    const back=reportOrigin(route);
+    let hash='#result';
+    if(log.id){
+      hash+='?'+new URLSearchParams({log:log.id,from:back});
+    }else{
+      // Older records predate stable identifiers. Keep their selection on this history entry.
+      legacyResult={log,back};
+      saveSession(resultKey,legacyResult);
+    }
+    if (replace) location.replace(hash);
+    else location.hash=hash;
   }
 
   function doses(entries) {
@@ -652,15 +658,31 @@ const FitnessWorkout = (() => {
     return {rows,next,progress};
   }
 
+  function reportOrigin(value){
+    return ['profile','train','today','week-review'].includes(value)?value:'today';
+  }
+
   function result() {
-    if (!selectedResult) {
-      const stored=read(resultKey);
-      selectedResult=stored?.log || data.logs[0];
-      resultReturn=['profile','train','today','week-review'].includes(stored?.back)?stored.back:'today';
+    const hasTarget=location.hash.startsWith('#result?');
+    if(hasTarget){
+      const params=new URLSearchParams(location.hash.slice('#result?'.length));
+      const id=params.get('log');
+      selectedResult=id?data.logs.find(log=>log.id===id):null;
+      resultReturn=reportOrigin(params.get('from'));
+    }else{
+      const stored=history.state?.fitnessReport || legacyResult || read(resultKey);
+      const saved=stored?.log;
+      selectedResult=saved ? data.logs.find(item=>saved.id ? item.id===saved.id :
+        !item.id && JSON.stringify(item)===JSON.stringify(saved)) : data.logs[0];
+      resultReturn=reportOrigin(stored?.back);
+      if(selectedResult && !history.state?.fitnessReport){
+        try{history.replaceState({...history.state,fitnessReport:{log:selectedResult,back:resultReturn}},'');}catch{}
+      }
     }
     const back=returnLink(resultReturn,{profile:'返回我的',train:'返回训练',today:'返回今天','week-review':'返回每周复盘'}[resultReturn]);
-    if (!selectedResult) return '<section class="app-page">'+back+head('还没有训练报告')+'</section>';
-    const log=data.logs.find(item=>selectedResult.id && item.id===selectedResult.id) || selectedResult;
+    if (!selectedResult) return '<section class="app-page">'+back+head(hasTarget||data.logs.length?'本机找不到这次训练':'还没有训练报告')+
+      '<a class="button quiet" href="#profile">查看训练记录</a></section>';
+    const log=selectedResult;
     const stat=(n,label)=>'<div class="stat"><b>'+escape(n)+'</b><small>'+label+'</small></div>';
     const entries=Array.isArray(log.entries)?log.entries:[];
     const review=reviewFor(log,data.logs);
@@ -741,7 +763,6 @@ const FitnessWorkout = (() => {
       const updated={...latest,...workoutTotals(entries),entries};
       if(!persist({...data,logs:data.logs.map(item=>item.id===updated.id?updated:item)}))return;
       selectedResult=updated;
-      save(resultKey,{log:updated,back:resultReturn});
       dialog.close();
       alertText('已保存更正');
     };
