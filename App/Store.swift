@@ -105,6 +105,7 @@ final class FitnessStore: ObservableObject {
 
     func resetLocalData() -> Bool {
         guard mutate({ $0 = AppData() }) else { return false }
+        busyPhoneClips.removeAll()
         StationBrowser.clearSession()
         analysisQueue.removeAll()
         if let analyzingClip { cancelAnalysis(for: analyzingClip) }
@@ -310,8 +311,11 @@ final class FitnessStore: ObservableObject {
     }
 
     func finishPhoneClip(at url: URL) async -> TrainingClip? {
-        guard let clip = data.pendingPhoneClips?.first(where: { clipURL($0) == url }),
-              busyPhoneClips.remove(clip.id) != nil else { return nil }
+        guard let clip = data.pendingPhoneClips?.first(where: { clipURL($0) == url }) else {
+            if canWrite { cleanUnusedClips() }
+            return nil
+        }
+        guard busyPhoneClips.remove(clip.id) != nil else { return nil }
         return await recoverPhoneClip(clip) ? clip : nil
     }
 
@@ -390,6 +394,7 @@ final class FitnessStore: ObservableObject {
 
     private func cleanupRemovedClips(_ ids: Set<UUID>) {
         guard !ids.isEmpty else { return }
+        busyPhoneClips.subtract(ids)
         analysisQueue.removeAll { ids.contains($0.id) }
         if let analyzingClip, ids.contains(analyzingClip) { cancelAnalysis(for: analyzingClip) }
         for id in ids { analysisFailures.removeValue(forKey: id) }
