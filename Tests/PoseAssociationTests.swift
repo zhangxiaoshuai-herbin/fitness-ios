@@ -8,7 +8,7 @@ final class PoseAssociationTests: XCTestCase {
             for i in 0..<24 {
                 let angle = (8...12).contains(i) ? 85.0 : 165.0
                 let farAngle = farKneeBent && i == 8 ? 90.0 : 165.0
-                track.add(left: (angle, 0.9), right: i == index ? nil : (farAngle, 0.8), at: Double(i)/8)
+                track.add(left: .init(angle: angle, score: 0.9), right: i == index ? nil : .init(angle: farAngle, score: 0.8), at: Double(i)/8)
             }
             return track.review(start: 0, end: 2.875, samples: 24, stop: nil, processingSeconds: 0, usesKnee: true)
         }
@@ -43,21 +43,21 @@ final class PoseAssociationTests: XCTestCase {
     func testBenchArmSelectionUsesCoverageWithoutCombiningOrMaximizingCounts() {
         var near = JointCycleTrack(), far = JointCycleTrack()
         for (i, angle) in [160.0, 90, 90, 165, 160, 160].enumerated() {
-            near.add((angle, i == 0 ? 0.40 : 0.55), at: Double(i)/4)
-            far.add(i == 1 ? nil : (angle, 0.65), at: Double(i)/4)
+            near.add(.init(angle: angle, score: i == 0 ? 0.40 : 0.55), at: Double(i)/4)
+            far.add(i == 1 ? nil : .init(angle: angle, score: 0.65), at: Double(i)/4)
         }
         XCTAssertTrue(near.preferred(over: far))
         XCTAssertEqual(near.cycles.count, 1)
         XCTAssertTrue(far.cycles.isEmpty)
         var still = JointCycleTrack()
-        for i in 0..<6 { still.add((160, 0.8), at: Double(i)/4) }
+        for i in 0..<6 { still.add(.init(angle: 160, score: 0.8), at: Double(i)/4) }
         XCTAssertTrue(still.preferred(over: near))
         XCTAssertTrue(still.cycles.isEmpty)
     }
 
     func testShortOcclusionInAnOtherwiseClearSetMarksTheCountAsPartial() {
         var arm = JointCycleTrack()
-        for i in 0..<40 { arm.add((8...10).contains(i) ? nil : (160, 0.8), at: Double(i)/8) }
+        for i in 0..<40 { arm.add((8...10).contains(i) ? nil : .init(angle: 160, score: 0.8), at: Double(i)/8) }
         var result = MotionReview(start: 0, end: 5, completions: [2.0], visibleSamples: arm.visible,
                                   samples: 40, interrupted: false, longestJointGap: arm.longestGap)
         XCTAssertEqual(arm.longestGap, 0.375)
@@ -71,7 +71,7 @@ final class PoseAssociationTests: XCTestCase {
         func count(_ angles: [Double?]) -> Int {
             var track = JointCycleTrack()
             for (i, angle) in angles.enumerated() {
-                track.add(angle.map { ($0, 0.8) }, at: Double(i)/8)
+                track.add(angle.map { LimbSample(angle: $0, score: 0.8) }, at: Double(i)/8)
             }
             return track.cycles.count
         }
@@ -91,6 +91,48 @@ final class PoseAssociationTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(JointGeometry.angle(from: a, through: joint, to: CGPoint(x: 20, y: 35))), 90, accuracy: 1e-8)
         XCTAssertEqual(try XCTUnwrap(JointGeometry.angle(from: a, through: joint, to: CGPoint(x: 30, y: 10))), 180, accuracy: 1e-8)
         XCTAssertNil(JointGeometry.angle(from: joint, through: joint, to: a))
+    }
+
+    func testBendFrameRequiresAVisibleStableBendAndSurvivesEndRefinement() throws {
+        let points = [CGPoint(x: 0.2, y: 0.5), CGPoint(x: 0.5, y: 0.5), CGPoint(x: 0.5, y: 0.7)]
+        func cycle(_ angles: [Double], weakAt: Int? = nil) throws -> ObservedCycle {
+            var track = JointCycleTrack()
+            for (i, angle) in angles.enumerated() {
+                track.add(LimbSample(angle: angle, score: i == weakAt ? 0.36 : 0.9, points: points), at: Double(i)/8)
+            }
+            return try XCTUnwrap(track.cycles.first)
+        }
+        let series: [Double] = [160, 120, 96, 90, 88, 123, 152, 165]
+        let good = try cycle(series)
+        let frame = try XCTUnwrap(good.bendFrame)
+        XCTAssertEqual(frame.angle, 90)
+        XCTAssertEqual(frame.time, 0.375)
+        XCTAssertEqual(frame.points, points)
+        XCTAssertEqual(good.end, 0.875)
+        XCTAssertNil(try cycle(series, weakAt: 3).bendFrame)
+        XCTAssertNil(try cycle([165, 96, 56, 94, 155]).bendFrame)
+    }
+
+    func testComparisonRequiresCompleteEvidenceFromAnUninterruptedSet() throws {
+        func cycle(_ start: Double, _ angle: Double) -> ObservedCycle {
+            let frame = BendFrame(time: start + 0.5, angle: angle,
+                                  points: [CGPoint(x: 0.2, y: 0.5), CGPoint(x: 0.5, y: 0.5), CGPoint(x: 0.5, y: 0.7)])
+            return ObservedCycle(start: start, bent: start + 0.25, end: start + 1, bendFrame: frame)
+        }
+        func review(_ cycles: [ObservedCycle], interrupted: Bool = false) -> MotionReview {
+            MotionReview(start: 0, end: 5, completions: cycles.map(\.end), visibleSamples: 39, samples: 40,
+                         interrupted: interrupted, cycles: cycles)
+        }
+        let a = cycle(0, 98), b = cycle(2, 77)
+        XCTAssertEqual(review([a,b]).bendHighlights.map(\.index), [0,1])
+        XCTAssertEqual(review([a,cycle(2, 94)]).bendHighlights.map(\.index), [0])
+        XCTAssertTrue(review([a,b], interrupted: true).bendHighlights.isEmpty)
+        var partial = review([a,b])
+        partial.longestJointGap = 0.5
+        XCTAssertTrue(partial.bendHighlights.isEmpty)
+        let legacy = try JSONDecoder().decode(ObservedCycle.self, from: Data(#"{"start":4,"bent":4.5,"end":5}"#.utf8))
+        XCTAssertEqual(review([a,b,legacy]).bendHighlights.map(\.index), [0])
+        XCTAssertTrue(review([legacy]).bendHighlights.isEmpty)
     }
 
     private func frame(_ centers: [Double], width: Double = 0.06) -> PoseAssociation {
