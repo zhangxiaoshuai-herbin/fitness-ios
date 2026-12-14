@@ -2,6 +2,7 @@ import SwiftUI
 
 struct LibraryMovement: Codable, Identifiable {
     let name, area, gear, aliases, cue, unit: String
+    var focus: String?
     var id: String { name }
     static let units = ["次", "秒", "分钟"]
     static var areas: [String] { Set(all.map(\.area)).sorted() + ["其他"] }
@@ -28,7 +29,7 @@ struct LibraryMovement: Codable, Identifiable {
         return (try? JSONDecoder().decode([Self].self, from: data)) ?? []
     }()
     func matches(_ query: String) -> Bool {
-        let text = Self.searchText([name, aliases, area, gear].joined(separator: " "))
+        let text = Self.searchText([name, aliases, area, gear, focus ?? ""].joined(separator: " "))
         return Self.searchText(query).split(separator: " ").allSatisfy { text.contains(String($0)) }
     }
 
@@ -85,6 +86,7 @@ struct MovementPicker: View {
                     if results.isEmpty { Text("试试别名，或调整部位和器械筛选。") }
                     ForEach(results) { move in
                         DisclosureGroup {
+                            if let focus = move.focus { Text("训练重点 · \(focus)").font(.subheadline) }
                             if !move.cue.isEmpty { Text(move.cue) }
                             Text("\(move.area) · \(move.gear) · 按\(move.unit)记录").font(.footnote)
                             if let station = ImportedExercise(rawValue: move.name)?.cameraStation {
@@ -98,7 +100,7 @@ struct MovementPicker: View {
                 }
             }
             .navigationTitle("动作库")
-            .searchable(text: $query, prompt: "中文、英文或常用别名")
+            .searchable(text: $query, prompt: "动作名、别名或肌群，如肩后束")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
         }
     }

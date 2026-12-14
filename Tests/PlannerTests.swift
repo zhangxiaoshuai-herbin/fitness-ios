@@ -47,6 +47,21 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(LibraryMovement.ranked(moves, query: "bear hover").first?.exercise.unit, "秒")
         XCTAssertEqual(LibraryMovement.ranked(moves, query: "spin bike intervals").first?.exercise.unit, "分钟")
     }
+    func testMuscleAndEquipmentSearchWithExistingPersonalMovements() throws {
+        let moves = LibraryMovement.all
+        let rearShoulder = LibraryMovement.ranked(moves, query: "肩后束 哑铃")
+        XCTAssertTrue(rearShoulder.contains { $0.name == "胸托哑铃反向飞鸟" })
+        XCTAssertFalse(rearShoulder.contains { $0.name == "哑铃前平举" })
+        let chest = LibraryMovement.ranked(moves, query: "胸上沿 杠铃")
+        XCTAssertEqual(chest.first?.focus, "胸大肌锁骨部")
+        XCTAssertTrue(moves.contains { $0.name == "俯卧腿弯举" && $0.matches("大腿后侧 固定器械") })
+        XCTAssertTrue(moves.contains { $0.name == "杠铃罗马尼亚硬拉" && $0.matches("腘绳肌 臀大肌") })
+        let oldData = Data(#"{"name":"自选动作","area":"背部","gear":"绳索","aliases":"","cue":"","unit":"次"}"#.utf8)
+        let personal = try JSONDecoder().decode(LibraryMovement.self, from: oldData)
+        XCTAssertNil(personal.focus)
+        XCTAssertTrue(personal.matches("自选动作"))
+    }
+
     func testRepRequiresACompleteCycleAndDoesNotBridgeMissingJoints() {
         var cycle = MovementCycle()
         let angles: [Double?] = [80, 160, 95, nil, 160, 95, 98, 158, 161]
