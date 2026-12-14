@@ -269,7 +269,9 @@ struct ClipAnalysisSelection: Codable, Equatable {
 }
 
 enum TrackingStop: String, Codable {
-    case personMissing, weakTrack, uncertainMatch, inconsistentArms, inconsistentLegs
+    case personMissing, weakTrack, uncertainMatch, inconsistentArms, inconsistentLegs, frameGap
+
+    var countsDisagree: Bool { self == .inconsistentArms || self == .inconsistentLegs }
 
     var guidance: String {
         switch self {
@@ -278,7 +280,19 @@ enum TrackingStop: String, Codable {
         case .personMissing: "画面中未能定位训练者。请回看到中断处，检查躯干是否被器械遮挡。"
         case .weakTrack: "画面跟踪置信度不足。请回看到中断处，检查光线、拍摄距离和镜头晃动。"
         case .uncertainMatch: "前后画面无法确认是同一人。请在人物轮廓分开、躯干清楚的位置重新选择。"
+        case .frameGap: "录像画面在这里不连续。请回看断点，手动核对整组次数。"
         }
+    }
+}
+
+enum FrameContinuity {
+    case advance, repeated, gap
+
+    static func check(previous: Double, requested: Double, actual: Double) -> Self {
+        // At eight samples per second, allow a missed sample and timestamp rounding.
+        guard actual.isFinite, requested.isFinite,
+              max(actual, requested) - previous <= 0.26 else { return .gap }
+        return actual > previous ? .advance : .repeated
     }
 }
 
@@ -293,6 +307,12 @@ struct MotionReview: Codable, Equatable {
     var cycles: [ObservedCycle]?
     var stopReason: TrackingStop?
     var longestJointGap: Double?
+
+    var reviewLink: (label: String, time: Double) {
+        if stopReason?.countsDisagree == true { return ("回看整组核对次数", 0) }
+        if interrupted { return ("回看跟踪中断处", max(start, end - 1)) }
+        return ("回看分析片段", start)
+    }
 
     var needsCoverageReview: Bool {
         guard samples > 0, !interrupted else { return false }
@@ -322,7 +342,7 @@ struct MotionReview: Codable, Equatable {
         end - start >= 1 && samples > 0 && Double(visibleSamples)/Double(samples) >= 0.6
     }
     var headline: String {
-        if stopReason == .inconsistentArms || stopReason == .inconsistentLegs { return "两侧计数不一致，本组待核对" }
+        if stopReason?.countsDisagree == true { return "两侧计数不一致，本组待核对" }
         if interrupted {
             guard hasUsableCoverage, !completions.isEmpty else { return "跟踪中断，本组次数待核对" }
             return "中断前确认 \(completions.count) 次完整往返"

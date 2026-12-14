@@ -227,6 +227,9 @@ struct ClipPoseReader {
         var requested = seed.time + interval
         while requested < duration - 0.05 {
             let decoded = try await frames.image(at: requested, before: duration - 0.05)
+            let continuity = FrameContinuity.check(previous: previous.time, requested: requested, actual: decoded.actualTime.seconds)
+            if continuity == .gap { stopReason = .frameGap; break }
+            if continuity == .repeated { requested += interval; continue }
             var next = try detectPose(image: decoded.image, time: decoded.actualTime.seconds)
             var follow = try match(from: previous, index: previousIndex, to: next)
             if usesPushup, follow.index == nil, previous.people.count == 1,
@@ -234,6 +237,10 @@ struct ClipPoseReader {
                 // The prone torso can disappear or shrink to two shoulder points
                 // for one decode. Check the next frame without bypassing identity.
                 next = try await frame(requested + 0.045)
+                if FrameContinuity.check(previous: previous.time, requested: requested + 0.045, actual: next.time) == .gap {
+                    stopReason = .frameGap
+                    break
+                }
                 follow = try match(from: previous, index: previousIndex, to: next)
             }
             requested += interval

@@ -53,10 +53,10 @@ struct ClipAnalysisView: View {
                         }
                     }
                     if !review.hasUsableCoverage {
-                        Text(clip.station == GymStation.rack.rawValue
-                             ? "下次取景时，从侧面确认同一侧的髋、膝和脚踝都在画面里。"
-                             : "下次取景时，从侧面确认同一侧的肩、肘和手腕在整个动作中可见。")
-                            .font(.subheadline)
+                        if let station = GymStation(rawValue: clip.station) {
+                            Text(station.guide)
+                                .font(.subheadline)
+                        }
                     }
                     if review.hasUsableCoverage && !review.completions.isEmpty {
                         DisclosureGroup("逐次回看 · \(review.completions.count) 次") {
@@ -76,8 +76,8 @@ struct ClipAnalysisView: View {
                             }
                         }
                     }
-                    NavigationLink(review.stopReason == .inconsistentArms ? "回看整组核对次数" : review.interrupted ? "回看跟踪中断处" : "回看分析片段") {
-                        ClipPlayer(url: store.clipURL(clip), startTime: review.interrupted && review.stopReason != .inconsistentArms ? max(review.start, review.end - 1) : review.start)
+                    NavigationLink(review.reviewLink.label) {
+                        ClipPlayer(url: store.clipURL(clip), startTime: review.reviewLink.time)
                     }
                 }
             }
