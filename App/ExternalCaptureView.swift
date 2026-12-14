@@ -8,8 +8,6 @@ struct ExternalCaptureView: View {
     let workoutID: UUID?
     @EnvironmentObject private var store: FitnessStore
     @Environment(\.openURL) private var openURL
-    @State private var text = ""
-    @FocusState private var editingLink: Bool
     @State private var scanning = false
     @State private var browsing = false
     @State private var picking = false
@@ -35,12 +33,15 @@ struct ExternalCaptureView: View {
                 Button(source == .gym ? "扫描工位二维码" : "扫描设备二维码") {
                     Task { await startScan() }
                 }.buttonStyle(ActionButton())
-                DisclosureGroup("使用连接链接") {
-                    TextField("粘贴设备屏幕上的连接链接", text: $text)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                        .focused($editingLink)
-                        .submitLabel(.go).onSubmit { if accept(text) { browsing = true } }
-                    Button("打开取景") { if accept(text) { browsing = true } }.disabled(text.isEmpty)
+                HStack {
+                    Text("已复制设备链接？").font(.subheadline)
+                    Spacer()
+                    PasteButton(payloadType: String.self) { values in
+                        if let link = values.first, accept(link) { browsing = true }
+                    }
+                    .labelStyle(.titleAndIcon)
+                    .accessibilityLabel("粘贴设备链接")
+                    .accessibilityIdentifier("station.pasteInvitation")
                 }
                 if source == .owned {
                     DisclosureGroup("设备怎样显示二维码？") {
@@ -91,7 +92,7 @@ struct ExternalCaptureView: View {
             }
         }
         .onChange(of: browsing) { _, open in
-            if !open { invitation = nil; text = "" }
+            if !open { invitation = nil }
         }
         .navigationDestination(isPresented: $browsing) {
             if let invitation {
@@ -140,7 +141,6 @@ struct ExternalCaptureView: View {
     private func accept(_ value: String) -> Bool {
         invitation = StationInvitation.parse(value)
         status = invitation == nil ? "请使用设备上健身日历生成的最新连接码或链接。" : ""
-        if invitation != nil { editingLink = false }
         browserProblem = ""
         return invitation != nil
     }
