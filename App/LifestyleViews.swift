@@ -390,7 +390,7 @@ struct ProfileView: View {
             get: { deleteID != nil },
             set: { if !$0 { deleteID = nil } }
         ), titleVisibility: .visible, presenting: deleteID) { id in
-            if store.clips.contains(where: { $0.workoutID == id }) {
+            if store.clips.contains(where: { $0.workoutID == id }) || !store.pendingPhoneClips(for: id).isEmpty {
                 Button("删除记录并删除录像", role: .destructive) { store.removeWorkout(id, includingRecordings: true) }
                 Button("删除记录，保留录像", role: .destructive) { store.removeWorkout(id) }
             } else {
@@ -398,7 +398,7 @@ struct ProfileView: View {
             }
             Button("取消", role: .cancel) {}
         } message: { id in
-            let count = store.clips.filter { $0.workoutID == id }.count
+            let count = store.clips.filter { $0.workoutID == id }.count + store.pendingPhoneClips(for: id).count
             Text(count > 0
                  ? "这次训练有 \(count) 段本机录像。保留的录像之后仍可从录像库打开。关联的本机训练卡会从手记中移除。"
                  : "关联的本机训练卡会从手记中移除，手记文字和照片会保留。")

@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 
 final class PhoneCamera: NSObject, ObservableObject, AVCaptureFileOutputRecordingDelegate, AVCaptureVideoDataOutputSampleBufferDelegate {
-    enum State: Equatable { case preparing, denied, unavailable, ready, recording, saving }
+    enum State: Equatable { case preparing, denied, unavailable, interrupted, ready, recording, saving }
     @Published private(set) var state: State = .preparing
     @Published private(set) var level = false
     @Published private(set) var outlineReady = false
@@ -24,7 +24,8 @@ final class PhoneCamera: NSObject, ObservableObject, AVCaptureFileOutputRecordin
     private var active = false
     private var configured = false
     private var keepAlive: PhoneCamera?
-    private var onFile: ((URL) -> Void)?
+    private var saveTime: UIBackgroundTaskIdentifier = .invalid
+    private var onFile: (@MainActor (URL) async -> Void)?
 
     @MainActor func open() async {
         active = true
@@ -48,6 +49,7 @@ final class PhoneCamera: NSObject, ObservableObject, AVCaptureFileOutputRecordin
                     session.addInput(input)
                     if session.canAddOutput(output) {
                         session.addOutput(output)
+                        output.movieFragmentInterval = CMTime(seconds: 1, preferredTimescale: 600)
                         output.maxRecordedDuration = CMTime(seconds: 180, preferredTimescale: 600)
                         output.maxRecordedFileSize = 160_000_000
                         if let connection = output.connection(with: .video), connection.isVideoRotationAngleSupported(90) {
@@ -74,10 +76,12 @@ final class PhoneCamera: NSObject, ObservableObject, AVCaptureFileOutputRecordin
             }
             if configured && !session.isRunning { session.startRunning() }
             let ready = session.isRunning
+            let interrupted = session.isInterrupted
             DispatchQueue.main.async {
                 guard self.active else { return }
-                self.state = ready ? .ready : .unavailable
-                if ready { self.measureLevel() }
+                guard self.state == .preparing else { return }
+                self.state = interrupted ? .interrupted : (ready ? .ready : .unavailable)
+                if self.state == .ready { self.measureLevel() }
             }
         }
     }
@@ -132,31 +136,46 @@ final class PhoneCamera: NSObject, ObservableObject, AVCaptureFileOutputRecordin
         }
     }
 
-    func record(save: @escaping (URL) -> Void) {
+    @MainActor func record(prepare: () -> URL?, save: @escaping @MainActor (URL) async -> Void) {
         guard active, state == .ready, level else { return }
         guard outlineReady, ProcessInfo.processInfo.systemUptime-lastFitUpdate < 1 else {
             message = "器械轮廓还未稳定，请按虚线重新对齐。"; return
         }
+        guard let file = prepare() else { return }
         state = .recording
         onFile = save
         keepAlive = self
-        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".mov")
         queue.async { [self] in
             guard session.isRunning, !output.isRecording else {
-                DispatchQueue.main.async { self.finished(file: file, usable: false) }
+                Task { @MainActor in await self.finished(file: file) }
                 return
             }
             output.startRecording(to: file, recordingDelegate: self)
         }
     }
 
-    func stop() {
+    @MainActor func stop() {
+        guard state == .recording || state == .saving else { return }
+        if saveTime == .invalid {
+            saveTime = UIApplication.shared.beginBackgroundTask(withName: "Finish training recording") { [weak self] in
+                self?.endSaveTime()
+            }
+        }
         guard state == .recording else { return }
         state = .saving
-        queue.async { self.output.stopRecording() }
+        queue.async { if self.output.isRecording { self.output.stopRecording() } }
     }
 
-    func close() {
+    @MainActor func interrupt() {
+        guard active else { return }
+        motion.stopDeviceMotionUpdates()
+        level = false
+        select(displayedStation)
+        if state == .recording { stop() }
+        if state != .saving { state = .interrupted }
+    }
+
+    @MainActor func close() {
         active = false
         motion.stopDeviceMotionUpdates()
         level = false
@@ -167,21 +186,34 @@ final class PhoneCamera: NSObject, ObservableObject, AVCaptureFileOutputRecordin
 
     func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo file: URL,
                     from connections: [AVCaptureConnection], error: Error?) {
-        let usable = error == nil || (error as NSError?)?.userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool == true
-        DispatchQueue.main.async { self.finished(file: file, usable: usable) }
+        Task { @MainActor in await self.finished(file: file) }
     }
 
-    private func finished(file: URL, usable: Bool) {
-        if usable { onFile?(file) } else { message = "本次录像未能完成，请检查空间和相机后重试。" }
-        try? FileManager.default.removeItem(at: file)
+    func fileOutput(_ output: AVCaptureFileOutput, didStartRecordingTo fileURL: URL, from connections: [AVCaptureConnection]) {
+        DispatchQueue.main.async {
+            if !self.active || self.state == .saving {
+                self.queue.async { if self.output.isRecording { self.output.stopRecording() } }
+            }
+        }
+    }
+
+    @MainActor private func endSaveTime() {
+        guard saveTime != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(saveTime)
+        saveTime = .invalid
+    }
+
+    @MainActor private func finished(file: URL) async {
+        guard let save = onFile else { return }
+        state = .saving
         onFile = nil
+        await save(file)
+        endSaveTime()
         keepAlive = nil
+        select(displayedStation)
         state = .preparing
         if active {
-            Task { @MainActor [weak self] in
-                guard let self, self.active else { return }
-                await self.open()
-            }
+            await open()
         }
     }
 }

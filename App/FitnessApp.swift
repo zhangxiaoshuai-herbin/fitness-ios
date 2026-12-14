@@ -59,6 +59,9 @@ struct RootView: View {
                 }
             }
         }
+        .task(id: scenePhase) {
+            if scenePhase == .active { await store.recoverPendingPhoneClips() }
+        }
         .onAppear {
             store.archiveCurrentWeek()
             if scenePhase == .active { store.resumePendingAnalyses() }

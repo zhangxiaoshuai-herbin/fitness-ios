@@ -11,6 +11,7 @@ struct AppData: Codable {
     var restSeconds: Int?
     var posts: [Post] = []
     var clips: [TrainingClip]?
+    var pendingPhoneClips: [TrainingClip]?
     var mealSelections: [String: String] = [:]
     var mealCity: MealCity?
     var mealShops: MealShopDirectory?
@@ -43,6 +44,7 @@ final class FitnessStore: ObservableObject {
     private var analysisToken: UUID?
     private let stateURL: URL
     private var canWrite = true
+    @Published private(set) var busyPhoneClips: Set<UUID> = []
 
     init(stateURL: URL = URL.applicationSupportDirectory.appending(path: "PrivateFitness/training-state.json")) {
         self.stateURL = stateURL
@@ -243,13 +245,16 @@ final class FitnessStore: ObservableObject {
     }
 
     func removeWorkout(_ id: UUID, includingRecordings: Bool = false) {
-        let recordings = includingRecordings ? Set(clips.filter { $0.workoutID == id }.map(\.id)) : []
+        let recordings = includingRecordings ? Set((clips + (data.pendingPhoneClips ?? [])).filter { $0.workoutID == id }.map(\.id)) : []
         guard mutate({ model in
             model.logs.removeAll { $0.id == id }
             for index in model.posts.indices where model.posts[index].workout?.id == id {
                 model.posts[index].workout = nil
             }
-            if !recordings.isEmpty { model.clips?.removeAll { recordings.contains($0.id) } }
+            if !recordings.isEmpty {
+                model.clips?.removeAll { recordings.contains($0.id) }
+                model.pendingPhoneClips?.removeAll { recordings.contains($0.id) }
+            }
         }) else { return }
         cleanupRemovedClips(recordings)
     }
@@ -280,8 +285,77 @@ final class FitnessStore: ObservableObject {
 
     var clips: [TrainingClip] { data.clips ?? [] }
 
+    func pendingPhoneClips(for workoutID: UUID?) -> [TrainingClip] {
+        (data.pendingPhoneClips ?? []).filter { workoutID == nil || $0.workoutID == workoutID }
+    }
+
     func clipURL(_ clip: TrainingClip) -> URL {
         stateURL.deletingLastPathComponent().appending(path: "Clips").appending(path: clip.id.uuidString + ".mov")
+    }
+
+    func reservePhoneClip(station: String, workoutID: UUID?) -> URL? {
+        let clip = TrainingClip(station: station, workoutID: workoutID, source: .phone)
+        let url = clipURL(clip)
+        let folder = url.deletingLastPathComponent()
+        do {
+            try prepareDirectory(folder)
+            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUnlessOpen], ofItemAtPath: folder.path)
+        } catch {
+            storageError = "无法创建录像文件夹，请解锁设备并检查可用空间。"
+            return nil
+        }
+        guard mutate({ $0.pendingPhoneClips = ($0.pendingPhoneClips ?? []) + [clip] }) else { return nil }
+        busyPhoneClips.insert(clip.id)
+        return url
+    }
+
+    func finishPhoneClip(at url: URL) async -> TrainingClip? {
+        guard let clip = data.pendingPhoneClips?.first(where: { clipURL($0) == url }),
+              busyPhoneClips.remove(clip.id) != nil else { return nil }
+        return await recoverPhoneClip(clip) ? clip : nil
+    }
+
+    func recoverPendingPhoneClips() async {
+        for clip in data.pendingPhoneClips ?? [] {
+            if Task.isCancelled { return }
+            _ = await recoverPhoneClip(clip)
+        }
+    }
+
+    func recoverPhoneClip(_ clip: TrainingClip) async -> Bool {
+        guard data.pendingPhoneClips?.contains(where: { $0.id == clip.id }) == true,
+              busyPhoneClips.insert(clip.id).inserted else { return false }
+        defer { busyPhoneClips.remove(clip.id) }
+        let url = clipURL(clip)
+        do {
+            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+            if (attributes[.size] as? NSNumber)?.int64Value == 0 { removeClip(clip); return false }
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            // The app may have closed after the reservation and before the first camera frame.
+            removeClip(clip)
+            return false
+        } catch { return false }
+        do {
+            let repaired = try await PhoneRecordingFile.readableCopyIfNeeded(of: url)
+            defer { if let repaired { try? FileManager.default.removeItem(at: repaired) } }
+            guard !Task.isCancelled,
+                  data.pendingPhoneClips?.contains(where: { $0.id == clip.id }) == true else { return false }
+            if let repaired { _ = try FileManager.default.replaceItemAt(url, withItemAt: repaired) }
+            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
+            return mutate { model in
+                model.pendingPhoneClips?.removeAll { $0.id == clip.id }
+                model.clips = [clip] + (model.clips ?? [])
+                if let index = model.logs.firstIndex(where: { $0.id == clip.workoutID }) {
+                    let previous = model.logs[index].capturedClips ?? 0
+                    model.logs[index].capturedClips = max(previous + 1, model.clips?.filter { $0.workoutID == clip.workoutID }.count ?? 0)
+                    for i in model.posts.indices where model.posts[i].workout?.id == clip.workoutID {
+                        model.posts[i].workout = model.logs[index]
+                    }
+                }
+            }
+        } catch {
+            return false
+        }
     }
 
     func saveClip(file: URL, station: String, workoutID: UUID?, source: CaptureSource = .phone) -> Bool {
@@ -306,7 +380,10 @@ final class FitnessStore: ObservableObject {
     }
 
     func removeClip(_ clip: TrainingClip) {
-        if mutate({ $0.clips?.removeAll { $0.id == clip.id } }) {
+        if mutate({ model in
+            model.clips?.removeAll { $0.id == clip.id }
+            model.pendingPhoneClips?.removeAll { $0.id == clip.id }
+        }) {
             cleanupRemovedClips([clip.id])
         }
     }
@@ -519,7 +596,7 @@ final class FitnessStore: ObservableObject {
     }
 
     private func cleanUnusedClips() {
-        cleanMedia(folderName: "Clips", ext: "mov", keeping: Set(clips.map(\.id)))
+        cleanMedia(folderName: "Clips", ext: "mov", keeping: Set((clips + (data.pendingPhoneClips ?? [])).map(\.id)))
     }
 
     private func cleanUnusedPhotos() {
