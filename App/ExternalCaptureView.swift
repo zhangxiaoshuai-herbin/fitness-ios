@@ -52,10 +52,10 @@ struct ExternalCaptureView: View {
                 }
             }
             Panel {
-                exercisePicker
                 Text("已有录像").font(.headline)
                 Text(workoutID == nil ? "录像将存入本机录像库。" : "录像将附到本次训练，完成后可从训练报告回看。")
                     .font(.footnote).foregroundStyle(Ink.muted)
+                exercisePicker
                 if source == .owned {
                     Text("先在相机配套应用中把片段导出到 iPhone 的「文件」。推荐 MP4 或 MOV。")
                 } else {
@@ -138,7 +138,7 @@ struct ExternalCaptureView: View {
     }
 
     private var exercisePicker: some View {
-        Picker("手动选择动作", selection: $exercise) {
+        Picker("通用工位或导入录像的动作", selection: $exercise) {
             ForEach(ImportedExercise.allCases) { Text($0.rawValue).tag($0) }
         }
     }
