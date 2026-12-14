@@ -333,6 +333,7 @@ extension ClipPoseReader {
                 if continuity == .gap { stop = .frameGap; break }
                 if continuity == .repeated { requested += ClipFrameBatch.interval; continue }
             }
+            let frameRequest = requested
             requested += ClipFrameBatch.interval
             let issue: TrackingStop? = try autoreleasepool {
                 let rgba = time == seed.time ? seedPixels : try crop.pixels(input)
@@ -415,7 +416,7 @@ extension ClipPoseReader {
                 if usesBench, let box = overOwner.first, box.maxY > owner.y + crop.rect.height/CGFloat(input.height)*0.45,
                    box.height > crop.rect.height/CGFloat(input.height)*0.8 { return .uncertainMatch }
                 previousPose = pose
-                movement.add(left: left, right: right, at: time)
+                movement.add(left: left, right: right, at: time, requestedTime: frameRequest)
                 samples += 1
                 end = time
                 return nil
