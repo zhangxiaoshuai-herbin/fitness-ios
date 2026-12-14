@@ -31,6 +31,10 @@ workflows:
           xcode-project use-profiles
           xcode-project build-ipa --project Fitness.xcodeproj --scheme Fitness \
             --archive-xcargs "CURRENT_PROJECT_VERSION=${BUILD_NUMBER}"
+      - name: 核对导出的隐私清单、权限说明和发布链接
+        script: |
+          set -euo pipefail
+          python3 scripts/verify_release_bundle.py build/ios/ipa/*.ipa
     publishing:
       app_store_connect:
         auth: integration

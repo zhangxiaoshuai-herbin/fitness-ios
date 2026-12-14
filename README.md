@@ -33,7 +33,7 @@ SwiftUI 原生工程，最低 iOS 17。使用哑光黑、石墨灰和荧光黄�
 
 ## 在 Windows 上用 Codemagic 构建
 
-在 GitHub 查看测试时，进入仓库的 Actions，打开「iOS 编译与录像测试」。先核对运行对应的分支和提交，再点开失败的任务。Fitness 负责编译应用并运行 iPhone 模拟器测试，FitnessMotionMac 使用实拍录像核对计数、遮挡与断帧。仓库维护者可以用 Run workflow 选择分支和测试范围，运行详情中的 Artifacts 提供 Xcode 测试结果。
+在 GitHub 查看测试时，进入仓库的 Actions，打开「iOS 编译与录像测试」。先核对运行对应的分支和提交，再点开失败的任务。Fitness 负责编译应用并运行 iPhone 模拟器测试，FitnessMotionMac 使用实拍录像核对计数、遮挡与断帧。仓库维护者可以用 Run workflow 选择分支和测试范围，运行详情中的 Artifacts 提供 Xcode 测试结果。选择「发布包」可在没有签名凭据时构建真机 Release 归档，在运行日志中查看包内隐私清单与用途说明的检查结果。TestFlight 工作流会在上传前再次检查导出 IPA 中的隐私声明和已配置的发布链接。
 
 1. 解压到一个工作目录，将解压后的项目根目录放进自己的 Git 仓库。根目录应直接包含 project.yml 和 codemagic.yaml。
 2. 在 Codemagic 添加这个仓库，选择「iOS 编译与测试（无需签名）」工作流并运行。这个工作流无须 Apple 签名凭据。
