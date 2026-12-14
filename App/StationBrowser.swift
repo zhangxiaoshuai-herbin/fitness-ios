@@ -36,6 +36,7 @@ struct StationBrowser: UIViewRepresentable {
             injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
+        view.uiDelegate = context.coordinator
         view.load(URLRequest(url: invitation))
         return view
     }
@@ -44,11 +45,12 @@ struct StationBrowser: UIViewRepresentable {
         coordinator.stop()
         view.stopLoading()
         view.navigationDelegate = nil
+        view.uiDelegate = nil
         view.loadHTMLString("", baseURL: nil)
     }
 
     @MainActor
-    final class Coordinator: NSObject, WKNavigationDelegate, WKDownloadDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKDownloadDelegate, WKUIDelegate {
         let received: (URL) -> Void
         let problem: (String) -> Void
         private var active: WKDownload?
@@ -56,6 +58,13 @@ struct StationBrowser: UIViewRepresentable {
         init(received: @escaping (URL) -> Void, problem: @escaping (String) -> Void) {
             self.received = received
             self.problem = problem
+        }
+        func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+                     initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+                     decisionHandler: @escaping @MainActor @Sendable (WKPermissionDecision) -> Void) {
+            // The iPhone receives remote video in this view. Local capture belongs to the phone-tripod flow.
+            decisionHandler(.deny)
+            problem("请退出取景，重新扫描拍摄设备的连接码。使用 iPhone 摄像头时请选择「手机三脚架」。")
         }
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {

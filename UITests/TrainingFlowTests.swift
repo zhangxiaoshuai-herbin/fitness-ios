@@ -48,7 +48,20 @@ final class TrainingFlowTests: XCTestCase {
         add(picture)
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.buttons["capture.source.自购设备"].tap()
-        XCTAssertTrue(app.buttons["从文件导入录像"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["扫描设备二维码"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["从文件导入录像"].exists)
+        app.buttons["设备怎样显示二维码？"].tap()
+        XCTAssertTrue(app.buttons["分享设备设置页"].exists)
+        app.buttons["设备怎样显示二维码？"].tap()
+        app.buttons["使用连接链接"].tap()
+        let invitation = app.textFields["粘贴设备屏幕上的连接链接"]
+        invitation.tap()
+        let pair = "https://fitness-calendar-training.zhw445611.chatgpt.site/#pair/" +
+            UUID().uuidString.lowercased() + "/" + UUID().uuidString.lowercased()
+        invitation.typeText(pair + "\n")
+        XCTAssertTrue(app.navigationBars["工位取景"].waitForExistence(timeout: 10))
+        app.buttons["退出工位"].tap()
+        XCTAssertTrue(app.buttons["扫描设备二维码"].waitForExistence(timeout: 10))
     }
     @MainActor
     func testRecordedSetSurvivesTerminationAndCanFinishFromToday() throws {

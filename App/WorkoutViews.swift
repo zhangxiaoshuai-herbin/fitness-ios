@@ -629,7 +629,7 @@ struct CaptureView: View {
         switch source {
         case .phone: "按器械虚线校准，在本机录下训练"
         case .gym: "扫描器械旁的二维码，校准并接收本组录像"
-        case .owned: "导入设备导出的训练录像，回看或分析动作"
+        case .owned: "扫描兼容设备的连接码，或导入相机录像"
         }
     }
 }

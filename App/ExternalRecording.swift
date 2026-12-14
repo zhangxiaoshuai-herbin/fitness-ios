@@ -3,6 +3,7 @@ import Foundation
 
 enum StationInvitation {
     static let host = "fitness-calendar-training.zhw445611.chatgpt.site"
+    static let setupURL = URL(string: "https://\(host)/#station")!
     static func parse(_ text: String) -> URL? {
         guard let parts = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
               parts.scheme?.lowercased() == "https", parts.host?.lowercased() == host,

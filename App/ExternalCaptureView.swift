@@ -27,27 +27,30 @@ struct ExternalCaptureView: View {
 
     var body: some View {
         Screen {
-            if source == .gym {
-                Panel {
-                    Label("器械旁的工位", systemImage: "qrcode.viewfinder").font(.headline)
-                    Text("手机与工位连到同一可互访的 Wi-Fi。扫码后在工位页面确认连接，按虚线摆正器械。")
-                    Button("扫描工位二维码") { Task { await startScan() } }.buttonStyle(ActionButton())
-                    DisclosureGroup("使用工位连接链接") {
-                        TextField("粘贴设备屏幕上的连接链接", text: $text)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                            .onChange(of: text) { _, _ in invitation = nil }
-                        Button("识别链接") { accept(text) }.disabled(text.isEmpty)
-                    }
-                    if let invitation {
-                        exercisePicker
-                        Button("打开工位取景") { browserProblem = ""; browsing = true }.buttonStyle(ActionButton())
-                        Button("改用 Safari 打开") { openURL(exercise.captureURL(invitation)) }
+            Panel {
+                Label(source == .gym ? "器械旁的工位" : "自己的拍摄设备", systemImage: "qrcode.viewfinder").font(.headline)
+                Text(source == .gym ? "将手机和器械旁的工位接入同一可互访的 Wi-Fi。" : "支持网页和摄像头的设备可显示连接码。将它与 iPhone 接入同一可互访的 Wi-Fi。")
+                exercisePicker
+                Button(source == .gym ? "扫描工位二维码" : "扫描设备二维码") {
+                    Task { await startScan() }
+                }.buttonStyle(ActionButton())
+                DisclosureGroup("使用连接链接") {
+                    TextField("粘贴设备屏幕上的连接链接", text: $text)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                        .submitLabel(.go).onSubmit { if accept(text) { browsing = true } }
+                    Button("打开取景") { if accept(text) { browsing = true } }.disabled(text.isEmpty)
+                }
+                if source == .owned {
+                    DisclosureGroup("设备怎样显示二维码？") {
+                        Text("在拍摄设备的浏览器打开设置页，登录试点账号，点「启用这台设备」并允许使用相机。屏幕出现二维码后，用这部 iPhone 扫描。")
+                        ShareLink(item: StationInvitation.setupURL) {
+                            Label("分享设备设置页", systemImage: "square.and.arrow.up")
+                        }
                     }
                 }
             }
             Panel {
-                Text(source == .owned ? "相机录像" : "保存本组").font(.headline)
-                if source == .owned || invitation == nil { exercisePicker }
+                Text("已有录像").font(.headline)
                 Text(workoutID == nil ? "录像将存入本机录像库。" : "录像将附到本次训练，完成后可从训练报告回看。")
                     .font(.footnote).foregroundStyle(Ink.muted)
                 if source == .owned {
@@ -55,7 +58,7 @@ struct ExternalCaptureView: View {
                 } else {
                     Text("录完点「保存到健身日历」。用 Safari 拍摄时，可先下载，再从「文件」导入。")
                 }
-                Button("从文件导入录像") { picking = true }.buttonStyle(ActionButton(prominent: source == .owned))
+                Button("从文件导入录像") { picking = true }.buttonStyle(ActionButton(prominent: false))
             }
             if processing { ProgressView("正在整理静音录像…") }
             if !status.isEmpty { Text(status).font(.footnote).accessibilityLabel(status) }
@@ -73,26 +76,45 @@ struct ExternalCaptureView: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(processing)
         .interactiveDismissDisabled(processing)
-        .sheet(isPresented: $scanning) {
+        .sheet(isPresented: $scanning, onDismiss: {
+            if invitation != nil { browsing = true }
+        }) {
             NavigationStack {
-                InvitationScanner { value in scanning = false; accept(value) } failed: {
+                InvitationScanner { value in
+                    if accept(value) { scanning = false }
+                } failed: {
                     scanning = false; status = "扫码暂不可用，可粘贴工位链接。"
-                }.navigationTitle("轻点画面中的二维码")
+                }.navigationTitle("对准设备上的二维码")
                     .toolbar { Button("取消") { scanning = false } }
             }
         }
-        .fullScreenCover(isPresented: $browsing) {
+        .fullScreenCover(isPresented: $browsing, onDismiss: { invitation = nil; text = "" }) {
             if let invitation {
                 NavigationStack {
                     VStack(spacing: 0) {
-                        if !browserProblem.isEmpty { Text(browserProblem).font(.footnote).padding(8) }
+                        if !browserProblem.isEmpty {
+                            Text(browserProblem).font(.footnote).padding(8)
+                        }
                         if processing { ProgressView("正在保存本组录像…") }
                         StationBrowser(invitation: exercise.captureURL(invitation)) { url in
                             receive(url, temporary: true)
                         } problem: { browserProblem = $0 }
                         .allowsHitTesting(!processing)
                     }.navigationTitle("工位取景").navigationBarTitleDisplayMode(.inline)
-                        .toolbar { Button("退出工位") { browsing = false; self.invitation = nil; text = "" }.disabled(processing) }
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("退出工位") { browsing = false }.disabled(processing)
+                            }
+                            ToolbarItem(placement: .primaryAction) {
+                                SwiftUI.Menu {
+                                    Button("改用 Safari 打开") {
+                                        browsing = false
+                                        openURL(exercise.captureURL(invitation))
+                                    }
+                                } label: { Label("其他打开方式", systemImage: "ellipsis.circle") }
+                                .disabled(processing)
+                            }
+                        }
                 }
             }
         }
@@ -111,9 +133,11 @@ struct ExternalCaptureView: View {
         }
     }
 
-    private func accept(_ value: String) {
+    private func accept(_ value: String) -> Bool {
         invitation = StationInvitation.parse(value)
-        status = invitation == nil ? "未识别为健身日历工位码，请扫描工位屏幕上的最新二维码。" : "已识别工位。选好动作后打开取景。"
+        status = invitation == nil ? "请使用设备上健身日历生成的最新连接码或链接。" : ""
+        browserProblem = ""
+        return invitation != nil
     }
     @MainActor private func startScan() async {
         guard DataScannerViewController.isSupported else { status = "这台设备不支持相机扫码，可粘贴工位链接。"; return }
@@ -121,6 +145,7 @@ struct ExternalCaptureView: View {
             status = "当前无法使用相机扫码，可在设置中允许相机权限，或粘贴工位链接。"
             return
         }
+        invitation = nil
         scanning = true
     }
     private func receive(_ input: URL, temporary: Bool) {
@@ -145,9 +170,10 @@ struct ExternalCaptureView: View {
                 if store.saveClip(file: output, station: station, workoutID: workoutID, source: source) {
                     saved = store.clips.first
                     status = workoutID == nil ? "录像已存入本机录像库。" : "录像已保存到本次训练。"
-                    if temporary { browsing = false; invitation = nil; text = ""; browserProblem = "" }
-                } else if temporary {
-                    browserProblem = store.storageError ?? "保存失败，可在当前工位页面重试。"
+                    if temporary { browsing = false; browserProblem = "" }
+                } else {
+                    status = store.storageError ?? "录像未能保存，请重试。"
+                    if temporary { browserProblem = status }
                 }
             } catch {
                 status = (error as? ExternalRecording.Failure)?.errorDescription ?? "导入失败，请确认文件已下载且能在 iPhone 上播放。"
@@ -177,17 +203,26 @@ private struct InvitationScanner: UIViewControllerRepresentable {
     final class Coordinator: NSObject, DataScannerViewControllerDelegate {
         let picked: (String) -> Void
         let failed: () -> Void
+        private var finished = false
         init(picked: @escaping (String) -> Void, failed: @escaping () -> Void) {
             self.picked = picked
             self.failed = failed
         }
+        func dataScanner(_ scanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) {
+            for item in addedItems { select(item, in: scanner) }
+        }
         func dataScanner(_ scanner: DataScannerViewController, didTapOn item: RecognizedItem) {
-            guard case .barcode(let barcode) = item, let text = barcode.payloadStringValue else { return }
+            select(item, in: scanner)
+        }
+        private func select(_ item: RecognizedItem, in scanner: DataScannerViewController) {
+            guard !finished, case .barcode(let barcode) = item, let text = barcode.payloadStringValue,
+                  StationInvitation.parse(text) != nil else { return }
+            finished = true
             scanner.stopScanning()
             picked(text)
         }
         func dataScanner(_ scanner: DataScannerViewController, becameUnavailableWithError error: DataScannerViewController.ScanningUnavailable) {
-            failed()
+            if !finished { failed() }
         }
     }
 }
