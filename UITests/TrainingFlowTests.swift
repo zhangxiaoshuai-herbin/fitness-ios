@@ -3,6 +3,36 @@ import XCTest
 
 final class TrainingFlowTests: XCTestCase {
     @MainActor
+    func testBreakfastDiaryCanBeSavedReopenedAndRemoved() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
+        app.launch()
+        let skip = app.buttons["先逛逛"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 15))
+        skip.tap()
+        func openBreakfast() {
+            app.tabBars.buttons["饮食"].tap()
+            let entry = app.buttons["mealDiary.早餐"]
+            for _ in 0..<6 where !entry.isHittable { app.swipeUp() }
+            XCTAssertTrue(entry.isHittable)
+            entry.tap()
+            XCTAssertTrue(app.navigationBars["记录早餐"].waitForExistence(timeout: 10))
+        }
+        openBreakfast()
+        XCTAssertFalse(app.buttons["删除这餐记录"].exists)
+        app.buttons["保存用餐记录"].tap()
+        XCTAssertTrue(app.navigationBars["记录早餐"].waitForNonExistence(timeout: 10))
+        app.terminate()
+        app.launch()
+        openBreakfast()
+        app.buttons["删除这餐记录"].tap()
+        app.buttons["删除记录"].tap()
+        XCTAssertTrue(app.navigationBars["记录早餐"].waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["mealDiary.早餐"].label.contains("记录实际用餐"))
+    }
+
+    @MainActor
     func testLocalJournalCanOpenCommunityDraftAndReturnWithoutPublishing() {
         let app = XCUIApplication()
         app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString

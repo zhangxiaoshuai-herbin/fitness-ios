@@ -374,7 +374,7 @@ function showMeals() {
   const tabs=mealNames.map((meal,j)=>button(meal,'meal-tab','compact quiet '+(j===i?'active-chip':''),'data-meal="'+j+'" aria-pressed="'+(j===i)+'"')).join('');
   const high=data.dietPrefs?.carbDays?.includes((new Date().getDay()+6)%7);
   const intro=head('今日饮食',high?'今天是你设置的高碳日，点餐时可确认这份搭配的主食分量。':'',button('饮食偏好','diet','quiet compact'))+'<div class="actions" aria-label="用餐城市"><span>用餐城市</span>'+cityButtons+'</div><div class="tabs meal-tabs" aria-label="选择餐次">'+tabs+'</div>';
-  if(!food)return intro+'<article class="panel"><h2>'+mealNames[i]+'暂无匹配餐品</h2><p>当前菜单没有同时符合预算和食材偏好的搭配。</p></article>';
+  if(!food)return intro+'<article class="panel"><h2>'+mealNames[i]+'暂无匹配餐品</h2><p>当前菜单没有同时符合预算和食材偏好的搭配。</p></article>'+MealDiary.section();
   const order=merchant?'<small>'+escape(city||'未分城市')+' · '+(merchant===partner?'门店菜单':'我的店铺链接')+'</small><a class="button primary" href="'+escape(merchant.url)+'" target="_blank" rel="noopener noreferrer">去'+escape(merchant.name)+'点餐</a>':
     (city?button('找附近外卖','meal-delivery','primary'):'<p class="muted">选择用餐城市后，可查找附近外卖。</p>');
   const trained=trainingBeforeMeal(i);
@@ -387,7 +387,7 @@ function showMeals() {
     '<strong>'+escape(proteinLabel(food))+'</strong>'+guidance+allergens+order+'<div class="actions">'+
     (mealChoices(i).length>1?button('换一道','swap','quiet','data-meal="'+i+'"'):'')+(city?button(merchant?'管理店铺链接':'添加常点店铺','merchant','quiet','data-food="'+key+'"'):'')+
     '</div><small class="muted">分量和蛋白质按示例食材估算。实际配料、过敏原和价格请向门店确认。'+
-    ' <a href="'+nutritionReference+'" target="_blank" rel="noopener noreferrer">营养数据来源</a></small></div></article>';
+    ' <a href="'+nutritionReference+'" target="_blank" rel="noopener noreferrer">营养数据来源</a></small></div></article>'+MealDiary.section();
 }
 function nativeCommunity() {
   return document.documentElement.dataset.fitnessCommunity || window.fitnessCommunitySurface || '';

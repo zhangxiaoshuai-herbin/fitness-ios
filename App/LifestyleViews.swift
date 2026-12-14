@@ -80,7 +80,7 @@ struct MealsView: View {
                             ChoiceRow(title: store.eatenMeal(meal, date: day) ?? "记录实际用餐",
                                       subtitle: store.eatenMeal(meal, date: day) == nil ? meal.rawValue : "已吃 · 点此修改",
                                       icon: "fork.knife")
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).accessibilityIdentifier("mealDiary." + meal.rawValue)
                     }
                 }
             }
