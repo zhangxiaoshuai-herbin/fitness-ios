@@ -63,6 +63,11 @@ final class TrainingFlowTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["工位取景"].waitForExistence(timeout: 10))
         app.buttons["退出工位"].tap()
         XCTAssertTrue(app.buttons["扫描设备二维码"].waitForExistence(timeout: 10))
+        UIPasteboard.general.string = pair + "/legpress"
+        paste.tap()
+        XCTAssertTrue(app.navigationBars["腿举 · 工位取景"].waitForExistence(timeout: 10))
+        app.buttons["退出工位"].tap()
+        XCTAssertTrue(app.buttons["扫描设备二维码"].waitForExistence(timeout: 10))
     }
     @MainActor
     func testRecordedSetSurvivesTerminationAndCanFinishFromToday() throws {
