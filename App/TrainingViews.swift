@@ -13,6 +13,10 @@ struct TodayView: View {
     @State private var result: String?
 
     var body: some View {
+        let calendar = Calendar.current
+        let archive = store.data.weeklySchedules?[WeeklySchedule.key(for: today)]
+        let week = WeeklyTrainingReview(week: today, today: today, logs: store.data.logs, plan: store.plan, schedule: archive)
+        let day = week.days.first { calendar.isDate($0.date, inSameDayAs: selectedDay) }
         Screen {
             VStack(alignment: .leading, spacing: 5) {
                 Text(Self.dateLabel(today)).font(.subheadline.weight(.medium)).foregroundStyle(Ink.muted)
@@ -20,15 +24,15 @@ struct TodayView: View {
                     .font(.system(.largeTitle, design: .default, weight: .heavy))
                     .accessibilityAddTraits(.isHeader)
             }
-            weekStrip
-            workoutCard
+            weekStrip(week, archive: archive)
+            if let day { workoutCard(for: day, archive: archive) }
             Button {
                 showCapture = true
             } label: {
                 Label("选择拍摄方式", systemImage: "viewfinder")
             }.buttonStyle(ActionButton(prominent: false))
             mealCard
-            if let log = store.data.logs.first {
+            if let log = store.data.logs.first, !calendar.isDate(log.date, inSameDayAs: selectedDay) {
                 NavigationLink {
                     ReportView(log: log)
                 } label: {
@@ -49,29 +53,33 @@ struct TodayView: View {
         } message: { Text(result ?? "") }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
-                if Calendar.current.isDate(selectedDay, inSameDayAs: today) { selectedDay = .now }
-                today = .now
+                let now = Date.now
+                if calendar.isDate(selectedDay, inSameDayAs: today) ||
+                    WeeklyTrainingReview.monday(containing: selectedDay) != WeeklyTrainingReview.monday(containing: now) {
+                    selectedDay = now
+                }
+                today = now
             }
         }
     }
 
-    private var weekStrip: some View {
+    private func weekStrip(_ week: WeeklyTrainingReview, archive: WeeklySchedule?) -> some View {
         let calendar = Calendar.current
-        let weekday = Weekday.on(today)
-        let offset = Weekday.allCases.firstIndex(of: weekday) ?? 0
-        let first = calendar.date(byAdding: .day, value: -offset, to: calendar.startOfDay(for: today)) ?? today
         return Panel {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 44, maximum: 56), spacing: 4)], spacing: 6) {
-                ForEach(0..<7) { index in
-                    let date = calendar.date(byAdding: .day, value: index, to: first) ?? today
+                ForEach(week.days) { day in
+                    let date = day.date
                     let selected = calendar.isDate(date, inSameDayAs: selectedDay)
+                    let planned = day.planned != nil && (archive != nil || date >= calendar.startOfDay(for: today))
+                    let mark = day.logs.isEmpty ? (planned ? Ink.muted : Color.clear) : Ink.accent
                     Button {
                         selectedDay = date
                     } label: {
                         VStack(spacing: 4) {
                             Text(Weekday.on(date).symbol).font(.caption)
                             Text("\(calendar.component(.day, from: date))").font(.subheadline.bold().monospacedDigit())
-                            Circle().fill(marker(for: date, selected: selected)).frame(width: 5, height: 5)
+                            Circle().fill(selected && (planned || !day.logs.isEmpty) ? Ink.background : mark)
+                                .frame(width: 5, height: 5)
                         }
                         .padding(.vertical, 6)
                         .frame(maxWidth: .infinity, minHeight: 54)
@@ -79,22 +87,16 @@ struct TodayView: View {
                         .background(selected ? Ink.accent : Ink.background, in: RoundedRectangle(cornerRadius: 10))
                     }.buttonStyle(.plain)
                         .accessibilityLabel(Self.dateLabel(date))
+                        .accessibilityValue(day.logs.isEmpty ? (planned ? "有计划" : "") : "已练 \(day.logs.count) 场")
                         .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
         }
     }
 
-    private func marker(for date: Date, selected: Bool) -> Color {
-        if store.latestPlanCompletion(on: date) != nil {
-            return selected ? Ink.background : Ink.accent
-        }
-        if store.plan.session(on: date, today: today) != nil { return selected ? Ink.background : Ink.muted }
-        return .clear
-    }
-
-    private var workoutCard: some View {
+    private func workoutCard(for day: WeeklyTrainingReview.Day, archive: WeeklySchedule?) -> some View {
         let isToday = Calendar.current.isDate(selectedDay, inSameDayAs: today)
+        let past = day.date < Calendar.current.startOfDay(for: today)
         let high = store.profile.highCarbDays.contains(Weekday.on(selectedDay))
         return Panel {
             HStack {
@@ -109,11 +111,13 @@ struct TodayView: View {
                     .font(.subheadline).foregroundStyle(Ink.muted)
                 Button("继续上次训练") { openWorkout(draft.session, withinPlan: draft.withinPlan) }
                     .buttonStyle(ActionButton()).accessibilityIdentifier("workout.resume")
-            } else if let saved = store.latestPlanCompletion(on: selectedDay) {
-                Text("已完成 " + saved.name).font(.title2.bold())
-                NavigationLink {
-                    ReportView(log: saved)
-                } label: { Text("查看训练报告") }.buttonStyle(ActionButton())
+            } else if past {
+                if !day.completedPlan, archive != nil, let title = day.planned {
+                    Text("原计划 · " + title).font(.headline)
+                }
+                if day.logs.isEmpty { Text("当天没有训练记录").foregroundStyle(Ink.muted) }
+            } else if day.completedPlan {
+                Text("已完成计划训练").font(.title2.bold())
             } else if let session = store.plan.session(on: selectedDay, today: today) {
                 Text(session.name).font(.title.bold())
                 Text(session.exercises.map { "\($0.name) \($0.sets) 组 × \($0.reps) \($0.unit)" }.joined(separator: "、"))
@@ -129,10 +133,20 @@ struct TodayView: View {
                         }
                     }.font(.subheadline).frame(minHeight: 44)
                 }
-            } else {
+            } else if day.logs.isEmpty {
                 Text(store.plan.isEmpty ? "安排你的训练" : "这天没有训练安排")
                     .font(.title2.bold())
                 Button("查看训练计划") { selection = .training }.buttonStyle(ActionButton())
+            }
+            ForEach(day.logs) { log in
+                NavigationLink {
+                    ReportView(log: log)
+                } label: {
+                    ChoiceRow(title: log.name, subtitle: log.date.formatted(date: .omitted, time: .shortened)
+                              + " · " + log.summary, icon: "chart.bar.xaxis")
+                }.buttonStyle(.plain)
+                    .accessibilityHint("查看训练报告")
+                    .accessibilityIdentifier("today.sessionReport")
             }
         }
     }

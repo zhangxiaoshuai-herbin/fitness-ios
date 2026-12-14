@@ -58,7 +58,10 @@ struct WeeklyTrainingReview {
         scheduleRecordedFrom = schedule.flatMap {
             $0.firstRecordedDay > 0 ? calendar.date(byAdding: .day, value: $0.firstRecordedDay, to: start) : nil
         }
-        let byDay = Dictionary(grouping: logs) { calendar.startOfDay(for: $0.date) }
+        let end = calendar.date(byAdding: .day, value: 7, to: start) ?? .distantFuture
+        let byDay = Dictionary(grouping: logs.lazy.filter { $0.date >= start && $0.date < end }) {
+            calendar.startOfDay(for: $0.date)
+        }
         days = (0..<7).compactMap { offset in
             guard let value = calendar.date(byAdding: .day, value: offset, to: start) else { return nil }
             let date = calendar.startOfDay(for: value)

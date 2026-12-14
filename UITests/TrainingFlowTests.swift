@@ -110,6 +110,11 @@ final class TrainingFlowTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.tabBars.buttons["我的"].waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["workout.resume"].exists)
+        let savedReport = app.buttons["today.sessionReport"]
+        XCTAssertTrue(savedReport.waitForExistence(timeout: 10))
+        savedReport.tap()
+        XCTAssertTrue(app.navigationBars["训练报告"].waitForExistence(timeout: 10))
+        app.navigationBars["训练报告"].buttons.firstMatch.tap()
         app.tabBars.buttons["训练"].tap()
         app.buttons["training.openWorkout"].tap()
         name.tap()
