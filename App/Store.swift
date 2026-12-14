@@ -592,10 +592,6 @@ final class FitnessStore: ObservableObject {
         mutate { $0.mealSelections[mealKey(meal, date)] = choices[(current + 1) % choices.count].id }
     }
 
-    func latestPlanCompletion(on date: Date) -> WorkoutLog? {
-        data.logs.first { $0.withinPlan && Calendar.current.isDate($0.date, inSameDayAs: date) }
-    }
-
     private func mealKey(_ meal: Meal, _ date: Date) -> String {
         let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
         return "\(c.year ?? 0)-\(c.month ?? 0)-\(c.day ?? 0)-\(meal.rawValue)"
