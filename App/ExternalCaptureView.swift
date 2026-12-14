@@ -107,10 +107,15 @@ struct ExternalCaptureView: View {
                     .allowsHitTesting(!processing)
                 }.navigationTitle("工位取景").navigationBarTitleDisplayMode(.inline)
                     .navigationBarBackButtonHidden(true)
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        Button("退出工位") { browsing = false }
+                            .buttonStyle(ActionButton(prominent: false))
+                            .disabled(processing)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .background(Ink.surface)
+                    }
                     .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("退出工位") { browsing = false }.disabled(processing)
-                        }
                         ToolbarItem(placement: .primaryAction) {
                             SwiftUI.Menu {
                                 Button("改用 Safari 打开") {
