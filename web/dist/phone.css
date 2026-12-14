@@ -1,0 +1,126 @@
+/* iPhone 17 portrait design coordinates. One CSS px represents one layout point
+   at a viewport scale of 1. The desktop bezel does not consume screen space. */
+:root {
+  --phone-width: 402px;
+  --phone-height: 874px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --page-gutter: 16px;
+  --tab-height: 54px;
+  --keyboard-gap: 0px;
+  --preview-scale: 1;
+}
+
+html, body { height: 100%; overflow: hidden; }
+.preview-stage { position: relative; height: 100%; height: 100dvh; overflow: hidden; }
+.phone-screen {
+  position: relative; isolation: isolate; container-type: size;
+  display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+  width: 100%; height: calc(100% - var(--keyboard-gap));
+  padding-top: var(--safe-top); background: var(--bg); overflow: hidden;
+}
+#main, body:is([data-screen="workout"],[data-screen="camera"],[data-screen="result"]) #main {
+  grid-row: 1; min-height: 0; width: 100%; margin: 0;
+  padding: 0 calc(var(--page-gutter) + var(--safe-right)) 20px calc(var(--page-gutter) + var(--safe-left));
+  overflow: auto; overscroll-behavior-y: contain; scrollbar-width: none;
+}
+#main::-webkit-scrollbar { display: none; }
+body:is([data-screen="workout"],[data-screen="camera"],[data-screen="result"]) #main {
+  padding-bottom: calc(20px + var(--safe-bottom));
+}
+.sidebar {
+  position: static; grid-row: 2; width: 100%; min-height: 0;
+  padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left);
+}
+.tab-bar { grid-template-columns: repeat(5,minmax(0, 1fr)); grid-auto-flow: row; }
+.nav-link { min-height: var(--tab-height); }
+.notice { position: absolute; bottom: calc(var(--tab-height) + var(--safe-bottom) + 8px); right: calc(12px + var(--safe-right)); }
+body:is([data-screen="workout"],[data-screen="camera"],[data-screen="result"]) .notice { bottom: calc(var(--safe-bottom) + 8px); }
+.device-caption { display: none; }
+
+/* A native modal keeps its focus trap and Escape behavior. Its bounds follow
+   the emulated display on a desktop, and the visible keyboard on a phone. */
+dialog {
+  position: fixed; inset: auto 0 var(--keyboard-gap); margin: 0 auto;
+  width: 100%; max-width: none; max-height: calc(100dvh - var(--safe-top) - var(--keyboard-gap) - 8px);
+  padding: 20px calc(18px + var(--safe-right)) calc(20px + var(--safe-bottom)) calc(18px + var(--safe-left));
+  overscroll-behavior: contain;
+}
+dialog :is(input:not([type="checkbox"]),select,textarea) { font-size: max(16px,1rem); }
+.button.compact, .focus-back, .post-footer .button, .meal-tabs .button { min-height: 44px; }
+.nav-link:focus-visible { outline-offset: -3px; }
+
+:root[data-device-preview] {
+  /* Illustrative desktop insets. Physical devices use env() above. */
+  --safe-top: 62px;
+  --safe-bottom: 34px;
+  --device-radius: 48px;
+  --scaled-half-height: calc(var(--phone-height) * var(--preview-scale) / 2);
+  --scaled-half-width: calc(var(--phone-width) * var(--preview-scale) / 2);
+}
+[data-device-preview] .preview-stage {
+  background-color: #232622;
+  background-image: radial-gradient(#90988728 .85px, transparent .85px), radial-gradient(ellipse at 50% 35%, #363b32, #20231f 70%);
+  background-size: 16px 16px, cover;
+}
+[data-device-preview] .phone-screen {
+  position: absolute; top: calc(50% - 12px); left: 50%;
+  width: var(--phone-width); height: var(--phone-height);
+  transform: translate(-50%,-50%) scale(var(--preview-scale));
+  border-radius: var(--device-radius);
+  box-shadow: 0 0 0 5px #080908, 0 0 0 7px #52564f, 0 0 0 8px #252722, 0 20px 54px #0009;
+}
+[data-device-preview] .phone-screen::before, [data-device-preview] .phone-screen::after {
+  content: ""; position: absolute; left: 50%; transform: translateX(-50%); z-index: 8; pointer-events: none;
+}
+[data-device-preview] .phone-screen::before { top: 12px; width: 108px; height: 30px; background: #050505; border-radius: 30px; }
+[data-device-preview] .phone-screen::after { bottom: 9px; width: 118px; height: 4px; border-radius: 4px; background: #e3e5dd; }
+[data-device-preview] .device-caption {
+  display: block; position: absolute; top: calc(50% - 12px + var(--scaled-half-height) + 16px); width: 100%;
+  text-align: center; color: #d2d6c9; font: 500 12px/1.4 system-ui,sans-serif; letter-spacing: .035em;
+}
+[data-device-preview] dialog {
+  inset: auto auto calc(50% + 12px - var(--scaled-half-height)) 50%;
+  width: var(--phone-width); max-height: calc(var(--phone-height) - var(--safe-top) - 8px);
+  margin: 0; transform-origin: center bottom;
+  transform: translateX(-50%) scale(var(--preview-scale));
+  border-radius: 22px 22px var(--device-radius) var(--device-radius);
+}
+[data-device-preview] dialog::backdrop {
+  clip-path: inset(calc(50% - 12px - var(--scaled-half-height)) calc(50% - var(--scaled-half-width)) calc(50% + 12px - var(--scaled-half-height)) round calc(var(--device-radius) * var(--preview-scale)));
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  :root:not([data-device-preview]) { --tab-height: 44px; }
+  .nav-link { padding-block: 2px; }
+}
+.station-code svg {display:block;width:min(100%,260px);height:auto;aspect-ratio:1;shape-rendering:crispEdges;margin:12px auto;background:white;border-radius:8px}
+
+.result-page .result-entry + .result-entry{border-top:1px solid var(--line);padding-top:.8rem}
+.result-page .result-entry p{margin:.3rem 0;line-height:1.5}
+
+html[data-fitness-community] :is(.sidebar,.app-bar,.device-caption){display:none}
+html[data-fitness-community] #main{padding-bottom:24px}
+.journal-attachment img{display:block;max-height:180px;max-width:100%;border-radius:12px;margin-bottom:8px}
+.workout-history p{margin:.25rem 0 .5rem}
+.history-visit + .history-visit{border-top:1px solid var(--line);padding-top:.6rem}
+.history-visit summary{min-height:44px;padding:.3rem 0;cursor:pointer}
+.history-visit summary small{display:block;margin:.2rem 0 0 1rem;font-weight:normal}
+.history-set{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.45rem;margin-block:.4rem}
+#history-more[hidden]{display:none}
+.history-trend{border:1px solid var(--line);border-radius:14px;padding:.85rem;margin-bottom:1rem}
+.history-trend h3,.history-trend-latest{margin:0}
+.history-trend-latest{font-variant-numeric:tabular-nums}
+.history-trend .section-heading{flex-wrap:wrap;gap:.55rem}
+.history-trend .history-metric{display:flex;align-items:center;gap:.45rem;font-size:.75rem}
+.history-trend .history-metric select{width:auto;min-height:44px}
+.history-bars{display:grid;grid-template-columns:repeat(var(--visit-count),minmax(0,1fr));gap:.3rem;margin:0;padding:0;list-style:none}
+.history-bars li{display:grid;gap:.12rem;text-align:center;min-width:0;font-variant-numeric:tabular-nums}
+.history-bar-slot{display:flex;justify-content:center;align-items:end;height:72px;border-bottom:1px solid var(--line)}
+.history-bar{display:block;width:min(74%,22px);border-radius:5px 5px 1px 1px;background:var(--lime)}
+.history-bar.missing{border-top:1px dashed var(--line);background:none}
+.history-bar-value{font-size:.72rem;overflow-wrap:anywhere}
+.history-bar-date{font-size:.65rem;color:var(--muted)}
+.weekly-review .stats{grid-template-columns:repeat(auto-fit,minmax(90px,1fr))}
+.weekly-review .panel :is(h3,p){margin:0}

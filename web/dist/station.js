@@ -1,0 +1,171 @@
+'use strict';
+
+const FitnessStation=(()=>{
+  let host=null, viewer=null, invitation=null;
+  const online='https://fitness-calendar-training.zhw445611.chatgpt.site/';
+  const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  const byId=id=>document.getElementById(id);
+  function readLink(){
+    const match=/^#pair\/([a-f0-9-]{36})\/([a-f0-9-]{36})(?:\/(squat|bench|pulldown|legpress|pushup))?$/.exec(location.hash);
+    if(!match)return false;
+    invitation={id:match[1],ticket:match[2]};
+    const name=({squat:'杠铃背蹲',bench:'杠铃卧推',pulldown:'高位下拉',legpress:'腿举',pushup:'俯卧撑'})[match[3]];
+    const preset=name?{fitnessStationPreset:true,fitnessCameraExercise:name,fitnessCameraEquipment:shootingGuide(name).station}:null;
+    history.replaceState(preset,'','#camera');
+    return true;
+  }
+  async function api(action,data,closing=false){
+    const response=await fetch('/api/station/'+action,{method:'POST',headers:{'Content-Type':'application/json'},
+      cache:'no-store',body:JSON.stringify(data),keepalive:closing,signal:AbortSignal.timeout(action==='viewer'||action==='host'?2400:8000)});
+    const result=await response.json().catch(()=>null);
+    if(!response.ok || !result){
+      const error=new Error(result?.message||'工位连接失败，请重新扫码。');
+      error.permanent=response.status>=400 && response.status<500 && response.status!==429;
+      throw error;
+    }
+    return result;
+  }
+  async function heartbeat(action,data,active) {
+    for(let failures=0;active();failures++){
+      try {return await api(action,data);}
+      catch(error){if(error.permanent || failures>=2)throw error;}
+      await wait(450);
+    }
+    return null;
+  }
+  function stopPeer(s){
+    if(s.pc){s.pc.onconnectionstatechange=null;s.pc.close();s.pc=null;}
+    s.stream?.getTracks().forEach(track=>track.stop());
+    s.stream=null;
+  }
+  function closeHost(message='工位已关闭'){
+    const s=host;
+    host=null;
+    if(s){stopPeer(s);if(s.control)api('shutdown',{id:s.id,control:s.control},true).catch(()=>{});}
+    const box=byId('station-code');
+    if(box)box.replaceChildren();
+    const link=byId('station-link');
+    if(link)link.hidden=true;
+    const action=byId('station-open');
+    if(action){action.textContent='启用这台设备';action.disabled=false;}
+    const status=byId('station-status');
+    if(status)status.textContent=message;
+  }
+  function closeViewer(){
+    invitation=null;
+    const s=viewer;
+    viewer=null;
+    if(s){stopPeer(s);if(s.lease)api('release',{id:s.id,lease:s.lease},true).catch(()=>{});}
+  }
+  function showQR(s,ticket){
+    const box=byId('station-code'), link=byId('station-link');
+    if(!box || !link)return;
+    if(s.ticket===ticket && (ticket?box.firstChild:!box.firstChild))return;
+    s.ticket=ticket;box.replaceChildren();link.hidden=true;
+    if(!ticket)return;
+    const url=new URL(location.href);
+    url.hash='pair/'+s.id+'/'+ticket;
+    const code=qrcode(0,'M');code.addData(url.href);code.make();
+    box.innerHTML=code.createSvgTag({cellSize:5,margin:20,scalable:true});
+    link.href=url.href;link.hidden=false;
+  }
+  async function describe(pc,description){
+    await pc.setLocalDescription(description);
+    const start=Date.now();
+    while(pc.iceGatheringState!=='complete' && Date.now()-start<2500 && pc.signalingState!=='closed')await wait(60);
+    return pc.localDescription.sdp;
+  }
+  async function answer(s,state){
+    const pc=new RTCPeerConnection({iceServers:[]});
+    s.pc=pc;
+    // Open the lens only after the trainee explicitly connects.
+    const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},aspectRatio:{ideal:4/3}}});
+    if(host!==s || s.pc!==pc){stream.getTracks().forEach(t=>t.stop());return;}
+    s.stream=stream;
+    stream.getVideoTracks().forEach(track=>pc.addTrack(track,stream));
+    await pc.setRemoteDescription({type:'offer',sdp:state.offer});
+    const sdp=await describe(pc,await pc.createAnswer());
+    if(host===s && s.pc===pc)await api('answer',{id:s.id,control:s.control,lease:state.lease,sdp});
+  }
+  async function launchHost(){
+    if(host){closeHost();return;}
+    const s={};host=s;
+    const status=byId('station-status');
+    byId('station-open').textContent='关闭工位';
+    try{
+      if(!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection)throw new Error('请用有摄像头的设备通过 HTTPS 打开。');
+      status.textContent='请允许此工位在连接期间使用摄像头。';
+      const probe=await navigator.mediaDevices.getUserMedia({audio:false,video:true});
+      probe.getTracks().forEach(track=>track.stop());
+      if(host!==s)return;
+      Object.assign(s,await api('open',{}));
+      if(host!==s){await api('shutdown',{id:s.id,control:s.control});return;}
+      while(host===s){
+        const state=await heartbeat('host',{id:s.id,control:s.control},()=>host===s);
+        if(host!==s || !state)break;
+        if(s.lease!==state.lease){stopPeer(s);s.lease=state.lease;}
+        showQR(s,state.ticket);
+        if(state.offer && !s.pc){
+          // Let polling continue while camera permission or ICE gathering is pending.
+          const lease=state.lease;
+          answer(s,state).catch(()=>{if(host===s&&s.lease===lease)closeHost('摄像头或局域网连接失败，请重新启用工位。');});
+        }
+        status.textContent=state.lease?(s.pc?.connectionState==='connected'?'摄像头使用中 · 画面传至本次连接的手机':'训练者已连接 · 正在准备画面'):'等待扫码 · 镜头已关闭';
+        await wait(1200);
+      }
+    }catch(e){if(host===s)closeHost(e.message||'无法连接工位。');}
+  }
+  async function connect(onLost){
+    if(!invitation)throw new Error('请用系统相机扫描工位屏幕上的二维码。');
+    const s={id:invitation.id};viewer=s;
+    try{
+      const joined=await api('join',invitation);
+      s.lease=joined.lease;
+      if(viewer!==s){await api('release',{id:s.id,lease:s.lease});throw new Error('连接已取消。');}
+      invitation=null;
+      const pc=new RTCPeerConnection({iceServers:[]});s.pc=pc;
+      pc.addTransceiver('video',{direction:'recvonly'});
+      pc.ontrack=e=>{s.stream=new MediaStream([e.track]);};
+      const auth={id:s.id,lease:s.lease};
+      await api('offer',{...auth,sdp:await describe(pc,await pc.createOffer())});
+      const until=Date.now()+23000;
+      while(viewer===s && Date.now()<until){
+        const state=await api('viewer',auth);
+        if(viewer!==s)break;
+        if(state.answer&&!pc.remoteDescription)await pc.setRemoteDescription({type:'answer',sdp:state.answer});
+        if(pc.connectionState==='connected'&&s.stream){
+          (async()=>{
+            try{
+              while(viewer===s){
+                await wait(1700);
+                if(viewer!==s)return;
+                if(['failed','closed','disconnected'].includes(pc.connectionState))throw new Error();
+                await heartbeat('viewer',auth,()=>viewer===s && pc.connectionState==='connected');
+                if(viewer===s && pc.connectionState!=='connected')throw new Error();
+              }
+            }catch{if(viewer===s){closeViewer();onLost();}}
+          })();
+          return s.stream;
+        }
+        await wait(450);
+      }
+      throw new Error('无法取得工位画面。请确认双方连接同一 Wi-Fi、可相互访问，然后重新扫码。');
+    }catch(e){if(viewer===s)closeViewer();throw e;}
+  }
+  function view(){
+    return '<a class="focus-back" href="#camera">‹ 返回拍摄</a>'+head('合作健身房工位','将这台带摄像头的设备固定在器械旁，屏幕朝向训练者。')+
+      '<section class="panel vspace"><h2>扫码连接摄像头</h2><p>训练者用手机系统相机扫码，登录后确认连接。两台设备需连接同一可互访的 Wi-Fi。</p>'+
+      '<div id="station-code" class="station-code"></div><p id="station-status" role="status">工位未启用</p>'+
+      '<button class="button primary" id="station-open">启用这台设备</button> <a id="station-link" class="button quiet" hidden>本次连接链接</a>'+
+      '<p class="muted">请保持设备亮屏。每个二维码限一人使用，空闲时每分钟更新。训练录像保存在训练者手机。</p></section>';
+  }
+  function mount(){
+    byId('station-open').onclick=launchHost;
+    if(host)byId('station-open').textContent='关闭工位';
+  }
+  window.addEventListener('pagehide',()=>{closeHost();closeViewer();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden && host)closeHost('切回页面后，请重新启用工位。');});
+  const entrance=()=>location.protocol==='file:'?'<a class="button quiet" href="'+online+'#station">在线启用合作工位</a>':'<a class="button quiet" href="#station">设置工位摄像头</a>';
+  return {readLink,view,mount,connect,closeViewer,closeHost,entrance,invited:()=>!!invitation,connected:()=>!!viewer};
+})();
+

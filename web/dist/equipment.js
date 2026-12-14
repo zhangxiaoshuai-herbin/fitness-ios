@@ -1,0 +1,114 @@
+(() => {
+  'use strict';
+
+  // All guides use the same image space as the live 4:3 camera crop.
+  const width = 400;
+  const height = 300;
+  const point = (label, x, y) => ({label, x: x / width, y: y / height});
+
+  const templates = [
+    {
+      id: 'rack', name: '深蹲架', view: '正面略偏右',
+      instruction: '让前侧两根立柱保持竖直，同时看见右后立柱。请对准固定架体，并确保三个标记处没有遮挡。',
+      anchors: [
+        point('左前立柱顶角', 92, 64),
+        point('右后立柱顶角', 303, 43),
+        point('右前立柱与底座交点', 258, 243)
+      ],
+      outline: [
+        'M92 243V64H258V243 M101 240V73H249V240',
+        'M92 64L137 43H303L258 64 M258 73L294 55V220 M303 43V225',
+        'M82 243H111L149 222H124Z M247 243H271L311 222H286Z',
+        'M258 185L301 162 M92 185L136 163'
+      ],
+      detail: ['M137 52V220 M101 110H113V102 M249 110H237V102']
+    },
+    {
+      id: 'rackSide', name: '深蹲架 · 侧面', view: '训练者正侧面',
+      instruction: '从训练者侧面看架体，让近侧两根立柱和侧面横梁贴合虚线。先做一次徒手下蹲，确认靠镜头一侧的髋、膝和脚踝全程可见。',
+      anchors: [
+        point('近侧左立柱与横梁交点',88,63), point('近侧右立柱与横梁交点',304,63),
+        point('近侧右立柱与底座交点',304,249)
+      ],
+      outline: ['M88 249V63H304V249 M96 248V71H296V248', 'M48 249H340V257H48Z'],
+      detail: ['M110 192H282 M110 199H282']
+    },
+    {
+      id: 'bench', name: '平板训练凳', view: '长边侧面略偏凳尾',
+      instruction: '镜头朝向凳子长边，略转到能看见凳尾短边。保持两个支脚和整块凳垫入框。',
+      anchors: [
+        point('凳垫左侧近角', 77, 158),
+        point('凳垫右侧远角', 322, 145),
+        point('右支脚底座的右端', 309, 235)
+      ],
+      outline: [
+        'M77 158L98 145H322L301 158Z M77 158V169H301V158 M301 169L322 156V145',
+        'M110 169L103 222H115L125 169 M258 169L274 225H287L271 169',
+        'M77 222H124L133 217H98L77 222V229H124L133 224V217',
+        'M256 227H309V235H256Z M256 227L268 220H315L309 227'
+      ],
+      detail: ['M118 205H266 M116 211H268']
+    },
+    {
+      id: 'pulldown', name: '高位下拉机', view: '侧面，配重塔在左',
+      instruction: '沿侧面拍摄，让配重塔在画面左边、座椅在右边。对准固定塔架和坐垫，避开会摆动的下拉杆。',
+      anchors: [
+        point('配重塔左上角', 86, 54),
+        point('伸出横梁的右上角', 275, 54),
+        point('坐垫右端上角', 287, 184)
+      ],
+      outline: [
+        'M86 245V54H275V64H96V245 M136 245V66H146V245',
+        'M76 245H158V251H76Z M145 239H280V246H145',
+        'M222 184H287V194H222Z M246 194V239H258V194',
+        'M183 163H215Q221 163 221 169Q221 175 215 175H183Q177 175 177 169Q177 163 183 163',
+        'M197 175V239'
+      ],
+      detail: [
+        'M103 141H129V216H103Z M103 157H129 M103 173H129 M103 190H129',
+        'M264 65V104 M227 117L247 106H280L300 117'
+      ]
+    },
+    {
+      id: 'legpress', name: '斜轨腿举机', view: '正侧面，靠背在左',
+      instruction: '从侧面拍摄，让固定斜轨向画面右上方延伸。用固定底架和导轨端头对线，踏板的位置随行程变化。',
+      anchors: [
+        point('底架左端下角', 63, 242),
+        point('斜轨顶端上角', 303, 61),
+        point('底架右端下角', 331, 242)
+      ],
+      outline: [
+        'M63 234H331V242H63Z M126 234L303 61L311 69L142 234',
+        'M316 234L299 83 M327 234L308 78',
+        'M74 154L86 148L125 197L154 186L160 197L122 213Z',
+        'M97 189L85 234 M126 212L134 231'
+      ],
+      detail: ['M193 156L207 143L228 158L213 173Z M204 147L185 127L177 134L197 155']
+    },
+    {
+      id: 'mat', name: '训练垫', view: '从长边侧拍，略高于垫面',
+      instruction: '让训练垫长边横向入镜。镜头略高于垫面，直到近边与远边清楚分开，再为头、手和脚留出空间。',
+      anchors: [
+        point('近边左角', 49, 226),
+        point('远边右角', 327, 177),
+        point('近边右角', 350, 226)
+      ],
+      outline: ['M49 226L82 177H327L350 226Z'],
+      detail: ['M49 226V230H350V226']
+    }
+  ];
+
+  function renderOutline(id) {
+    const template = templates.find(item => item.id === id);
+    if (!template) return '';
+    const paths = pieces => pieces.map(d => '<path d="' + d + '"/>').join('');
+    return '<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" ' +
+      'viewBox="0 0 400 300" preserveAspectRatio="none" width="100%" height="100%" ' +
+      'style="display:block;pointer-events:none" fill="none" stroke-linecap="round" stroke-linejoin="round">' +
+      '<g stroke="#10160b" stroke-width="4" stroke-dasharray="8 6">' + paths(template.outline) + '</g>' +
+      '<g stroke="#d1ff6a" stroke-width="2" stroke-dasharray="8 6">' + paths(template.outline) + '</g>' +
+      '<g stroke="#e8f7d5" stroke-width="1.4" stroke-dasharray="3 5">' + paths(template.detail) + '</g></svg>';
+  }
+
+  globalThis.FitnessEquipment = {templates, renderOutline};
+})();

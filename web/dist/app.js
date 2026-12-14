@@ -1,0 +1,690 @@
+'use strict';
+
+const $ = (selector, root = document) => root.querySelector(selector);
+const view = $('#view');
+const dialog = $('#dialog');
+const notice = $('#notice');
+const escape = (value = '') => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+const paths = {
+  today:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2"/>',
+  train:'<path d="M3 9v6m4-8v10m14-8v6m-4-8v10M7 12h10"/>',
+  meals:'<path d="M5 3v6a3 3 0 0 0 6 0V3M8 3v18m11-18c-3 2-4 5-4 9h4m0-9v18"/>',
+  feed:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m3 16 6-6 5 5 2-2 5 5"/><circle cx="16" cy="8" r="1"/>',
+  profile:'<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a8 8 0 0 1 16 0v1"/>',
+  camera:'<rect x="3" y="6" width="18" height="14" rx="2"/><path d="m8 6 2-3h4l2 3"/><circle cx="12" cy="13" r="3"/>'
+};
+const icon = name => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths[name]+'</svg>';
+const nav = {today:'今天',train:'计划',meals:'饮食',feed:'社区',profile:'我的',camera:'拍摄校准',workout:'本次训练',result:'训练报告'};
+const weekdays = ['一','二','三','四','五','六','日'];
+const date = new Date();
+const dayIndex = (date.getDay() + 6) % 7;
+const dayKey = value => [value.getFullYear(), value.getMonth()+1, value.getDate()].join('-');
+const dateAt = index => new Date(date.getFullYear(),date.getMonth(),date.getDate()+index-dayIndex);
+const todayKey = dayKey(date);
+const defaultPlan = Array(7).fill('休息');
+defaultPlan[dayIndex] = '全身力量';
+defaultPlan[(dayIndex+2)%7] = '上肢训练';
+defaultPlan[(dayIndex+4)%7] = '下肢训练';
+const defaults = {plan:defaultPlan,mode:'fixed',rotation:0,overrides:{},logs:[],posts:[],likes:{},food:{},merchants:{}};
+const storageKey = 'fitness-calendar-demo-v1';
+let data = {...defaults};
+try { data = {...defaults,...JSON.parse(localStorage.getItem(storageKey) || '{}')}; } catch {}
+let activeDay = dayIndex, topic = '全部', noticeTimer, reviewWeek=0;
+try {
+  const saved=JSON.parse(sessionStorage.getItem('fitness-review-week')||'null');
+  if(saved?.current===dayKey(dateAt(0)) && Number.isInteger(saved.offset) && saved.offset<=0 && saved.offset>=-10000)reviewWeek=saved.offset;
+} catch {}
+const rotationPlans = ['推训练','拉训练','腿部训练'];
+const actualPlan = (index, state=data) => {
+  const schedule = i => state.overrides[dayKey(dateAt(i))] ?? state.plan[i];
+  const planned = schedule(index);
+  if (state.mode==='fixed' || planned==='休息') return planned;
+  const recorded = i => state.logs.find(log=>log.date===dayKey(dateAt(i)) && rotationPlans.includes(log.name));
+  const completed = recorded(index);
+  if (completed) return completed.name;
+  if (state.overrides[dayKey(dateAt(index))]) return planned;
+  let offset=0;
+  for (let i=Math.min(index,dayIndex); i<Math.max(index,dayIndex); i++) {
+    if (schedule(i)!=='休息' && (index<dayIndex || !recorded(i))) offset+=index<dayIndex?-1:1;
+  }
+  return rotationPlans[((state.rotation+offset)%3+3)%3];
+};
+function archiveWeek(next, lastSaved) {
+  const planChanged=next.plan!==data.plan || next.mode!==data.mode || next.overrides!==data.overrides;
+  if(!planChanged && !next.scheduleConfigured && !next.plannerPrefs && !lastSaved?.scheduleConfigured)return next;
+  const key=dayKey(dateAt(0));
+  const history={...next.weeklySchedules,...lastSaved?.weeklySchedules};
+  const previous=history[key];
+  if(!previous || planChanged || data.rotation!==next.rotation){
+    const titles=previous?.titles.slice()??Array(7).fill(null);
+    for(let i=dayIndex;i<titles.length;i++){
+      const completed=next.logs.find(log=>log.date===dayKey(dateAt(i)) && workoutPlanStatus(log)===true);
+      titles[i]=completed?.name||actualPlan(i,next);
+    }
+    history[key]={firstRecordedDay:previous?.firstRecordedDay??dayIndex,titles};
+  }
+  return {...next,scheduleConfigured:true,weeklySchedules:history};
+}
+function persist(next) {
+  try {
+    let latest;
+    try {latest=JSON.parse(localStorage.getItem(storageKey)||'null');} catch {}
+    const stored=archiveWeek(next,latest);
+    localStorage.setItem(storageKey,JSON.stringify(stored)); data=stored; return true;
+  }
+  catch { alertText('浏览器存储不可用或空间不足，本次修改未保存。'); return false; }
+}
+function alertText(message) {
+  notice.textContent = message;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(()=>{notice.textContent='';},3400);
+}
+const exercises = [
+  {name:'徒手深蹲', photo:'move-squat.webp', area:'下肢', set:'3 组 × 8 次', angle:'正侧面', height:'镜头与髋部大致同高', frame:'头顶和双脚全程入框', target:'中线对准身体中心', cue:'站稳后屈髋屈膝下蹲，脚掌保持着地。用自己能控制的幅度，起身后再开始下一次。'},
+  {name:'俯卧撑', photo:'move-pushup.webp', area:'上肢', set:'3 组 × 8 次', angle:'正侧面', height:'镜头略高于地面，对准躯干', frame:'手掌、肩、髋和双脚全程入框', target:'水平线对准躯干区域', cue:'双手撑稳，下降和推起时尽量保持躯干成一条线。需要降低难度时，可用稳固的高支撑面。'},
+  {name:'单臂哑铃划船', station:'bench', photo:'move-row.webp', area:'背部', set:'3 组 × 10 次', angle:'前侧约 45°', height:'镜头与髋部大致同高', frame:'躯干、工作侧手肘和哑铃全程入框', target:'中线对准工作侧身体', cue:'先摆稳支撑，再把手肘向身体后方拉。放下时控制速度，避免靠躯干摆动借力。'},
+  {name:'平板支撑', photo:'move-plank.webp', area:'核心', set:'3 组 × 20 秒', angle:'正侧面', height:'镜头略高于地面，对准躯干', frame:'肩、髋、脚踝全程入框', target:'水平线对准躯干区域', cue:'前臂撑稳，自然呼吸，保持躯干和双腿连贯。姿势开始散开时结束这一组。'}
+];
+const mealNames = ['早餐','午餐','晚餐'];
+// The first two items per meal retain their positions for existing selections and store links.
+const foods = mealNames.map(meal=>mealCatalog.filter(item=>item.meal===meal));
+const dishPhotos = [
+  [['dish-oats.webp','水果燕麦酸奶碗'],['dish-egg.webp','切半的水煮蛋']],
+  [['dish-chicken.webp','烤鸡肉和米饭'],['dish-tofu.webp','豆腐西兰花饭碗']],
+  [['dish-fish.webp','葱香鱼肉配米饭'],['dish-sweetpotato.webp','烤盘里的红薯条']]
+];
+const samplePosts = [
+  {id:'sample-1',title:'鞋尖终于没出画',body:'上次看回放，杠铃倒是拍全了，脚只剩一半。今天把手机往后挪了半块地砖，先空手走了一遍，蹲下去也看得见鞋尖了。',topic:'动作笔记',name:'阿禾',image:'note-gym.webp',alt:'杠铃前的训练鞋和双手',credit:'Victor Freitas',photoId:685531,sample:true},
+  {id:'sample-2',title:'下班晚，还是想吃口热的',body:'今天没备餐。楼下打包了一盒炒饭，开盖还有热气。练完慢慢吃，这顿就很舒服。',topic:'饮食记录',name:'饭点见',image:'note-food.webp',alt:'摆在黄色桌面上的蔬菜炒饭',credit:'Usman Yousaf',photoId:5720819,sample:true},
+  {id:'sample-3',title:'有人帮忙看着，最后一组踏实多了',body:'和搭子约好，今天互相看最后一组。组间才发现，我俩每次都在问同一句：刚才是第七个还是第八个？',topic:'训练日常',name:'小周',image:'note-log.webp',alt:'一位训练搭子在卧推凳旁协助看护',credit:'Ketut Subiyanto',photoId:4853666,sample:true},
+  {id:'sample-4',title:'休息日也去了操场',body:'没开计时，也没数圈。沿着跑道外圈慢慢走，路灯亮的时候刚好回家。',topic:'训练日常',name:'晚风',image:'note-track.webp',alt:'夕红色塑胶跑道上弯曲的白线',credit:'Giuseppe Cognata',photoId:13637797,sample:true}
+];
+// Keep local photo references in one place for the downloadable single-file build.
+const mediaSource = name => name;
+const currentDish = i => dishPhotos[i][foodIndex(i)];
+function weekSummary() {
+  const dates=weekdays.map((_,i)=>dayKey(dateAt(i)));
+  return {days:new Set(data.logs.filter(log=>dates.includes(log.date)).map(log=>log.date)).size,
+    planned:weekdays.filter((_,i)=>actualPlan(i)!=='休息').length};
+}
+function workoutPlanStatus(log) {
+  if(typeof log.withinPlan==='boolean')return log.withinPlan;
+  if(Array.isArray(log.planTargets)&&log.planTargets.length)return true;
+  return null;
+}
+function recordedDay(key) {
+  const parts=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(key);
+  if(!parts)return null;
+  const [year,month,day]=parts.slice(1).map(Number), parsed=new Date(year,month-1,day);
+  return parsed.getMonth()===month-1 && parsed.getDate()===day?parsed:null;
+}
+function weekReview() {
+  const first=dateAt(reviewWeek*7), last=dateAt(reviewWeek*7+6);
+  const history=data.weeklySchedules??{};
+  const archive=history[dayKey(first)];
+  const grouped=new Map();
+  let earlier=Object.keys(history).some(key=>{const day=recordedDay(key);return day && day<first;});
+  for(const [index,log] of data.logs.entries()){
+    const day=recordedDay(log.date);
+    if(!day)continue;
+    if(day<first){earlier=true;continue;}
+    if(day>last)continue;
+    const key=dayKey(day);
+    if(!grouped.has(key))grouped.set(key,[]);
+    grouped.get(key).push({log,index});
+  }
+  const days=weekdays.map((label,index)=>{
+    const when=dateAt(reviewWeek*7+index), slots=grouped.get(dayKey(when))||[];
+    const completed=slots.find(({log})=>workoutPlanStatus(log)===true)?.log;
+    const plan=archive?(completed?.name||archive.titles[index]):reviewWeek===0?(completed?.name||actualPlan(index)):null;
+    const scheduled=!!plan&&plan!=='休息';
+    return {label,when,slots,completed,scheduled,plan};
+  });
+  const planned=days.filter(day=>day.scheduled).length;
+  const complete=days.filter(day=>day.completed).length;
+  const sessions=days.reduce((sum,day)=>sum+day.slots.length,0);
+  const firstRecorded=archive?.firstRecordedDay>0?dateAt(reviewWeek*7+archive.firstRecordedDay):null;
+  return {first,last,earlier,days,planned,complete,sessions,firstRecorded};
+}
+function showWeekReview(){
+  const review=weekReview(), heading=dayKey(review.first)===dayKey(dateAt(0))?'本周':'往周';
+  const summary='<section class="panel vspace"><div class="panel-head"><h2>'+heading+'</h2><span>'+shortDate(review.first)+' 至 '+shortDate(review.last)+'</span></div>'+
+    '<div class="actions">'+button('上一周','review-week','quiet compact','data-shift="-1" '+(review.earlier?'':'disabled'))+
+    button('下一周','review-week','quiet compact','data-shift="1" '+(reviewWeek===0?'disabled':''))+'</div>'+
+    '<div class="stats"><div class="stat"><b>'+review.days.filter(day=>day.slots.length).length+'</b><small>已练天数</small></div>'+
+    '<div class="stat"><b>'+review.sessions+'</b><small>完成场数</small></div>'+
+    (review.planned?'<div class="stat"><b>'+review.complete+' / '+review.planned+'</b><small>计划完成天数</small></div>':'')+'</div>'+
+    (review.firstRecorded?'<small>计划从 '+shortDate(review.firstRecorded)+' 起留档</small>':'')+'</section>';
+  const days=review.days.map(day=>{
+    const status=day.completed?'完成计划':day.when<dateAt(dayIndex)?'未记录计划训练':'待完成';
+    return '<article class="panel vspace"><div class="panel-head"><h3>周'+day.label+'</h3><span>'+shortDate(day.when)+'</span></div>'+
+      (day.scheduled?'<p class="muted">'+escape(day.plan)+' · '+status+'</p>':'')+
+      (day.slots.length?day.slots.map(({log,index})=>{
+        const type=workoutPlanStatus(log), meta=type===true?'计划内':type===false?'自由训练':'训练记录';
+        const dose=log.capturedClips?log.capturedClips+' 段录像':log.sets?log.sets+' 组':'';
+        return button('<span class="shortcut-copy"><strong>'+escape(log.name)+'</strong><small>'+meta+(dose?' · '+escape(dose):'')+'</small></span>',
+          'report','quiet home-shortcut','data-index="'+index+'"');
+      }).join(''):day.scheduled?'':'<p class="muted">暂无训练记录</p>')+'</article>';
+  }).join('');
+  return '<section class="app-page weekly-review"><a class="focus-back" href="#train">‹ 返回训练</a>'+head('每周复盘')+summary+'<div class="vspace section-gap">'+days+'</div></section>';
+}
+const page = () => Object.hasOwn(nav,location.hash.slice(1)) ? location.hash.slice(1) : 'today';
+const button = (label,action,kind='',extra='') => '<button type="button" class="button '+kind+'" data-action="'+action+'" '+extra+'>'+label+'</button>';
+const head = (title,detail='',action='') => '<div class="page-head"><div><h1>'+title+'</h1>'+(detail?'<p class="muted">'+detail+'</p>':'')+'</div>'+action+'</div>';
+const labelDate = index => new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric',weekday:'short'}).format(dateAt(index));
+function foodIndex(i) {
+  const choices=mealChoices(i), saved=data.food[dayKey(new Date())]?.[i];
+  return choices.includes(saved)?saved:(choices[0]??-1);
+}
+const currentFood = i => foods[i][foodIndex(i)];
+const tabKeys = ['today','train','meals','feed','profile'];
+const navList = () => tabKeys.map(key =>
+  '<a class="nav-link" href="#'+key+'" '+(key===page()?'aria-current="page"':'')+'>'+icon(key)+'<span>'+nav[key]+'</span></a>'
+).join('');
+const shortDate = value => new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric'}).format(value);
+const mealAtThisHour = (at=new Date()) => at.getHours()<10?0:at.getHours()<15?1:2;
+let selectedMeal = mealAtThisHour();
+const posts = () => [...CommunityHub.rows,...data.posts,...samplePosts];
+
+function week(interactive) {
+  const days = weekdays.map((day,i)=>{
+    const plan = actualPlan(i);
+    const dateValue = dateAt(i);
+    const done = data.logs.some(log=>log.date===dayKey(dateValue));
+    if (interactive) {
+      return button('<span>周'+day+'</span><b>'+dateValue.getDate()+'</b>', 'day', 'day',
+        'data-day="'+i+'" aria-label="周'+day+' '+shortDate(dateValue)+' '+escape(plan)+'" aria-pressed="'+(i===activeDay)+'"');
+    }
+    return '<span class="week-tick" '+(i===dayIndex?'aria-current="date"':'')+' data-trained="'+done+'" aria-label="周'+day+' '+shortDate(dateValue)+(done?' 已完成训练':'')+'"><span>周'+day+'</span><b>'+dateValue.getDate()+'</b></span>';
+  }).join('');
+  return '<div class="'+(interactive?'strip':'week-rail')+'" aria-label="本周日历">'+days+'</div>';
+}
+function photo(post) {
+  if (!post.image) return '';
+  if (post.sample || post.shared || /^data:image\/jpeg;base64,/.test(post.image)) {
+    return '<img loading="lazy" src="'+escape(post.sample?mediaSource(post.image):post.image)+'" alt="'+escape(post.alt||post.title)+'">';
+  }
+  return '';
+}
+function byline(post) {
+  const author=post.sample||post.shared?post.name:(data.nickname||'我');
+  const created=post.createdAt?new Date(post.createdAt):null;
+  const dated=created && Number.isFinite(created.getTime()) ? ' · '+shortDate(created) : '';
+  return '<span class="byline"><span class="author-mark" aria-hidden="true">'+escape(Array.from(author)[0])+'</span><small>'+escape(author)+
+    (post.sample?' · 示例':dated)+'</small></span>';
+}
+function postCard(post) {
+  const liked=post.shared?post.liked:!!data.likes[post.id];
+  const likeLabel=(liked?'已喜欢':'喜欢')+(post.shared&&post.likes?' '+post.likes:'');
+  return '<article class="panel post"><button class="note-open" type="button" data-action="note" data-id="'+escape(post.id)+'">'+photo(post)+
+    '<span class="post-content"><small>'+escape(post.topic)+'</small><strong>'+escape(post.title)+'</strong><span class="note-excerpt">'+escape(post.body)+'</span></span></button>'+
+    '<div class="post-footer">'+byline(post)+(post.stateLabel?'<small>'+escape(post.stateLabel)+'</small>':
+    button(likeLabel,post.shared?'community-like':'like','compact quiet','data-id="'+escape(post.serverID||post.id)+'" aria-pressed="'+liked+'" aria-label="'+(liked?'取消喜欢':'喜欢')+escape(post.title)+'"'))+'</div></article>';
+}
+function noteDialog(id) {
+  const post=posts().find(item=>item.id===id);
+  if (!post) return;
+  const credit=post.sample?'<small>示例手记 · 配图摄影 <a href="https://www.pexels.com/photo/'+post.photoId+'/" target="_blank" rel="noopener noreferrer">'+escape(post.credit)+'</a></small>':'';
+  openDialog(escape(post.title),'<article class="note-detail vspace">'+byline(post)+
+    (post.stateLabel?'<small>'+escape(post.stateLabel)+'</small>':'')+photo(post)+'<p>'+escape(post.body)+'</p>'+credit+
+    '<div class="actions">'+CommunityHub.toolsFor(post)+'</div></article>');
+  CommunityHub.mountComments(post);
+}
+function notePeek(post) {
+  return '<button class="note-peek" type="button" data-action="note" data-id="'+escape(post.id)+'">'+photo(post)+
+    '<span><small>'+escape(post.topic)+'</small><strong>'+escape(post.title)+'</strong></span></button>';
+}
+function showToday() {
+  const plan = actualPlan(dayIndex), log = data.logs.find(item=>item.date===todayKey);
+  const active = FitnessWorkout.isActive();
+  const title = active ? FitnessWorkout.name() : log?.name || plan;
+  const status = active?'训练进行中':log?'今日已完成':'今日安排';
+  const action = !active && log ? button('查看训练报告','report','primary','data-index="'+data.logs.indexOf(log)+'"') :
+    button(active?'继续训练':plan==='休息'?'开始自由训练':'开始训练','workout','primary');
+  const previous=data.logs[0];
+  const detail=active?'刚才记下的动作都在，接着练。':log?log.sets+' 组已记入今天的训练报告。':plan==='休息'?'今天安排了休息。想活动一下，也可以记一场自由训练。':
+    previous?'上次完成了 '+previous.sets+' 组，今天按自己的节奏来。':'从第一个动作开始，把练过的每一组记下来。';
+  const meal=mealAtThisHour(), food=currentFood(meal), [file,alt]=currentDish(meal)||[];
+  const summary=weekSummary();
+  return '<div class="home"><div class="home-heading"><h1>今天</h1><div class="weekly-count"><small>本周已练</small><strong>'+summary.days+' 天</strong></div></div>'+week(false)+
+    '<section class="today-hero"><div class="hero-inner"><span class="label">'+status+'</span><h2>'+escape(title)+'</h2><p>'+detail+'</p><div class="actions">'+action+
+    (!active&&log?button('再练一场','workout','quiet'):'')+'</div></div></section>'+
+    '<aside class="home-aside"><a class="meal-peek" href="#meals" data-action="meal-preview" data-meal="'+meal+'"><div class="meal-peek-copy"><small>'+mealNames[meal]+'吃什么</small><h3>'+(food?escape(food.name):'暂无匹配餐品')+'</h3><p>'+(food?escape(proteinLabel(food)):'查看饮食偏好')+'</p></div>'+(file?'<img src="'+mediaSource(file)+'" alt="'+alt+'，搭配示意">':'')+'</a></aside>'+
+    '<section class="home-community"><div class="section-heading"><h2>训练手记</h2><small>'+(data.posts.length?'我的笔记优先':'精选示例')+'</small></div><div class="home-notes">'+
+    posts().slice(0,3).map(notePeek).join('')+'</div></section></div>';
+}
+function showTrain() {
+  const plan = actualPlan(activeDay);
+  const logs = data.logs.filter(item=>item.date===dayKey(dateAt(activeDay)));
+  const canMove = activeDay===dayIndex && !logs.length && !FitnessWorkout.isActive() && plan!=='休息' &&
+    weekdays.some((_,i)=>i>dayIndex && actualPlan(i)==='休息');
+  const routine=WeekPlanner.details(activeDay);
+  return head('训练计划','',button('生成计划','suggest-week','primary'))+
+    '<section class="panel vspace"><div class="panel-head"><h2>本周安排</h2>'+button('手动编辑','plan','quiet compact')+'</div>'+week(true)+
+    '<div class="profile-row"><div><small>'+labelDate(activeDay)+'</small><h3>'+escape(plan)+'</h3>'+(logs.length?'<small>已记录 '+logs.length+' 次训练</small>':'')+'</div>'+
+    (canMove?button('顺延今天','postpone','quiet compact'):'')+'</div>'+
+    (routine?.entries.length?'<div>'+WeekPlanner.list(routine.entries)+'</div>':'')+
+    (data.mode==='fixed' && plan!=='休息'?button(routine?'编辑当日动作':'编排当日动作','edit-dose','quiet compact'):'')+
+    '<a class="button quiet compact" href="#week-review">每周复盘</a></section>'+
+    '<div class="section-heading"><h2>动作库</h2>'+button('查看全部 '+availableMovements().length+' 个','movement-library','quiet compact')+'</div><div class="training-list">'+
+    exercises.map((ex,i)=>'<button class="training-item" type="button" data-action="exercise" data-exercise="'+i+'"><span class="move-thumb"><img loading="lazy" src="'+mediaSource(ex.photo)+'" alt=""></span><span class="shortcut-copy"><strong>'+ex.name+'</strong><small>'+ex.area+' · '+ex.set+'</small></span><span class="menu-chevron" aria-hidden="true">›</span></button>').join('')+'</div>';
+}
+function exerciseDialog(i) {
+  const ex=exercises[i];
+  if (ex) openDialog(ex.name,'<div class="vspace"><img class="exercise-photo" src="'+mediaSource(ex.photo)+'" alt="'+ex.name+'动作参考"><small>'+ex.area+' · '+ex.set+'</small><h3>动作要点</h3><p>'+ex.cue+'</p><h3>录像时看哪里</h3><p>'+ex.frame+'。</p>'+
+    button('查看器械取景','guide','quiet','data-exercise="'+i+'"')+'</div>');
+}
+
+const mealCities=Object.keys(mealPartners);
+const deliveryPage='https://i.waimai.meituan.com/';
+const nutritionReference='https://fdc.nal.usda.gov/download-datasets/';
+const estimatedProtein=({protein})=>Math.round(protein.portionGrams*protein.gramsPer100/100);
+const proteinLabel=food=>food.protein.source+'约含 '+estimatedProtein(food)+' 克蛋白质';
+const avoidOptions=['鸡蛋','乳制品','大豆','鱼'];
+function trainingBeforeMeal(i) {
+  const today=dayKey(new Date());
+  return data.logs.find(log=>{
+    if(!log.finishedAt)return false;
+    const at=new Date(log.finishedAt);
+    return dayKey(at)===today && mealAtThisHour(at)===i;
+  });
+}
+function mealChoices(i) {
+  const prefs=data.dietPrefs??{}, excluded=new Set(prefs.avoid??[]);
+  const items=foods[i];
+  const choices=items.map((_,j)=>j).filter(j=>items[j].price<=(prefs.budget??35)&&items[j].allergens.every(a=>!excluded.has(a)));
+  const high=prefs.carbDays?.includes((new Date().getDay()+6)%7);
+  const trained=!!trainingBeforeMeal(i);
+  const city=mealCities.includes(data.mealCity)?data.mealCity:'';
+  return choices.sort((a,b)=>(high?Number(items[b].higherCarbOption)-Number(items[a].higherCarbOption):0) ||
+    Number(Boolean(mealShop(city,i,b).merchant))-Number(Boolean(mealShop(city,i,a).merchant)) ||
+    (trained?estimatedProtein(items[b])-estimatedProtein(items[a]):0) ||
+    items[a].price-items[b].price || items[a].id.localeCompare(items[b].id));
+}
+function dietDialog(){
+  const prefs=data.dietPrefs??{};
+  openDialog('饮食偏好',form('diet','<label>单餐预算（元）<input name="budget" type="number" min="10" max="150" step="1" required value="'+escape(prefs.budget??35)+'"></label><fieldset><legend>需要避开的食材</legend>'+
+    avoidOptions.map(a=>'<label><input name="avoid" type="checkbox" value="'+a+'" '+(prefs.avoid?.includes(a)?'checked':'')+'>'+a+'</label>').join('')+
+    '</fieldset><fieldset><legend>每周高碳日（可选）</legend><div class="diet-days">'+weekdays.map((d,n)=>'<label><input name="carbDay" type="checkbox" value="'+n+'" '+(prefs.carbDays?.includes(n)?'checked':'')+'>周'+d+'</label>').join('')+'</div></fieldset><p class="muted">按示例菜单筛选。点餐前请向门店确认配料和过敏原。</p>','保存饮食偏好'));
+}
+function usableShop(shop) {
+  if (typeof shop?.name!=='string' || !shop.name.trim()) return false;
+  try { const u=new URL(shop.url);return u.protocol==='https:' && !u.username && !u.password; } catch {return false;}
+}
+function personalShop(city,key) { return city?data.cityMerchants?.[city]?.[key]:data.merchants?.[key]; }
+function mealShop(city,i,j) {
+  const personal=personalShop(city,i+'-'+j);
+  const partner=city?mealPartners[city].find(p=>p.foodID===foods[i][j]?.id && usableShop(p)):null;
+  return {partner,merchant:usableShop(personal)?personal:partner};
+}
+function showMealDelivery() {
+  const city=data.mealCity, food=currentFood(selectedMeal);
+  if(!mealCities.includes(city)||!food)return;
+  const {deliveryKeyword:keyword,allergens}=food;
+  openDialog('找附近外卖','<div class="form"><strong>'+escape(food.name)+'</strong><p>'+escape(food.ingredients)+'</p><small>'+escape(proteinLabel(food))+'</small>'+
+    '<label>搜索词<input id="delivery-keyword" value="'+escape(keyword)+'" readonly></label>'+
+    '<p>在美团外卖确认 '+escape(city)+' 的收货地址，再粘贴搜索词查看可配送门店。</p>'+
+    (allergens.length?'<small>这份搭配含 '+escape(allergens.join('、'))+'。实际菜品和配料请向门店确认。</small>':'')+
+    '<div class="actions"><button type="button" class="button quiet" id="copy-delivery-keyword">复制搜索词</button>'+
+      '<a class="button primary" id="open-delivery" href="'+deliveryPage+'" target="_blank" rel="noopener noreferrer">复制搜索词并打开美团外卖</a></div>'+
+      '<small id="delivery-copy-status" role="status"></small></div>');
+  const field=dialog.querySelector('#delivery-keyword'), status=dialog.querySelector('#delivery-copy-status');
+  async function copyKeyword(){
+    try {await navigator.clipboard.writeText(keyword);status.textContent='已复制，可粘贴到外卖搜索框。';}
+    catch {field.focus();field.select();status.textContent='搜索词已选中，可手动复制。';}
+  }
+  dialog.querySelector('#copy-delivery-keyword').onclick=copyKeyword;
+  dialog.querySelector('#open-delivery').onclick=()=>{void copyKeyword();};
+}
+function showMeals() {
+  const i=selectedMeal, j=foodIndex(i), food=currentFood(i), key=i+'-'+j;
+  const city=mealCities.includes(data.mealCity)?data.mealCity:'';
+  const {partner,merchant}=mealShop(city,i,j);
+  const cityButtons=mealCities.map(c=>button(c,'meal-city','compact quiet '+(city===c?'active-chip':''),'data-city="'+c+'" aria-pressed="'+(city===c)+'"')).join('');
+  const tabs=mealNames.map((meal,j)=>button(meal,'meal-tab','compact quiet '+(j===i?'active-chip':''),'data-meal="'+j+'" aria-pressed="'+(j===i)+'"')).join('');
+  const high=data.dietPrefs?.carbDays?.includes((new Date().getDay()+6)%7);
+  const intro=head('今日饮食',high?'今天是你设置的高碳日，点餐时可确认这份搭配的主食分量。':'',button('饮食偏好','diet','quiet compact'))+'<div class="actions" aria-label="用餐城市"><span>用餐城市</span>'+cityButtons+'</div><div class="tabs meal-tabs" aria-label="选择餐次">'+tabs+'</div>';
+  if(!food)return intro+'<article class="panel"><h2>'+mealNames[i]+'暂无匹配餐品</h2><p>当前菜单没有同时符合预算和食材偏好的搭配。</p></article>';
+  const order=merchant?'<small>'+escape(city||'未分城市')+' · '+(merchant===partner?'门店菜单':'我的店铺链接')+'</small><a class="button primary" href="'+escape(merchant.url)+'" target="_blank" rel="noopener noreferrer">去'+escape(merchant.name)+'点餐</a>':
+    (city?button('找附近外卖','meal-delivery','primary'):'<p class="muted">选择用餐城市后，可查找附近外卖。</p>');
+  const trained=trainingBeforeMeal(i);
+  const guidance=trained?'<p class="muted">练后这餐 · '+escape(trained.name)+'已完成'+(trained.sets?' · '+escape(trained.sets)+' 组':'')+'</p>':'';
+  const [file,alt]=currentDish(i)||[];
+  const image=file?'<img class="dish-photo" src="'+mediaSource(file)+'" alt="'+alt+'，搭配示意">':'';
+  const allergens=food.allergens.length?'<small class="muted">含 '+escape(food.allergens.join('、'))+'</small>':'';
+  return intro+'<article class="meal-detail panel">'+image+
+    '<div class="vspace"><small>'+mealNames[i]+'搭配 · 示例 ¥'+food.price+'</small><h2>'+escape(food.name)+'</h2><p>'+escape(food.ingredients)+'</p>'+
+    '<strong>'+escape(proteinLabel(food))+'</strong>'+guidance+allergens+order+'<div class="actions">'+
+    (mealChoices(i).length>1?button('换一道','swap','quiet','data-meal="'+i+'"'):'')+(city?button(merchant?'管理店铺链接':'添加常点店铺','merchant','quiet','data-food="'+key+'"'):'')+
+    '</div><small class="muted">分量和蛋白质按示例食材估算。实际配料、过敏原和价格请向门店确认。'+
+    ' <a href="'+nutritionReference+'" target="_blank" rel="noopener noreferrer">营养数据来源</a></small></div></article>';
+}
+function nativeCommunity() {
+  return document.documentElement.dataset.fitnessCommunity || window.fitnessCommunitySurface || '';
+}
+function showFeed() {
+  CommunityHub.ensure();
+  const filter=post=>topic==='全部'||post.topic===topic;
+  const grid=items=>'<div class="community-grid section-gap">'+items.filter(filter).map(postCard).join('')+'</div>';
+  const remote=CommunityHub.rows;
+  const embed=nativeCommunity();
+  let compose=button('发笔记','post','primary');
+  if(embed && !CommunityHub.ready)compose='';
+  else if(embed==='draft')compose=button('编辑待发布手记','prepare-journal','primary');
+  return head(CommunityHub.mineOnly?'我的发布':embed?'训练动态':'社区','',compose)+
+    '<div class="tags">'+['全部','训练日常','饮食记录','动作笔记'].map(item=>button(item,'filter','compact quiet '+(item===topic?'active-chip':''),'data-topic="'+item+'" aria-pressed="'+(item===topic)+'"')).join('')+'</div>'+
+    CommunityHub.info()+
+    (CommunityHub.ready?(remote.filter(filter).length?grid(remote):'<p class="muted section-gap">'+(CommunityHub.mineOnly?'你还没有发布这个话题的笔记。':'这里还没有这个话题的社区笔记。')+'</p>'):'')+
+    (CommunityHub.hasMore?button('更多社区笔记','community-more','quiet compact'):'')+
+    (embed || CommunityHub.mineOnly?'':(data.posts.some(filter)?'<h2 class="section-gap">本机手记</h2>'+grid(data.posts):'')+
+    '<h2 class="section-gap">示例手记</h2>'+grid(samplePosts));
+}
+function showProfile() {
+  const totalSets=data.logs.reduce((sum,log)=>sum+log.sets,0);
+  const summary=weekSummary();
+  const latest=data.logs[0];
+  const firstNote=data.posts[0];
+  const snippet=firstNote?'<button type="button" class="home-shortcut" data-action="note" data-id="'+escape(firstNote.id)+'"><span class="shortcut-copy"><small>最近一篇手记</small><strong>'+escape(firstNote.title)+'</strong></span></button>':'';
+  return head('我的')+
+    '<section class="profile-summary panel"><div class="member-identity"><span class="member-avatar" aria-hidden="true">'+escape(Array.from(data.nickname||'我')[0])+'</span><div><small>我的训练手帐</small><h2>'+escape(data.nickname||'我的健身日历')+'</h2></div>'+
+    button('改昵称','nickname','quiet compact edit-name')+'</div><div class="profile-week"><small>训练周历</small><h2>本周已练 '+summary.days+' 天</h2><p>计划 '+summary.planned+' 天 · '+(latest?'最近一次 '+escape(latest.name):'完成训练后会在日历上点亮当天')+'</p></div>'+week(false)+'</section>'+snippet+
+    '<section class="panel vspace"><h2>训练记录</h2><div class="stats"><div class="stat"><b>'+data.logs.length+'</b><small>次训练</small></div><div class="stat"><b>'+totalSets+'</b><small>累计完成组数</small></div></div>'+
+    (data.logs.length?'<div class="training-list">'+data.logs.map((log,i)=>'<button class="training-item" type="button" data-action="report" data-index="'+i+'"><span class="shortcut-copy"><strong>'+escape(log.name)+'</strong><small>'+escape(log.date)+' · '+log.sets+' 组</small></span><span class="menu-chevron" aria-hidden="true">›</span></button>').join('')+'</div>':'<p class="muted">完成第一场训练后，在这里回看报告。</p>')+'</section>'+
+    '<div id="all-local-clips"></div><div class="section-heading"><h2>饮食设置</h2></div><button type="button" class="home-shortcut" data-action="merchant"><span class="shortcut-icon">'+icon('meals')+'</span><span class="shortcut-copy"><strong>关联点餐商家</strong><small>为常吃的餐品添加店铺链接</small></span><span class="menu-chevron" aria-hidden="true">›</span></button>';
+}
+
+nav.station='工位摄像头';
+nav['community-data']='社区数据';
+nav['week-review']='每周复盘';
+FitnessStation.readLink();
+const views={today:showToday,train:showTrain,meals:showMeals,feed:showFeed,profile:showProfile,camera:FitnessCamera.view,station:FitnessStation.view,workout:FitnessWorkout.view,result:FitnessWorkout.result,'community-data':CommunityHub.accountView,'week-review':showWeekReview};
+function render() {
+  const current=page(), focused=['camera','station','workout','result','community-data','week-review'].includes(current);
+  document.body.dataset.screen=current;
+  $('.sidebar').hidden=focused;
+  $('.app-bar').hidden=focused;
+  $('#bar-date').textContent=labelDate(dayIndex);
+  $('#nav').innerHTML=navList();
+  view.innerHTML=views[current]();
+  document.title=nav[current]+' · 健身日历';
+  if (current==='camera') FitnessCamera.mount();
+  if (current==='station') FitnessStation.mount();
+  if (current==='workout') FitnessWorkout.mount();
+  if (current==='profile') FitnessClips.mount(document.getElementById('all-local-clips'),null);
+  else if (current==='workout' || current==='result') FitnessWorkout.mountClips();
+  else FitnessClips.release();
+}
+
+function openDialog(title,content){
+  dialog.innerHTML='<div class="panel-head"><h2 id="dialog-title">'+title+'</h2>'+button('关闭','close','compact quiet')+'</div>'+content;
+  if(!dialog.open) dialog.showModal();
+}
+const select=(name,options,selected)=>'<select name="'+name+'">'+options.map(value=>'<option '+(value===selected?'selected':'')+'>'+escape(value)+'</option>').join('')+'</select>';
+const form=(type,body,label)=>'<form class="form" data-form="'+type+'">'+body+'<button class="button primary" type="submit">'+label+'</button></form>';
+function planDialog() {
+  const fixedOptions=['休息','全身力量','上肢训练','下肢训练','胸部训练','肩部训练','背部训练','腿部训练','推训练','拉训练'];
+  const days=weekdays.map((day,i)=>{
+    return '<label>周'+day+
+      '<span data-plan-fixed><input name="day'+i+'" list="plan-types" maxlength="24" value="'+escape(data.plan[i])+'" placeholder="例如 胸背训练"></span>'+
+      '<span data-plan-cycle>'+select('cycle'+i,['训练','休息'],data.plan[i]==='休息'?'休息':'训练')+'</span></label>';
+  }).join('');
+  openDialog('编辑本周计划',form('plan','<label>安排方式'+
+    select('mode',['固定星期','推拉腿轮转'],data.mode==='fixed'?'固定星期':'推拉腿轮转')+
+    '</label><datalist id="plan-types">'+[...fixedOptions,'轻松活动'].map(x=>'<option value="'+x+'"></option>').join('')+'</datalist><p data-plan-cycle class="muted">选出训练日，按推、拉、腿的顺序安排训练。</p><div class="two">'+days+'</div>','保存计划'));
+  updatePlanFields();
+}
+function updatePlanFields() {
+  const cycle=dialog.querySelector('[name="mode"]').value==='推拉腿轮转';
+  for (const field of dialog.querySelectorAll('[data-plan-fixed]')) field.hidden=cycle;
+  for (const field of dialog.querySelectorAll('[data-plan-cycle]')) field.hidden=!cycle;
+}
+function merchantDialog(preselect){
+  const choices=foods.flatMap((options,i)=>options.map((food,j)=>[i+'-'+j,mealNames[i]+' · '+escape(food.name)]));
+  const key=choices.some(c=>c[0]===preselect)?preselect:choices[0][0];
+  const city=mealCities.includes(data.mealCity)?data.mealCity:'';
+  const selected=personalShop(city,key);
+  openDialog('管理常点店铺',form('merchant','<label>用餐城市<select required id="match-city" name="city"><option value="">选择城市</option>'+mealCities.map(c=>'<option '+(c===city?'selected':'')+'>'+c+'</option>').join('')+'</select></label><label>餐品<select id="match-food" name="food">'+choices.map(item=>'<option value="'+item[0]+'" '+(item[0]===key?'selected':'')+'>'+item[1]+'</option>').join('')+'</select></label><label>门店名称<input name="name" required maxlength="60" value="'+escape(selected?.name)+'" placeholder="含分店名"></label><label>门店或菜品的点餐链接<input name="url" type="url" required value="'+escape(selected?.url)+'" placeholder="粘贴 HTTPS 分享链接"></label><p class="muted">这条链接保存在本机，只在所选城市和餐品下显示。</p>','保存商家链接'));
+  const actions=document.createElement('div');
+  actions.className='actions';
+  actions.innerHTML=button('使用之前未分城市的链接','old-merchant','quiet')+button('移除我的链接','remove-merchant','quiet');
+  dialog.querySelector('form').append(actions);
+  updateMerchantEditor();
+}
+function updateMerchantEditor(){
+  const city=dialog.querySelector('#match-city').value, key=dialog.querySelector('#match-food').value;
+  const selected=personalShop(city,key);
+  dialog.querySelector('[name=name]').value=selected?.name||'';
+  dialog.querySelector('[name=url]').value=selected?.url||'';
+  dialog.querySelector('[data-action=old-merchant]').hidden=!city||!!selected||!usableShop(personalShop('',key));
+  dialog.querySelector('[data-action=remove-merchant]').hidden=!city||!selected;
+}
+async function prepareJournal(trigger) {
+  const bridge=window.webkit?.messageHandlers?.communityDraft;
+  if(!bridge || !CommunityHub.ready)return;
+  trigger.disabled=true;
+  try {
+    const seed=await bridge.postMessage('prepare');
+    if(page()!=='feed' || !CommunityHub.ready || dialog.open)return;
+    postDialog(seed);
+  } catch {alertText('本机手记暂时无法读取，请返回后重试。');}
+  finally {trigger.disabled=false;}
+}
+
+function postDialog(seed=null){
+  const embedded=!!nativeCommunity();
+  if(embedded && !CommunityHub.ready){alertText('请先连接社区。');return;}
+  const visibility=embedded?'<input type="hidden" name="audience" value="shared"><p class="muted">有社区访问权限的人可以看到发布的图文及昵称。</p>':
+    CommunityHub.ready?'<label>谁可以看<select name="audience"><option value="local">仅本机</option><option value="shared">有社区访问权限的人</option></select></label>':'';
+  const byline=embedded?'<label>社区昵称<input name="author" maxlength="16" required></label>':'';
+  const workout=seed?.workout?'<label class="checkline"><input type="checkbox" name="includeWorkout"> 附上训练卡 · '+escape(seed.workout)+'</label>':'';
+  const attachment=seed?.jpeg?'<div class="journal-attachment"><img alt="待发布的训练照片"><button type="button" class="button quiet compact">移除这张照片</button></div>':'';
+  openDialog('写训练笔记',form('post',byline+'<label>标题<input name="title" maxlength="46" required placeholder="一句话记录今天"></label>'+attachment+'<label>图片（可选）<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label><label>正文<textarea name="body" maxlength="500" placeholder="今天练了什么，吃了什么？"></textarea></label>'+workout+'<label>话题'+select('topic',['训练日常','饮食记录','动作笔记'],'训练日常')+'</label>'+visibility+'<p class="muted">分享前，请裁掉未同意入镜的旁人。'+(CommunityHub.requiresReview?'社区投稿审核通过后公开。':'')+'</p><p hidden role="alert" class="post-error"></p>',embedded?'发布到社区':'保存到本机'));
+  const editor=dialog.querySelector('form');
+  editor.dataset.postId=seed?.id || crypto.randomUUID();
+  if(embedded)editor.elements.author.value=data.nickname||'训练搭子';
+  if(!seed)return;
+  editor.elements.body.value=seed.body||'';
+  editor.elements.title.value=(seed.body||seed.workout||'训练日常').split('\n')[0].slice(0,46);
+  editor.journalWorkout=seed.workout||'';
+  if(!seed.jpeg)return;
+  const original='data:image/jpeg;base64,'+seed.jpeg;
+  const attachmentView=editor.querySelector('.journal-attachment');
+  attachmentView.querySelector('img').src=original;
+  editor.journalPhoto=original;
+  attachmentView.querySelector('button').onclick=()=>{
+    editor.journalPhoto='';attachmentView.remove();
+  };
+  editor.elements.photo.addEventListener('change',()=>{
+    attachmentView.hidden=!!editor.elements.photo.files.length;
+  });
+}
+async function compressImage(file) {
+  if(!file.size) return '';
+  if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>16000000) throw Error('请选择不超过 16 MB 的 JPG、PNG 或 WebP 图片。');
+  const bitmap=await createImageBitmap(file);
+  try {
+    const canvas=document.createElement('canvas');
+    const scale=Math.min(1,900/Math.max(bitmap.width,bitmap.height));
+    canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+    canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+    const ctx=canvas.getContext('2d');
+    ctx.fillStyle='#252a23';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+    return canvas.toDataURL('image/jpeg',.76);
+  } finally { bitmap.close(); }
+}
+document.addEventListener('click',event=>{
+  const trigger=event.target.closest('[data-action]');
+  if(!trigger) return;
+  const {action}=trigger.dataset;
+  const i=Number(trigger.dataset.meal);
+  if(action==='meal-tab'){selectedMeal=i;render();return;}
+  if(action==='meal-delivery'){showMealDelivery();return;}
+  if(action==='diet'){dietDialog();return;}
+  if(action==='meal-city' && mealCities.includes(trigger.dataset.city)){
+    if(persist({...data,mealCity:trigger.dataset.city})) render();return;
+  }
+  if(action==='meal-preview'){selectedMeal=i;return;}
+  if(action==='exercise'){exerciseDialog(Number(trigger.dataset.exercise));return;}
+  if(action==='movement-library'){openMovementLibrary();return;}
+  if(action==='note'){noteDialog(trigger.dataset.id);return;}
+  if(action==='close'){dialog.close();return;}
+  if(action==='day'){activeDay=Number(trigger.dataset.day);render();return;}
+  if(action==='suggest-week'){WeekPlanner.show();return;}
+  if(action==='revise-week'){WeekPlanner.show(true);return;}
+  if(action==='adopt-week'){WeekPlanner.adopt();return;}
+  if(action==='edit-dose'){WeekPlanner.editDay(activeDay);return;}
+  if(action==='plan'){planDialog();return;}
+  if(action==='workout'){FitnessWorkout.start(actualPlan(dayIndex));return;}
+  if(action==='review-week'){
+    const shift=Number(trigger.dataset.shift);
+    if((shift===-1 && weekReview().earlier) || (shift===1 && reviewWeek<0)){
+      reviewWeek+=shift;
+      try {sessionStorage.setItem('fitness-review-week',JSON.stringify({current:dayKey(dateAt(0)),offset:reviewWeek}));} catch {}
+      render();
+    }
+    return;
+  }
+  if(action==='report'){FitnessWorkout.showResult(data.logs[Number(trigger.dataset.index)]);return;}
+  if(action==='prepare-journal'){void prepareJournal(trigger);return;}
+  if(action==='post'){postDialog();return;}
+  if(action==='merchant'){merchantDialog(trigger.dataset.food);return;}
+  if(action==='old-merchant'||action==='remove-merchant'){
+    const city=dialog.querySelector('#match-city').value,key=dialog.querySelector('#match-food').value;
+    if (!mealCities.includes(city)) return;
+    if(action==='old-merchant'){
+      const old=personalShop('',key);
+      if(usableShop(old)){
+        dialog.querySelector('[name=name]').value=old.name;
+        dialog.querySelector('[name=url]').value=old.url;
+      }
+      return;
+    }
+    const entries={...data.cityMerchants?.[city]};
+    delete entries[key];
+    if(persist({...data,cityMerchants:{...data.cityMerchants,[city]:entries}})){
+      dialog.close();render();alertText('已移除'+city+'的这条链接');
+    }
+    return;
+  }
+  if(action==='nickname'){
+    openDialog('编辑昵称',form('nickname','<label>手记上的称呼<input name="nickname" maxlength="16" placeholder="你想让大家怎么称呼你" value="'+escape(data.nickname||'')+'" required></label>','保存昵称'));
+    return;
+  }
+  if(action==='filter'){topic=trigger.dataset.topic;render();return;}
+  if(action==='guide'){
+    const exercise=exercises[Number(trigger.dataset.exercise)];
+    FitnessCamera.selectForExercise(exercise);
+    location.hash='camera';
+    return;
+  }
+  if(action==='swap'){
+    const choices=mealChoices(i), key=dayKey(new Date());
+    if(choices.length<2)return;
+    const selections={...data.food[key],[i]:choices[(choices.indexOf(foodIndex(i))+1)%choices.length]};
+    if(persist({...data,food:{...data.food,[key]:selections}})) render();
+  }
+  if(action==='like'){
+    const id=trigger.dataset.id;
+    if(persist({...data,likes:{...data.likes,[id]:!data.likes[id]}})) render();
+  }
+  if(action==='postpone'){
+    const planned=actualPlan(dayIndex);
+    const next=Array.from({length:6-dayIndex},(_,k)=>dayIndex+k+1).find(index=>actualPlan(index)==='休息');
+    if(planned==='休息'||next===undefined){alertText('本周没有可顺延的训练或空闲日期。');return;}
+    if(persist({...data,dateDetails:{...data.dateDetails,[dayKey(dateAt(next))]:WeekPlanner.details(dayIndex)},overrides:{...data.overrides,[todayKey]:'休息',[dayKey(dateAt(next))]:planned}})){render();alertText('已顺延至'+labelDate(next));}
+  }
+});
+document.addEventListener('change',event=>{
+  const target=event.target;
+  if(target.name==='audience')target.form.querySelector('[type=submit]').textContent=target.value==='shared'?'发布到社区':'保存到本机';
+  if(target.name==='mode' && target.closest('[data-form="plan"]')) updatePlanFields();
+  if(target.id==='match-food' || target.id==='match-city'){
+    updateMerchantEditor();
+  }
+});
+document.addEventListener('submit',async event=>{
+  const kind=event.target.dataset.form;
+  if(!kind) return;
+  event.preventDefault();
+  const source=new FormData(event.target);
+  const commit=(next,message)=>{
+    if(!persist(next)) return false;
+    dialog.close();render();alertText(message);return true;
+  };
+  if(kind==='diet'){
+    const budget=Number(source.get('budget'));
+    if(!Number.isInteger(budget)||budget<10||budget>150)return;
+    const carbDays=source.getAll('carbDay').map(Number).filter(n=>Number.isInteger(n)&&n>=0&&n<7);
+    commit({...data,dietPrefs:{budget,avoid:source.getAll('avoid').filter(a=>avoidOptions.includes(a)),carbDays}},'饮食偏好已保存');return;
+  }
+  if(kind==='plan'){
+    const mode=source.get('mode')==='固定星期'?'fixed':'rotation';
+    const plan=weekdays.map((_,i)=>{
+      const fixed=String(source.get('day'+i)||'').trim()||'休息';
+      if(mode==='fixed') return fixed;
+      if(source.get('cycle'+i)==='休息') return '休息';
+      return fixed==='休息'?'全身力量':fixed;
+    });
+    const weekDetails=Object.fromEntries(Object.entries(data.weekDetails||{}).filter(([i,item])=>item?.title===plan[i] && mode==='fixed'));
+    commit({...data,plan,mode,weekDetails,dateDetails:{},overrides:{},rotation:mode===data.mode?data.rotation:0},'已保存训练计划');
+  }
+  if(kind==='nickname'){
+    const nickname=String(source.get('nickname')||'').trim();
+    if(!nickname){alertText('请先写下昵称。');return;}
+    commit({...data,nickname},'昵称已保存');
+    return;
+  }
+  if(kind==='merchant'){
+    let url;
+    try {url=new URL(source.get('url'));} catch {alertText('请填写有效的 HTTPS 链接。');return;}
+    const name=String(source.get('name')).trim();
+    if(!name||url.protocol!=='https:'||url.username||url.password){alertText('请填写店名和有效的 HTTPS 点餐链接。');return;}
+    const city=source.get('city'), key=source.get('food');
+    if (!mealCities.includes(city)) {alertText('请选择用餐城市。');return;}
+    commit({...data,mealCity:city,cityMerchants:{...data.cityMerchants,[city]:{...data.cityMerchants?.[city],[key]:{name,url:url.href}}}},'已保存'+city+'的店铺链接');
+  }
+  if(kind==='post'){
+    const editor=event.target, title=String(source.get('title')).trim();
+    const failure=editor.querySelector('.post-error');
+    const showFailure=message=>{failure.hidden=false;failure.textContent=message;};
+    failure.hidden=true;
+    const text=String(source.get('body')).trim();
+    const body=[text,source.has('includeWorkout')?editor.journalWorkout:''].filter(Boolean).join('\n');
+    if(!title || (!body && !source.get('photo')?.size && !editor.journalPhoto)){showFailure('请填写标题，并添加文字、照片或训练卡。');return;}
+    if(title.length>46 || body.length>500){showFailure('标题最多 46 字，正文和训练卡合计最多 500 字，请缩短后发布。');return;}
+    const submit=event.target.querySelector('button[type="submit"]');
+    submit.disabled=true;
+    try {
+      let file=source.get('photo');
+      if(!file?.size && editor.journalPhoto){
+        const raw=atob(editor.journalPhoto.split(',')[1]);
+        file=new File([Uint8Array.from(raw,c=>c.charCodeAt(0))],'训练照片.jpg',{type:'image/jpeg'});
+      }
+      const image=await compressImage(file);
+      if(!dialog.open||!submit.isConnected) return;
+      const post={id:event.target.dataset.postId,title,body,image,topic:source.get('topic'),name:'我',createdAt:new Date().toISOString()};
+      topic='全部';
+      if(source.get('audience')==='shared'){
+        const author=source.has('author')?String(source.get('author')).trim():undefined;
+        if(source.has('author') && !author){showFailure('请填写社区昵称。');return;}
+        const result=await CommunityHub.publish(post,author);
+        if(author && author!==data.nickname)persist({...data,nickname:author});
+        if(nativeCommunity()==='draft')document.documentElement.dataset.fitnessCommunity='feed';
+        if(dialog.contains(submit))dialog.close();
+        await CommunityHub.load(false,result.state==='pending'||CommunityHub.mineOnly);alertText(CommunityHub.publishMessage(result));
+      } else {commit({...data,posts:[post,...data.posts]},'已保存到本机');}
+    } catch(error){if(editor.isConnected)showFailure(error.message||'图片读取失败，请换一张试试。');}
+    finally { submit.disabled=false; }
+  }
+});
+window.addEventListener('hashchange',()=>{
+  if(location.hash.startsWith('#pair/')){FitnessCamera.leave();FitnessStation.readLink();}
+  if(page()!=='camera') FitnessCamera.leave();
+  if(page()!=='station') FitnessStation.closeHost();
+  if(page()==='community-data' && location.protocol!=='file:')void CommunityHub.readAccountData();
+  if(dialog.open)dialog.close();render();$('#main').scrollTop=0;
+});
+window.addEventListener('pagehide',FitnessCamera.leave);
+
+if((data.scheduleConfigured||data.plannerPrefs) && !data.weeklySchedules?.[dayKey(dateAt(0))])persist(data);
+render();
