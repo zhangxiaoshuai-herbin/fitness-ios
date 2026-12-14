@@ -28,6 +28,11 @@ final class RecordedMotionTests: XCTestCase {
                         completionWindows: [3.9...4.55], interruptedAt: 4.75...5.65)
     }
 
+    func testSquatStopsWhenTheSelectedLifterIsCoveredAndThenReappears() async throws {
+        try await check("squat-crossing", station: .rack, target: CGPoint(x: 0.55, y: 0.57),
+                        completionWindows: [2.75...3.75], interruptedAt: 3.75...5.2)
+    }
+
     func testBarbellSquatAgainstThreeObservedCycles() async throws {
         try await check("squat-observed", station: .rack, target: CGPoint(x: 0.55, y: 0.57),
                         completionWindows: [2.75...3.75, 5.75...6.75, 8.75...9.75])
