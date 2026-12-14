@@ -225,19 +225,32 @@ struct ClipPoseReader {
         let interval = ClipFrameBatch.interval
         var frames = ClipFrameBatch(generator: generator, size: batchSize)
         var requested = seed.time + interval
+        var decodeSeconds = 0.0, poseSeconds = 0.0, trackingSeconds = 0.0, retrySeconds = 0.0
+        let clock = ProcessInfo.processInfo
+        defer {
+            print("FITNESS_STAGE_PROFILE knee=\(usesKnee) duration=\(duration) samples=\(samples) decode=\(decodeSeconds) pose=\(poseSeconds) tracking=\(trackingSeconds) retry=\(retrySeconds) total=\(clock.systemUptime-started)")
+        }
         while requested < duration - 0.05 {
+            let decodeStart = clock.systemUptime
             guard let decoded = try await frames.image(at: requested, before: duration - 0.05) else {
                 stopReason = .frameGap
                 break
             }
+            decodeSeconds += clock.systemUptime - decodeStart
             let continuity = FrameContinuity.check(previous: previous.time, requested: requested, actual: decoded.actualTime.seconds)
             if continuity == .gap { stopReason = .frameGap; break }
             if continuity == .repeated { requested += interval; continue }
             var frameRequest = requested
+            let poseStart = clock.systemUptime
             var next = try detectPose(image: decoded.image, time: decoded.actualTime.seconds)
+            let matchStart = clock.systemUptime
+            poseSeconds += matchStart - poseStart
             var follow = try match(from: previous, index: previousIndex, to: next)
+            trackingSeconds += clock.systemUptime - matchStart
             if usesPushup, follow.index == nil, previous.people.count == 1,
                next.people.count <= 1, requested + 0.045 < duration - 0.05 {
+                let retryStart = clock.systemUptime
+                defer { retrySeconds += clock.systemUptime - retryStart }
                 // The prone torso can disappear or shrink to two shoulder points
                 // for one decode. Check the next frame without bypassing identity.
                 do {
