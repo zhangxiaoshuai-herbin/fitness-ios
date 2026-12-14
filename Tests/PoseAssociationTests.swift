@@ -2,6 +2,29 @@ import XCTest
 @testable import Fitness
 
 final class PoseAssociationTests: XCTestCase {
+    func testTrackingCannotBridgeMissingFramesOrAnExtendedFreeze() {
+        XCTAssertEqual(FrameContinuity.check(previous: 2, requested: 2.125, actual: 2), .repeated)
+        XCTAssertEqual(FrameContinuity.check(previous: 2, requested: 2.25, actual: 2.255), .advance)
+        XCTAssertEqual(FrameContinuity.check(previous: 2, requested: 2.125, actual: 2.5), .gap)
+        XCTAssertEqual(FrameContinuity.check(previous: 2, requested: 2.375, actual: 2), .gap)
+        XCTAssertEqual(FrameContinuity.check(previous: 2, requested: 2.125, actual: .nan), .gap)
+    }
+
+    func testReviewLinkOpensWholeClipForConflictingCountsAndLastConfirmedPositionForInterruption() {
+        var review = MotionReview(start: 4, end: 8, completions: [], visibleSamples: 32,
+                                  samples: 32, interrupted: true)
+        for reason in [TrackingStop.inconsistentLegs, .inconsistentArms] {
+            review.stopReason = reason
+            XCTAssertEqual(review.reviewLink.time, 0)
+            XCTAssertEqual(review.reviewLink.label, "回看整组核对次数")
+        }
+        review.stopReason = .frameGap
+        XCTAssertEqual(review.reviewLink.time, 7)
+        let complete = MotionReview(start: 4, end: 8, completions: [], visibleSamples: 32,
+                                    samples: 32, interrupted: false)
+        XCTAssertEqual(complete.reviewLink.time, 4)
+    }
+
     func testBenchArmSelectionUsesCoverageWithoutCombiningOrMaximizingCounts() {
         var near = JointCycleTrack(), far = JointCycleTrack()
         for (i, angle) in [160.0, 90, 90, 165, 160, 160].enumerated() {

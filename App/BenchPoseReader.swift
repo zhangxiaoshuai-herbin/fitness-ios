@@ -231,18 +231,22 @@ extension ClipPoseReader {
         var seatedSeed: SeatedAppearance?, seatedPrevious: SeatedAppearance?
         trace?("station crop in source pixels=\(crop.rect), dimensions=\(seed.image.width)x\(seed.image.height)")
         var requested = seed.time
-        var lastTime = -Double.infinity
+        var frames = ClipFrameBatch(generator: generator, size: 1)
         var input = seed.image, time = seed.time
         while requested < duration - 0.05 {
             try Task.checkCancellation()
             if requested > seed.time {
-                let frame = try await generator.image(at: CMTime(seconds: requested, preferredTimescale: 600))
+                guard let frame = try await frames.image(at: requested, before: duration - 0.05) else {
+                    stop = .frameGap
+                    break
+                }
                 input = frame.image
                 time = frame.actualTime.seconds
+                let continuity = FrameContinuity.check(previous: end, requested: requested, actual: time)
+                if continuity == .gap { stop = .frameGap; break }
+                if continuity == .repeated { requested += ClipFrameBatch.interval; continue }
             }
-            requested += 0.125
-            guard time > lastTime else { continue }
-            lastTime = time
+            requested += ClipFrameBatch.interval
             let issue: TrackingStop? = try autoreleasepool {
                 let rgba = time == seed.time ? seedPixels : try crop.pixels(input)
                 let pose = time == seed.time ? seedPose : try model.pose(rgba)

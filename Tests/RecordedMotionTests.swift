@@ -6,6 +6,36 @@ import XCTest
 #endif
 
 final class RecordedMotionTests: XCTestCase {
+    func testMissingVideoIntervalPreservesOnlyRepetitionsBeforeTheCut() async throws {
+        for (name, station, target, cut) in [
+            ("squat-observed", GymStation.rack, CGPoint(x: 0.55, y: 0.57), 4.0),
+            ("bench-observed", GymStation.bench, CGPoint(x: 0.53, y: 0.45), 2.75)
+        ] {
+            let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: "mp4"))
+            let tracks = try await AVURLAsset(url: url).loadTracks(withMediaType: .video)
+            let source = try XCTUnwrap(tracks.first)
+            let composition = AVMutableComposition()
+            let video = try XCTUnwrap(composition.addMutableTrack(withMediaType: .video,
+                                                                  preferredTrackID: kCMPersistentTrackID_Invalid))
+            video.preferredTransform = try await source.load(.preferredTransform)
+            let length = CMTime(seconds: cut, preferredTimescale: 600)
+            let section = CMTimeRange(start: .zero, duration: length)
+            try video.insertTimeRange(section, of: source, at: .zero)
+            let resume = CMTime(seconds: cut + 1.5, preferredTimescale: 600)
+            try video.insertTimeRange(section, of: source, at: resume)
+            let reader = ClipPoseReader(asset: composition, station: station.rawValue)
+            let seed = try await seedFrame(reader)
+            let index = try XCTUnwrap(seed.people.indices.min {
+                let a = seed.people[$0].torso.center, b = seed.people[$1].torso.center
+                return hypot(a.x - target.x, a.y - target.y) < hypot(b.x - target.x, b.y - target.y)
+            })
+            let result = try await reader.analyze(seed: seed, index: index, duration: cut * 2 + 1.5) { _ in }
+            XCTAssertTrue(result.interrupted, name)
+            XCTAssertEqual(result.completions.count, 1, name)
+            XCTAssertLessThan(result.end, resume.seconds, name)
+        }
+    }
+
     func testPushupAgainstThreeObservedReturns() async throws {
         try await check("pushup-observed", station: .pushup, target: CGPoint(x: 0.44, y: 0.61),
                         completionWindows: [3.15...3.85, 6.7...7.35, 10.20...10.95])
@@ -70,16 +100,9 @@ final class RecordedMotionTests: XCTestCase {
                         allowExplicitReview: true)
     }
 
-    private func check(_ name: String, station: GymStation, target: CGPoint,
-                       completionWindows: [ClosedRange<Double>], interruptedAt: ClosedRange<Double>? = nil,
-                       allowExplicitReview: Bool = false) async throws {
-        let url = try XCTUnwrap(Bundle(for: RecordedMotionTests.self).url(forResource: name, withExtension: "mp4"))
-        let asset = AVURLAsset(url: url)
-        let duration = try await asset.load(.duration).seconds
-        let reader = ClipPoseReader(asset: asset, station: station.rawValue)
-        let seed: PoseFrame
+    private func seedFrame(_ reader: ClipPoseReader) async throws -> PoseFrame {
         do {
-            seed = try await reader.frame(0)
+            return try await reader.frame(0)
         } catch {
             #if targetEnvironment(simulator)
             let issue = error as NSError
@@ -90,6 +113,16 @@ final class RecordedMotionTests: XCTestCase {
             #endif
             throw error
         }
+    }
+
+    private func check(_ name: String, station: GymStation, target: CGPoint,
+                       completionWindows: [ClosedRange<Double>], interruptedAt: ClosedRange<Double>? = nil,
+                       allowExplicitReview: Bool = false) async throws {
+        let url = try XCTUnwrap(Bundle(for: RecordedMotionTests.self).url(forResource: name, withExtension: "mp4"))
+        let asset = AVURLAsset(url: url)
+        let duration = try await asset.load(.duration).seconds
+        let reader = ClipPoseReader(asset: asset, station: station.rawValue)
+        let seed = try await seedFrame(reader)
         // This is the subject selected by a tap, not an automatic choice of
         // whoever moves most. The coordinates refer to the stored crop.
         let choices = seed.people.indices.map { i in
