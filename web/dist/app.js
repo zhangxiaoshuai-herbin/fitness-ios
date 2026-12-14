@@ -222,10 +222,12 @@ function postCard(post) {
     button(likeLabel,post.shared?'community-like':'like','compact quiet','data-id="'+escape(post.serverID||post.id)+'" aria-pressed="'+liked+'" aria-label="'+(liked?'取消喜欢':'喜欢')+escape(post.title)+'"'))+'</div></article>';
 }
 function noteDialog(id) {
-  const post=posts().find(item=>item.id===id);
+  showNote(posts().find(item=>item.id===id));
+}
+function showNote(post, returnAction='') {
   if (!post) return;
   const credit=post.sample?'<small>示例手记 · 配图摄影 <a href="https://www.pexels.com/photo/'+post.photoId+'/" target="_blank" rel="noopener noreferrer">'+escape(post.credit)+'</a></small>':'';
-  openDialog(escape(post.title),'<article class="note-detail vspace">'+byline(post)+
+  openDialog(escape(post.title),returnAction+'<article class="note-detail vspace">'+byline(post)+
     (post.stateLabel?'<small>'+escape(post.stateLabel)+'</small>':'')+photo(post)+'<p>'+escape(post.body)+'</p>'+credit+
     '<div class="actions">'+CommunityHub.toolsFor(post)+'</div></article>');
   CommunityHub.mountComments(post);

@@ -50,6 +50,12 @@ const visibleComment = `NOT EXISTS (SELECT 1 FROM community_block b
         WHERE (b.viewer=?1 AND b.author=c.owner) OR (b.viewer=c.owner AND b.author=?1))
     AND NOT EXISTS (SELECT 1 FROM community_comment_report r WHERE r.viewer=?1 AND r.comment=c.id)`;
 
+const postSelect = `SELECT p.id,p.author,p.topic,p.title,p.body,p.created,p.state,
+            p.owner=?1 AS mine,p.photo IS NOT NULL AS hasPhoto,
+            EXISTS(SELECT 1 FROM community_like l WHERE l.post=p.id AND l.viewer=?1) AS liked,
+            (SELECT count(*) FROM community_like l WHERE l.post=p.id) AS likes
+            FROM community_post p`;
+
 async function commentThread(request, db, actor, post, tail, requiresReview, canReview) {
     const [id,action] = tail;
     const url = new URL(request.url);
@@ -215,6 +221,22 @@ export async function community(request, env) {
     const route = url.pathname.replace(/^\/api\/community\/?/,'').split('/');
     if (route.length===1 && route[0]==='account' && request.method==='GET') return send({id:actor});
     if (route.length===2 && route[0]==='account' && route[1]==='data') return communityAccountData(request,db,actor);
+    if (route.length===2 && route[0]==='account' && route[1]==='comments' && request.method==='GET') {
+        const cursor=url.searchParams.get('before');
+        let time=Number.MAX_SAFE_INTEGER, lastID='';
+        if (cursor!==null) {
+            const parts=cursor.split('_');
+            time=Number(parts[0]); lastID=parts[1];
+            if (parts.length!==2 || !Number.isSafeInteger(time) || time<=0 || !uuid.test(lastID)) return send({},400);
+        }
+        const {results}=await db.prepare(`SELECT c.id,c.author,c.body,c.created,p.id AS postID,p.title
+            FROM community_post p JOIN community_comment c ON c.post=p.id
+            WHERE p.owner=?1 AND c.owner!=?1 AND c.state='published' AND ${commentThreadVisible} AND ${visibleComment}
+            AND (c.created<?2 OR (c.created=?2 AND c.id<?3))
+            ORDER BY c.created DESC,c.id DESC LIMIT 21`).bind(actor,time,lastID).all();
+        const rows=results.slice(0,20), last=rows.at(-1);
+        return send({rows,next:results.length>20 ? last.created+'_'+last.id:null});
+    }
     const moderators = typeof env.COMMUNITY_MODERATORS==='string' ? env.COMMUNITY_MODERATORS.split(',').map(v=>v.trim()).filter(Boolean) : [];
     const canModerate = moderators.includes(actor);
     const requiresReview = env.COMMUNITY_REVIEW_REQUIRED==='true';
@@ -249,11 +271,7 @@ export async function community(request, env) {
             millis = Number(parts[0]); lastID = parts[1];
             if (!Number.isSafeInteger(millis) || millis <= 0 || !uuid.test(lastID) || parts.length !== 2) return send({},400);
         }
-        const {results} = await db.prepare(`SELECT p.id,p.author,p.topic,p.title,p.body,p.created,p.state,
-            p.owner=?1 AS mine,p.photo IS NOT NULL AS hasPhoto,
-            EXISTS(SELECT 1 FROM community_like l WHERE l.post=p.id AND l.viewer=?1) AS liked,
-            (SELECT count(*) FROM community_like l WHERE l.post=p.id) AS likes
-            FROM community_post p WHERE ${visible} ${onlyMine ? 'AND p.owner=?1' : "AND p.state='published'"} AND (p.created<?2 OR (p.created=?2 AND p.id<?3))
+        const {results} = await db.prepare(`${postSelect} WHERE ${visible} ${onlyMine ? 'AND p.owner=?1' : "AND p.state='published'"} AND (p.created<?2 OR (p.created=?2 AND p.id<?3))
             ORDER BY p.created DESC,p.id DESC LIMIT 21`).bind(actor,millis,lastID).all();
         const rows = results.slice(0,20), last = rows.at(-1);
         return send({rows,canModerate,requiresReview,supportEmail,next:results.length>20 ? last.created+'_'+last.id : null});
@@ -271,6 +289,10 @@ export async function community(request, env) {
         return same ? send(same,201) : send({message:'这条手记已有社区记录，请在「我的发布」查看状态。'},409);
     }
     if (!id) return send({},405);
+    if (!action && request.method==='GET') {
+        const post=await db.prepare(`${postSelect} WHERE p.id=?2 AND ${commentThreadVisible}`).bind(actor,id).first();
+        return post ? send(post) : send({message:'这篇笔记已不可见。'},404);
+    }
     if (action === 'photo' && request.method === 'GET') {
         return photoResponse(await db.prepare(`SELECT p.photo FROM community_post p WHERE p.id=?2 AND
             (p.state='published' OR (p.state='pending' AND p.owner=?1)) AND ${visible}`).bind(actor,id).first('photo'));

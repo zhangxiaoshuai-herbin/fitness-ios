@@ -214,3 +214,42 @@ test('comments share a moderated thread and follow block, erasure and pagination
     assert.equal((await (await call('c','account/data')).json()).comments,0);
     sql.close();
 });
+
+test('received comments follow the author, visibility rules and cursor across older posts',async()=>{
+    const {call,sql}=await harness(), inbox='account/comments';
+    const read=async(who,path=inbox)=>(await (await call(who,path)).json());
+    const makePost=async who=>{
+        const id=crypto.randomUUID();
+        assert.equal((await call(who,'posts','POST',{id,author:'训练搭子',topic:'训练日常',title:'腿部日记',body:'练完三组',image:''})).status,201);
+        return id;
+    };
+    const original=await makePost('a'), path='posts/'+original;
+    for(let i=0;i<21;i++) await makePost('a');
+    sql.prepare('UPDATE community_post SET created=1 WHERE id=?').run(original);
+    assert.ok(!(await read('a','posts?scope=mine')).rows.some(row=>row.id===original));
+    assert.equal((await read('a',path)).id,original);
+    const write=sql.prepare('INSERT INTO community_comment(id,post,owner,author,body,created,state) VALUES(?,?,?,?,?,100,?)');
+    function add(owner,state='published',post=original){
+        const id=crypto.randomUUID();
+        write.run(id,post,owner,'搭子','评论',state);
+        return id;
+    }
+    const ids=Array.from({length:23},()=>add('b')).sort().reverse();
+    add('a');add('c','pending');add('c','removed');add('b','published',await makePost('c'));
+    assert.equal((await call(null,inbox)).status,401);
+    assert.equal((await call('a',inbox+'?before=bad')).status,400);
+    assert.equal((await read('b')).rows.length,0);
+    const first=await read('a'),second=await read('a',inbox+'?before='+first.next);
+    assert.equal(first.rows.length,20);
+    assert.equal(second.next,null);
+    assert.deepEqual([...first.rows,...second.rows].map(row=>row.id),ids);
+    assert.ok(first.rows.every(row=>row.postID===original && row.title==='腿部日记'));
+    await call('a',path+'/comments/'+ids[0]+'/report','POST');
+    assert.ok(!(await read('a')).rows.some(row=>row.id===ids[0]));
+    sql.prepare('INSERT INTO community_block(viewer,author) VALUES(?,?)').run('b','a');
+    assert.equal((await read('a')).rows.length,0);
+    sql.prepare('DELETE FROM community_block').run();
+    await call('a',path,'DELETE');
+    assert.equal((await call('a',path)).status,404);
+    assert.equal((await read('a')).rows.length,0);
+});

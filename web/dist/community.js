@@ -119,7 +119,7 @@ const CommunityHub = (() => {
     };
   }
   function info(){
-    if(status==='ready')return '<div class="actions">'+button(mineOnly?'返回全部动态':'我的发布','community-scope','compact quiet')+button('刷新','community-refresh','compact quiet')+
+    if(status==='ready')return '<div class="actions">'+button(mineOnly?'返回全部动态':'我的发布','community-scope','compact quiet')+(mineOnly?button('收到的评论','community-inbox','compact quiet'):'')+button('刷新','community-refresh','compact quiet')+
       button('屏蔽管理','community-blocks','compact quiet')+'<a class="button compact quiet" href="#community-data">社区数据</a>'+
       (canModerate?button('社区审核','community-moderation','compact quiet'):'')+
       (supportEmail?'<a class="button compact quiet" href="mailto:'+escape(supportEmail)+'">联系社区</a>':'')+'</div>';
@@ -139,6 +139,37 @@ const CommunityHub = (() => {
     const id='data-id="'+escape(post.serverID)+'"';
     return post.mine?button('撤下笔记','community-delete','quiet',id):
       button('举报并隐藏','community-report','quiet',id)+button('屏蔽作者','community-block','quiet',id);
+  }
+  async function showInbox() {
+    openDialog('收到的评论','<section class="vspace" data-inbox><div class="vspace" data-replies></div>'+
+      '<p role="status" class="muted"></p><button type="button" class="button compact quiet" hidden>更早的评论</button></section>');
+    const panel=dialog.querySelector('[data-inbox]'), list=panel.querySelector('[data-replies]');
+    const notice=panel.querySelector('[role=status]'), more=panel.querySelector('button');
+    let cursor=null;
+    async function readPage(){
+      more.disabled=true;
+      notice.textContent='正在读取评论…';
+      try {
+        const page=await api('account/comments'+(cursor?'?'+new URLSearchParams({before:cursor}):''));
+        if(!panel.isConnected || !dialog.open)return;
+        for(const comment of page.rows){
+          const when=new Date(comment.created).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
+          list.insertAdjacentHTML('beforeend','<article class="panel vspace"><div class="panel-head"><strong>'+escape(comment.author)+
+            '</strong><small>'+escape(when)+'</small></div><p>'+escape(comment.body)+'</p>'+
+            button('查看原帖 · '+escape(comment.title),'community-inbox-note','compact quiet','data-id="'+escape(comment.postID)+'"')+'</article>');
+        }
+        cursor=page.next;
+        notice.textContent=list.childElementCount?'':'有人评论你的训练笔记后，会出现在这里。';
+        more.hidden=!cursor;
+        more.textContent='更早的评论';
+      }catch(err){
+        notice.textContent=err.message;
+        more.hidden=false;
+        more.textContent='重新读取';
+      }finally{more.disabled=false;}
+    }
+    more.onclick=readPage;
+    await readPage();
   }
   function mountComments(post) {
     if(!post.shared || post.stateLabel || status!=='ready')return;
@@ -278,6 +309,19 @@ const CommunityHub = (() => {
       if(action==='account-retry'){await readAccountData();return;}
       if(action==='erase-open'){confirmErasure();return;}
       if(action==='scope'){await load(false,!mineOnly);return;}
+      if(action==='inbox'){await showInbox();return;}
+      if(action==='inbox-note'){
+        try{
+          const row=await api('posts/'+id);
+          if(trigger.isConnected && dialog.open)showNote(map(row),button('返回收到的评论','community-inbox','compact quiet'));
+        }catch(err){
+          if(!trigger.isConnected || !dialog.open)return;
+          if(err.status!==404)throw err;
+          await showInbox();
+          alertText('原帖已不可见，评论列表已刷新。');
+        }
+        return;
+      }
       if(action==='moderation'){await showModeration();return;}
       if(action==='review-removed'){
         const comment=trigger.dataset.kind==='comment';
