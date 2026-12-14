@@ -74,9 +74,10 @@ const FitnessCamera = (() => {
     if(!choice.hidden)choice.querySelector('span').textContent='附到本次训练 · '+FitnessWorkout.name();
     el('camera-back').href=owner()?'#workout':'#train';
     el('camera-back').lastChild.textContent=owner()?' 返回本次训练':' 返回训练';
-    start.textContent = FitnessStation.invited()?'确认连接工位':FitnessStation.connected()?'结束工位连接':stream?'关闭摄像头':'打开摄像头';
+    const needsScan=history.state?.fitnessStationLink && !FitnessStation.invited() && !FitnessStation.connected();
+    start.textContent = needsScan?'请重新扫码':FitnessStation.invited()?'确认连接工位':FitnessStation.connected()?'结束工位连接':stream?'关闭摄像头':'打开摄像头';
     start.className='button '+(stream?'quiet':'primary');
-    start.disabled = pending || recording;
+    start.disabled = pending || recording || needsScan;
     start.hidden = recording;
     el('camera-equipment').disabled = recording || pending ||
       (history.state?.fitnessStationPreset && (FitnessStation.invited() || FitnessStation.connected()));
@@ -89,6 +90,7 @@ const FitnessCamera = (() => {
     el('capture-progress').value = verdict.progress || 0;
     let message = '打开摄像头，把器械边缘与虚线重合。';
     if (FitnessStation.invited()) message = '已扫描工位。确认连接后，设备才会传送画面。';
+    if (needsScan) message = '请用系统相机扫描工位屏幕上的新二维码。';
     if (pending) message = '正在连接摄像头…';
     if (stream) message = taps.length<template.anchors.length?'请点选实物上的'+template.anchors[taps.length].label+'。':verdict.message;
     if (stream && !window.MediaRecorder) message = '此浏览器可校准取景，录像需要支持 MediaRecorder 的浏览器。';
@@ -97,7 +99,8 @@ const FitnessCamera = (() => {
     const status=el('camera-status');
     if (status.textContent!==message) status.textContent=message;
     const download=el('camera-download');
-    download.hidden = !lastVideo || lastVideo.owner!==owner() || recording;
+    const source=history.state?.fitnessStationLink??null;
+    download.hidden = !lastVideo || lastVideo.owner!==owner() || lastVideo.source!==source || recording;
     if (!download.hidden) {
       download.href=lastVideo.url;
       download.download='训练录像.'+lastVideo.ext;
@@ -181,7 +184,7 @@ const FitnessCamera = (() => {
   }
 
   async function start() {
-    if (pending || stream || recorder) return;
+    if (pending || stream || recorder || (history.state?.fitnessStationLink && !FitnessStation.invited())) return;
     if (!navigator.mediaDevices?.getUserMedia) {
       hint='无法使用摄像头，请通过支持摄像头的浏览器打开 HTTPS 网页。'; controls();return;
     }
@@ -194,7 +197,7 @@ const FitnessCamera = (() => {
       if (seq!==request || !openPage()) { input.getTracks().forEach(t=>t.stop());return; }
       stream=input;
       const camera=track();
-      camera.onended=()=>{if(stream===input) close('摄像头已断开，请重新打开并标记。');};
+      camera.onended=()=>{if(stream===input) close(history.state?.fitnessStationLink?'工位连接已结束。再次使用请扫描新的二维码。':'摄像头已断开，请重新打开并标记。');};
       camera.onmute=()=>{if(stream===input&&!recorder){reset('画面中断，请恢复后重新标记。');paintPoints();controls();}};
       el('live').srcObject=input;
     } catch(e) { if(seq===request) hint=e.name==='Error'?e.message:'摄像头未打开，请检查权限与设备连接后重试。'; }
@@ -227,6 +230,7 @@ const FitnessCamera = (() => {
     if (!verdict.ready || taps.length!==template.anchors.length) return;
     try {
       const active=new MediaRecorder(stream), chunks=[], recordingOwner=owner(), label=exercise?.name||template.name;
+      const source=history.state?.fitnessStationLink??null;
       active.ondataavailable=e=>{if(e.data.size) chunks.push(e.data);};
       active.onstop=()=>{
         clearTimeout(limit);
@@ -236,7 +240,7 @@ const FitnessCamera = (() => {
         const clip=new Blob(chunks,{type});
         if (clip.size) {
           if (lastVideo) URL.revokeObjectURL(lastVideo.url);
-          const local={url:URL.createObjectURL(clip),ext:type.includes('mp4')?'mp4':'webm',owner:recordingOwner};
+          const local={url:URL.createObjectURL(clip),ext:type.includes('mp4')?'mp4':'webm',owner:recordingOwner,source};
           lastVideo=local;
           window.dispatchEvent(new Event('fitness-clip-ready'));
           FitnessClips.save(clip,recordingOwner,label,local.ext).then(id=>{

@@ -40,6 +40,15 @@ test('station access is scoped to a single live lease, including concurrent clai
     await call(user,'release',auth);
     assert.equal((await call(user,'viewer',auth)).status,410);
     assert.deepEqual(await (await call(other,'viewer',{id,lease:second.lease})).json(),{answer:null});
+    const secondAuth={id,lease:second.lease};
+    await call('host','eject',{...admin,lease});
+    assert.equal((await call(other,'viewer',secondAuth)).status,200);
+    await call('host','eject',{...admin,lease:second.lease});
+    assert.equal((await call(other,'viewer',secondAuth)).status,410);
+    const vacant=await (await call('host','host',admin)).json();
+    assert.ok(vacant.ticket && vacant.ticket!==next.ticket && !vacant.offer && !vacant.lease);
+    const third=await call(user,'join',{id,ticket:vacant.ticket});
+    assert.equal(third.status,200);
     sql.exec('UPDATE fitness_station SET viewer_until=0');
     const reset=await (await call('host','host',admin)).json();
     assert.ok(reset.ticket && !reset.lease);

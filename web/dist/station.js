@@ -11,7 +11,7 @@ const FitnessStation=(()=>{
     invitation={id:match[1],ticket:match[2]};
     const name=({squat:'杠铃背蹲',bench:'杠铃卧推',pulldown:'高位下拉',legpress:'腿举',pushup:'俯卧撑'})[match[3]];
     const preset=name?{fitnessStationPreset:true,fitnessCameraExercise:name,fitnessCameraEquipment:shootingGuide(name).station}:null;
-    history.replaceState(preset,'','#camera');
+    history.replaceState({fitnessStationLink:crypto.randomUUID(),...preset},'','#camera');
     return true;
   }
   async function api(action,data,closing=false){
@@ -42,12 +42,14 @@ const FitnessStation=(()=>{
     const s=host;
     host=null;
     if(s){stopPeer(s);if(s.control)api('shutdown',{id:s.id,control:s.control},true).catch(()=>{});}
+    const end=byId('station-end');
+    if(end)end.hidden=true;
     const box=byId('station-code');
     if(box)box.replaceChildren();
     const link=byId('station-link');
     if(link)link.hidden=true;
     const action=byId('station-open');
-    if(action){action.textContent='启用这台设备';action.disabled=false;}
+    if(action){action.textContent='启用这台设备';action.disabled=false;action.className='button primary';}
     const status=byId('station-status');
     if(status)status.textContent=message;
   }
@@ -75,14 +77,33 @@ const FitnessStation=(()=>{
     while(pc.iceGatheringState!=='complete' && Date.now()-start<2500 && pc.signalingState!=='closed')await wait(60);
     return pc.localDescription.sdp;
   }
+  function endLease(s,lease,message){
+    if(host!==s || !lease || s.lease!==lease || s.endingLease===lease)return;
+    s.endingLease=lease;
+    s.notice=message;
+    stopPeer(s);
+    const end=byId('station-end'), status=byId('station-status');
+    if(end)end.disabled=true;
+    if(status)status.textContent='镜头已关闭，正在刷新连接码。';
+  }
   async function answer(s,state){
     const pc=new RTCPeerConnection({iceServers:[]});
     s.pc=pc;
+    pc.onconnectionstatechange=()=>{
+      if(host!==s || s.pc!==pc)return;
+      if(pc.connectionState==='connected')s.wasConnected=true;
+      if(pc.connectionState==='failed' || pc.connectionState==='closed'){
+        endLease(s,state.lease,'上一位的画面已断开。');
+      }
+    };
     // Open the lens only after the trainee explicitly connects.
     const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},aspectRatio:{ideal:4/3}}});
     if(host!==s || s.pc!==pc){stream.getTracks().forEach(t=>t.stop());return;}
     s.stream=stream;
-    stream.getVideoTracks().forEach(track=>pc.addTrack(track,stream));
+    stream.getVideoTracks().forEach(track=>{
+      track.onended=()=>{if(s.pc===pc)endLease(s,state.lease,'摄像头已断开，请检查设备。');};
+      pc.addTrack(track,stream);
+    });
     await pc.setRemoteDescription({type:'offer',sdp:state.offer});
     const sdp=await describe(pc,await pc.createAnswer());
     if(host===s && s.pc===pc)await api('answer',{id:s.id,control:s.control,lease:state.lease,sdp});
@@ -92,6 +113,7 @@ const FitnessStation=(()=>{
     const s={};host=s;
     const status=byId('station-status');
     byId('station-open').textContent='关闭工位';
+    byId('station-open').className='button quiet';
     try{
       if(!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection)throw new Error('请用有摄像头的设备通过 HTTPS 打开。');
       status.textContent='请允许此工位在连接期间使用摄像头。';
@@ -103,14 +125,37 @@ const FitnessStation=(()=>{
       while(host===s){
         const state=await heartbeat('host',{id:s.id,control:s.control},()=>host===s);
         if(host!==s || !state)break;
-        if(s.lease!==state.lease){stopPeer(s);s.lease=state.lease;}
-        showQR(s,state.ticket);
-        if(state.offer && !s.pc){
-          // Let polling continue while camera permission or ICE gathering is pending.
-          const lease=state.lease;
-          answer(s,state).catch(()=>{if(host===s&&s.lease===lease)closeHost('摄像头或局域网连接失败，请重新启用工位。');});
+        if(s.lease!==state.lease){
+          stopPeer(s);
+          s.lease=state.lease;
+          s.endingLease=null;
+          s.claimedAt=Date.now();
+          s.wasConnected=false;
+          if(s.lease)s.notice='';
         }
-        status.textContent=state.lease?(s.pc?.connectionState==='connected'?'摄像头使用中 · 画面传至本次连接的手机':'训练者已连接 · 正在准备画面'):'等待扫码 · 镜头已关闭';
+        showQR(s,state.ticket);
+        const end=byId('station-end');
+        if(end){
+          end.hidden=!state.lease;
+          end.disabled=!!s.endingLease;
+          end.onclick=()=>endLease(s,state.lease,'上一位的连接已结束。');
+        }
+        if(state.lease && !s.wasConnected && Date.now()-s.claimedAt>25000){
+          endLease(s,state.lease,'上一次连接超时。');
+        }
+        if(s.endingLease){
+          // Keep this peer closed even if a delayed poll still contains its offer.
+          // The server applies the command only to this specific lease.
+          try{await api('eject',{id:s.id,control:s.control,lease:s.endingLease});}
+          catch(error){if(error.permanent)throw error;}
+        }else if(state.offer && !s.pc){
+          answer(s,state).catch(()=>endLease(s,state.lease,'上一次未能接通画面。'));
+        }
+        const currentStatus=byId('station-status');
+        if(host!==s)break;
+        if(currentStatus)currentStatus.textContent=s.endingLease?'镜头已关闭，正在刷新连接码。':
+          state.lease?(s.pc?.connectionState==='connected'?'摄像头使用中 · 画面传至本次连接的手机':'训练者已连接 · 正在准备画面'):
+          (s.notice||'')+'等待扫码 · 镜头已关闭';
         await wait(1200);
       }
     }catch(e){if(host===s)closeHost(e.message||'无法连接工位。');}
@@ -156,12 +201,13 @@ const FitnessStation=(()=>{
     return '<a class="focus-back" href="#camera">‹ 返回拍摄</a>'+head('合作健身房工位','将这台带摄像头的设备固定在器械旁，屏幕朝向训练者。')+
       '<section class="panel vspace"><h2>扫码连接摄像头</h2><p>训练者用手机系统相机扫码，登录后确认连接。两台设备需连接同一可互访的 Wi-Fi。</p>'+
       '<div id="station-code" class="station-code"></div><p id="station-status" role="status">工位未启用</p>'+
+      '<button class="button primary" id="station-end" hidden>结束本次连接并换码</button>'+
       '<button class="button primary" id="station-open">启用这台设备</button> <a id="station-link" class="button quiet" hidden>本次连接链接</a>'+
       '<p class="muted">请保持设备亮屏。每个二维码限一人使用，空闲时每分钟更新。训练录像保存在训练者手机。</p></section>';
   }
   function mount(){
     byId('station-open').onclick=launchHost;
-    if(host)byId('station-open').textContent='关闭工位';
+    if(host){byId('station-open').textContent='关闭工位';byId('station-open').className='button quiet';}
   }
   window.addEventListener('pagehide',()=>{closeHost();closeViewer();});
   document.addEventListener('visibilitychange',()=>{if(document.hidden && host)closeHost('切回页面后，请重新启用工位。');});
