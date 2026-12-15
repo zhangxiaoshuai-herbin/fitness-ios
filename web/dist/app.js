@@ -196,6 +196,41 @@ let lastMealPeriod = mealAtThisHour();
 let showDiaryOnArrival = false;
 const posts = () => [...CommunityHub.rows,...data.posts,...samplePosts];
 
+// Small pen drawings for the calendar, meal note and training log.
+function dayRing(){
+  return '<svg class="day-ring" viewBox="0 0 46 38" aria-hidden="true"><path d="M35 5C27 2 9 5 5 16S7 36 23 34C36 33 44 24 42 13S21 1 13 9" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>';
+}
+function bowlSketch(){
+  return '<svg class="bowl-sketch" viewBox="0 0 132 96" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+
+    '<path fill="#c7a57e" opacity=".55" stroke="none" d="M18 79c6-5 69-5 74 0s-10 7-38 7c-24 0-48-2-36-7"/>'+
+    '<path fill="#89a255" d="M32 41C18 35 20 21 29 23c-2-9 12-9 14 1 10-9 15 1 10 11l-9 10Z"/>'+
+    '<path d="m28 29 10 11-2-13m2 12 9-9"/>'+
+    '<path fill="#fff9e4" d="M38 40c0-9 7-13 14-12 3-8 13-9 17-4 6-4 13 0 15 6 7-1 12 4 13 11-8 13-46 13-59-1Z"/>'+
+    '<path fill="#f2a04c" d="M46 40c1-13 24-14 26 4l-8 7-19-2Z"/>'+
+    '<path d="m77 34 2-2m4 6 3-1m-15-8 2-1M56 24l-1 1"/>'+
+    '<path fill="#f9f2d8" d="M16 37c18 6 68 10 89 1-3 19-15 32-32 36l-1 5q-13 3-25-1l-1-5C31 70 20 55 16 37Z"/>'+
+    '<path d="M18 45q39 13 85 1M45 73q12 4 28 1m-45-22q3 9 11 13M75 37l45-32M80 39l46-27"/>'+
+    '<path stroke="#bd6d44" d="m50 10-2-5m9 6 3-7m-19 11-6-6m75 52 8 2m-12 3 5 5"/>'+
+    '<path fill="#d7673d" stroke="none" d="M65 56c-2-6-9-5-8 1 0 4 7 8 7 8s10-6 8-10c-2-4-6-2-7 1Z"/></svg>';
+}
+function restSketch(){
+  // A sleeping gym cat on a kit bag. Leave the left side clear for the day title.
+  return '<svg class="rest-sketch" viewBox="0 0 200 173" stroke="#493828" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+
+    '<path fill="#21271f" stroke="none" d="M9 153Q0 137 99 135c113-6 122 20 41 23-79 5-117 3-131-5Z"/>'+
+    '<path fill="#b4b999" d="M33 94Q49 83 96 82t66 8c12 5 20 40 13 51-9 10-136 18-154 4-8-7-2-43 12-51Z"/>'+
+    '<path d="M28 102Q66 110 161 99m-32 3q11 10 9 43M54 107q-7 21-6 38m75-35 3 27m-63-22q28 3 48-2l1 25q-17 6-51 1Z"/>'+
+    '<path stroke="#f2e5b9" d="m74 127 6-8m4 8 6-8"/>'+
+    '<path fill="#e8ac64" d="M49 81C59 40 95 35 122 48c25 10 39 31 21 42-17 11-69 12-94-9Z"/>'+
+    '<path fill="#f6cc85" d="M46 89C33 84 32 70 33 51L48 62q12-5 22-1l13-12-1 25q6 17-16 21-13 3-20-6Z"/>'+
+    '<path fill="#e8ac64" d="M128 71c16 27-34 11-41 28-3 7 3 14 13 9 16-9 46 6 53-22 2-10-1-14-4-19"/>'+
+    '<path stroke="#b8723e" stroke-width="4" d="m53 64 1 5m9-6-1 4m29-18-5 11m18-12-4 10m34 34 4 9m-20-7 2 10"/>'+
+    '<path d="M44 77q4 4 8-1m11 0q4 4 8-1m-16 6 2 2 2-2m-2 2q-1 5-6 2m6-2q2 5 6 2m-21-2-14 1m13 4-9 3m41-9 10-2m-10 6 12 2"/>'+
+    '<path stroke="#e7dec2" stroke-width="3" d="m33 35 10-1-8 11 12-2m8-24 15-3-12 17 16-2m75 5 4-9m6 16 8-4"/></svg>';
+}
+function penLine(){
+  return '<svg class="pen-line" viewBox="0 0 92 10" fill="none" aria-hidden="true"><path d="M3 7Q40 1 89 4M25 8q23-3 49-1" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>';
+}
+
 function week(interactive) {
   const days = weekdays.map((day,i)=>{
     const plan = actualPlan(i);
@@ -205,7 +240,7 @@ function week(interactive) {
       return button('<span>周'+day+'</span><b>'+dateValue.getDate()+'</b>', 'day', 'day',
         'data-day="'+i+'" aria-label="周'+day+' '+shortDate(dateValue)+' '+escape(plan)+'" aria-pressed="'+(i===activeDay)+'"');
     }
-    return '<span class="week-tick" '+(i===dayIndex?'aria-current="date"':'')+' data-trained="'+done+'" aria-label="周'+day+' '+shortDate(dateValue)+(done?' 已完成训练':'')+'"><span>周'+day+'</span><b>'+dateValue.getDate()+'</b></span>';
+    return '<span class="week-tick" '+(i===dayIndex?'aria-current="date"':'')+' data-trained="'+done+'" aria-label="周'+day+' '+shortDate(dateValue)+(done?' 已完成训练':'')+'"><span>周'+day+'</span><b>'+dateValue.getDate()+(i===dayIndex?dayRing():'')+'</b></span>';
   }).join('');
   return '<div class="'+(interactive?'strip':'week-rail')+'" aria-label="本周日历">'+days+'</div>';
 }
@@ -225,7 +260,8 @@ function byline(post) {
 }
 function postCard(post) {
   const liked=post.shared?post.liked:!!data.likes[post.id];
-  const likeLabel=(liked?'已喜欢':'喜欢')+(post.shared&&post.likes?' '+post.likes:'');
+  const likeLabel='<svg class="like-heart" aria-hidden="true" viewBox="0 0 26 25"><path d="M13 21C10 18 3 14 3 8.5 3 2 10 1 13 7 16 1 24 3 23 9S17 18 13 21Z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>'+
+    (post.shared&&post.likes?' '+escape(post.likes):'');
   return '<article class="panel post"><button class="note-open" type="button" data-action="note" data-id="'+escape(post.id)+'">'+photo(post)+
     '<span class="post-content"><small>'+escape(post.topic)+'</small><strong>'+escape(post.title)+'</strong><span class="note-excerpt">'+escape(post.body)+'</span></span></button>'+
     '<div class="post-footer">'+byline(post)+(post.stateLabel?'<small>'+escape(post.stateLabel)+'</small>':
@@ -251,33 +287,34 @@ function homeMeal(){
   if(meal===undefined){
     return '<a class="meal-peek" href="#meals" data-action="meal-preview" data-meal="2" data-diary-link>'+
       '<div class="meal-peek-copy"><small>今天的晚餐已记录</small><h3>'+escape(MealDiary.entry(2))+
-      '</h3><p>查看用餐记录</p></div></a>';
+      '</h3><p>查看用餐记录</p></div>'+bowlSketch()+'</a>';
   }
   const food=currentFood(meal), [file,alt]=currentDish(meal)||[];
   const title=trainingBeforeMeal(meal)?'练后这餐 · '+mealNames[meal]:mealNames[meal]+'吃什么';
   return '<a class="meal-peek" href="#meals" data-action="meal-preview" data-meal="'+meal+'">'+
     '<div class="meal-peek-copy"><small>'+title+'</small><h3>'+(food?escape(food.name):'暂无匹配餐品')+
     '</h3><p>'+(food?escape(proteinLabel(food)):'查看饮食偏好')+'</p></div>'+
-    (file?'<img src="'+mediaSource(file)+'" alt="'+alt+'，搭配示意">':'')+'</a>';
+    (file?'<img src="'+mediaSource(file)+'" alt="'+alt+'，搭配示意">':bowlSketch())+'</a>';
 }
 function showToday() {
   const plan = actualPlan(dayIndex), log = data.logs.find(item=>item.date===todayKey);
   const active = FitnessWorkout.isActive();
   const setup=!active&&!data.logs.length&&!data.scheduleConfigured&&!data.plannerPrefs&&!Object.keys(data.overrides||{}).length&&data.mode==='fixed'&&JSON.stringify(data.plan)===JSON.stringify(defaultPlan);
   const title = setup?'每周练几天？':active ? FitnessWorkout.name() : log?.name || plan;
-  const status = setup?'第一周':active?'训练进行中':log?'今日已完成':'今日安排';
+  const resting=!active&&!log&&!setup&&plan==='休息';
+  const status = setup||resting?'':active?'训练中':log?'今天练完了':'今天练';
   const action = setup?button('帮我排课','suggest-week','primary')+button('开始训练','workout','quiet compact'):!active && log ? button('查看训练报告','report','primary',reportTarget(log,data.logs.indexOf(log))) :
     button(active?'继续训练':plan==='休息'?'开始自由训练':'开始训练','workout','primary');
   const previous=data.logs[0];
-  const detail=setup?'按时间和器械安排，也可以<button type="button" class="custom-link" data-action="plan">自己排课</button>。':active?'刚才记下的动作都在，接着练。':log?log.sets+' 组已记入今天的训练报告。':plan==='休息'?'今天安排了休息。想活动一下，也可以记一场自由训练。':
-    previous?'上次完成了 '+previous.sets+' 组，今天按自己的节奏来。':'从第一个动作开始，把练过的每一组记下来。';
+  const detail=setup?'选几天空闲的日子，或<button type="button" class="custom-link" data-action="plan">自己排课</button>。':active?escape(FitnessWorkout.resumeSummary()):log?(log.sets?['完成 '+log.sets+' 组',log.total?log.total+' 次':'',log.seconds?log.seconds+' 秒':'',log.minutes?log.minutes+' 分钟':''].filter(Boolean).map(escape).join(' · '):'录像已保存。'):plan==='休息'?'今天没排训练，给自己放个假。':
+    previous&&previous.sets?'上次练了 '+previous.sets+' 组。':'先从第一个动作开始。';
   const summary=weekSummary();
-  return '<div class="home"><div class="home-heading"><h1>今天</h1><div class="weekly-count"><small>本周已练</small><strong>'+summary.days+' 天</strong></div></div>'+week(false)+
-    '<section class="today-hero"><div class="hero-inner"><span class="label">'+status+'</span><h2>'+escape(title)+'</h2><p>'+detail+'</p><div class="actions">'+action+
+  return '<div class="home"><div class="home-heading"><h1>今天</h1><time>'+shortDate(dateAt(dayIndex))+'</time><div class="weekly-count"><small>本周已练</small><strong>'+summary.days+' 天</strong></div></div>'+week(false)+
+    '<section class="today-hero" data-moment="'+(resting?'rest':active?'active':log?'finished':'plan')+'">'+(resting?restSketch():'')+'<div class="hero-inner">'+(status?'<span class="label">'+status+'</span>':'')+'<h2>'+escape(title)+'</h2><p>'+detail+'</p><div class="actions">'+action+
     (!active&&log?button('再练一场','workout','quiet'):'')+'</div></div></section>'+
     '<aside class="home-aside">'+homeMeal()+'</aside>'+
-    '<section class="home-community"><div class="section-heading"><h2>训练手记</h2><small>'+(data.posts.length?'我的笔记优先':'精选示例')+'</small></div><div class="home-notes">'+
-    posts().slice(0,3).map(notePeek).join('')+'</div></section></div>';
+    '<section class="home-community"><div class="section-heading"><h2>训练手记'+penLine()+'</h2><a class="notes-link" href="#feed">'+(!data.posts.length&&!CommunityHub.rows.length?'示例手记':'去社区')+' <span aria-hidden="true">↗</span></a></div><div class="home-notes">'+
+    [...data.posts,...CommunityHub.rows,...samplePosts].slice(0,4).map(notePeek).join('')+'</div></section></div>';
 }
 function showTrain() {
   const plan = actualPlan(activeDay);
@@ -286,12 +323,12 @@ function showTrain() {
     weekdays.some((_,i)=>i>dayIndex && actualPlan(i)==='休息');
   const routine=WeekPlanner.details(activeDay);
   return head('训练计划','',button('生成计划','suggest-week','primary'))+
-    '<section class="panel vspace"><div class="panel-head"><h2>本周安排</h2>'+button('手动编辑','plan','quiet compact')+'</div>'+week(true)+
+    '<section class="panel vspace plan-week"><div class="panel-head"><h2>本周安排</h2>'+button('手动编辑','plan','quiet compact')+'</div>'+week(true)+
     '<div class="profile-row"><div><small>'+labelDate(activeDay)+'</small><h3>'+escape(plan)+'</h3>'+(logs.length?'<small>已记录 '+logs.length+' 次训练</small>':'')+'</div>'+
     (canMove?button('顺延今天','postpone','quiet compact'):'')+'</div>'+
     (routine?.entries.length?'<div>'+WeekPlanner.list(routine.entries)+'</div>':'')+
-    (data.mode==='fixed' && plan!=='休息'?button(routine?'编辑当日动作':'编排当日动作','edit-dose','quiet compact'):'')+
-    '<a class="button quiet compact" href="#week-review">每周复盘</a></section>'+
+    '<div class="week-links">'+(data.mode==='fixed' && plan!=='休息'?button(routine?'编辑当日动作':'编排当日动作','edit-dose','quiet compact'):'')+
+    '<a class="button quiet compact" href="#week-review">每周复盘</a></div></section>'+
     '<div class="section-heading"><h2>动作库</h2>'+button('查看全部 '+availableMovements().length+' 个','movement-library','quiet compact')+'</div><div class="training-list">'+
     exercises.map((ex,i)=>'<button class="training-item" type="button" data-action="exercise" data-exercise="'+i+'"><span class="move-thumb"><img loading="lazy" src="'+mediaSource(ex.photo)+'" alt=""></span><span class="shortcut-copy"><strong>'+ex.name+'</strong><small>'+ex.area+' · '+ex.set+'</small></span><span class="menu-chevron" aria-hidden="true">›</span></button>').join('')+'</div>';
 }
@@ -398,10 +435,10 @@ function showMeals() {
   const trained=trainingBeforeMeal(i);
   const guidance=trained?'<p class="muted">练后这餐 · '+escape(trained.name)+'已完成'+(trained.sets?' · '+escape(trained.sets)+' 组':'')+'</p>':'';
   const [file,alt]=currentDish(i)||[];
-  const image=file?'<img class="dish-photo" src="'+mediaSource(file)+'" alt="'+alt+'，搭配示意">':'';
+  const image=file?'<img class="dish-photo" src="'+mediaSource(file)+'" alt="'+alt+'，搭配示意">':bowlSketch();
   const allergens=food.allergens.length?'<small class="muted">含 '+escape(food.allergens.join('、'))+'</small>':'';
   return intro+'<article class="meal-detail panel">'+image+
-    '<div class="vspace"><small>'+mealNames[i]+'搭配 · 示例 ¥'+food.price+'</small><h2>'+escape(food.name)+'</h2><p>'+escape(food.ingredients)+'</p>'+
+    '<div class="vspace"><small>'+mealNames[i]+'搭配 · 示例 ¥'+food.price+'</small><h2>'+escape(food.name)+'</h2><p class="ingredients">'+escape(food.ingredients.replace(/（[A-Za-z ,.-]+）/g,''))+'</p>'+
     '<strong>'+escape(proteinLabel(food))+'</strong>'+guidance+allergens+order+'<div class="actions">'+
     (mealChoices(i).length>1?button('换一道','swap','quiet','data-meal="'+i+'"'):'')+(city?button(merchant?'管理店铺链接':'添加常点店铺','merchant','quiet','data-food="'+key+'"'):'')+
     '</div><small class="muted">分量和蛋白质按示例食材估算。实际配料、过敏原和价格请向门店确认。'+
