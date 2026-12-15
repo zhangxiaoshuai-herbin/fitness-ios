@@ -161,7 +161,7 @@ final class TrainingFlowTests: XCTestCase {
         XCTAssertTrue(name.waitForExistence(timeout: 10))
         name.tap()
         name.typeText("Squat\n")
-        let weight = app.textFields["重量（kg，选填）"]
+        let weight = app.textFields["workout.weight"]
         weight.tap()
         weight.typeText("32.5")
         XCTAssertEqual(weight.value as? String, "32.5")
@@ -176,6 +176,16 @@ final class TrainingFlowTests: XCTestCase {
         XCTAssertTrue(resume.waitForExistence(timeout: 15))
         resume.tap()
         XCTAssertTrue(app.staticTexts["已完成 1 组"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["本组重量"].exists)
+        XCTAssertTrue(app.staticTexts["kg"].exists)
+        XCTAssertEqual(weight.value as? String, "32.5")
+        let restMore = app.buttons["workout.restMore"]
+        for _ in 0..<3 where !restMore.isHittable { app.swipeUp() }
+        XCTAssertTrue(restMore.isHittable)
+        restMore.tap()
+        attachPreview("记组与休息", in: app)
+        app.buttons["workout.skipRest"].tap()
+        XCTAssertTrue(restMore.waitForNonExistence(timeout: 5))
         let editDraft = app.buttons["workout.correctSet"].firstMatch
         for _ in 0..<3 where !editDraft.isHittable { app.swipeUp() }
         XCTAssertTrue(editDraft.isHittable)

@@ -113,10 +113,32 @@ private struct WorkoutRecorder: View {
                 }
                 Stepper("本组 \(reps) \(unit)", value: $reps, in: 1...3600)
                 if !isTimed {
-                    TextField("重量（kg，选填）", text: $weight).keyboardType(.decimalPad)
-                    Picker("组间休息", selection: Binding(get: { store.data.restSeconds ?? 90 }, set: { store.setRestSeconds($0) })) {
-                        Text("关闭").tag(0)
-                        ForEach([30,60,90,120,180], id: \.self) { Text("\($0) 秒").tag($0) }
+                    HStack(spacing: 10) {
+                        Text("本组重量").fixedSize(horizontal: true, vertical: false)
+                        TextField("选填", text: $weight)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .monospacedDigit()
+                            .padding(.horizontal, 12)
+                            .frame(minWidth: 78, minHeight: 44)
+                            .background(Ink.background, in: RoundedRectangle(cornerRadius: 10))
+                            .accessibilityLabel("重量（kg，选填）")
+                            .accessibilityIdentifier("workout.weight")
+                        Text("kg").foregroundStyle(Ink.muted)
+                    }
+                    if MeasurementInput.invalid(weight, range: 0...1000) {
+                        Text("请填写 0 到 1000 kg 之间的数字，也可以留空。")
+                            .font(.footnote).foregroundStyle(Ink.warning)
+                    }
+                    HStack {
+                        Text("组间休息")
+                        Spacer()
+                        Picker("组间休息", selection: Binding(get: { store.data.restSeconds ?? 90 }, set: { store.setRestSeconds($0) })) {
+                            Text("关闭").tag(0)
+                            ForEach([30,60,90,120,180], id: \.self) { Text("\($0) 秒").tag($0) }
+                        }
+                        .labelsHidden()
+                        .accessibilityIdentifier("workout.restSetting")
                     }
                 }
                 Button("记录一组") {

@@ -25,8 +25,15 @@ final class RecordedMotionTests: XCTestCase {
             let index = try XCTUnwrap(candidates.first)
             let selection = ClipAnalysisSelection(requestedTime: 0, frameTime: seed.time, torso: people.torsos[index])
             let restored = try JSONDecoder().decode(ClipAnalysisSelection.self, from: JSONEncoder().encode(selection))
-            let worker = ClipPoseReader(asset: AVURLAsset(url: url), station: GymStation.rack.rawValue)
-            let review = try await worker.analyze(selection: restored, duration: duration) { _ in }
+            let pause = await MidSetPause()
+            var worker = ClipPoseReader(asset: AVURLAsset(url: url), station: GymStation.rack.rawValue)
+            worker.activity = await pause.activity
+            let review = try await worker.analyze(selection: restored, duration: duration) { fraction in
+                await pause.observe(fraction)
+            }
+            let parked = await pause.didReachCheckpoint
+            XCTAssertTrue(parked, "必须实际暂停在两帧之间才算覆盖恢复路径")
+            print("FITNESS_RESUMED_LANE x=\(center) parked=\(parked)")
             print("FITNESS_LANE x=\(center) returns=\(review.completions) end=\(review.end) stop=\(String(describing: review.stopReason))")
             XCTAssertTrue(review.hasUsableCoverage)
             XCTAssertFalse(review.needsCoverageReview)
@@ -262,6 +269,29 @@ final class RecordedMotionTests: XCTestCase {
         XCTAssertEqual(review.completions.count, completionWindows.count)
         for (time, window) in zip(review.completions, completionWindows) {
             XCTAssertTrue(window.contains(time), "回位时间 \(time) 不在人工核对区间 \(window)")
+        }
+    }
+}
+
+/// Force a foreground interruption between real decoded frames, then resume
+/// only after the analysis task is actually waiting at the frame boundary.
+@MainActor
+private final class MidSetPause {
+    let activity = AnalysisActivity()
+    private(set) var didReachCheckpoint = false
+
+    func observe(_ fraction: Double) {
+        guard fraction >= 0.35, activity.interruptions == 0 else { return }
+        activity.pause()
+        Task { @MainActor in
+            defer { activity.resume() }
+            for _ in 0..<250 {
+                if activity.hasWaiter {
+                    didReachCheckpoint = true
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(10))
+            }
         }
     }
 }
