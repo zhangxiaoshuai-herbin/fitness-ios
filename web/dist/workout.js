@@ -433,7 +433,9 @@ const FitnessWorkout = (() => {
         name:entry.name, sets:Number(entry.sets), amount:Number(entry.amount), unit:unitFor(entry.name),
         kg:unitFor(entry.name)==='次' && entry.kg!=null && entry.kg!==''?Number(entry.kg):null
       }));
-      const log={id:draft.id,name:draft.name,date:draft.date,finishedAt:new Date().toISOString(),exercise:entries.map(entry=>entry.name).join('、'),
+      const finish=new Date();
+      const log={id:draft.id,name:draft.name,date:draft.date,finishedAt:finish.toISOString(),
+        remainingMeals:MealDiary.remaining(finish),exercise:entries.map(entry=>entry.name).join('、'),
         ...workoutTotals(entries),entries,
         ...(typeof draft.withinPlan==='boolean'?{withinPlan:draft.withinPlan}:{}),
         ...(videoOnly?{capturedClips:savedClips}:{}),

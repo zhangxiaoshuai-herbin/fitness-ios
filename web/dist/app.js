@@ -16,11 +16,11 @@ const paths = {
 const icon = name => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths[name]+'</svg>';
 const nav = {today:'今天',train:'计划',meals:'饮食',feed:'社区',profile:'我的',camera:'拍摄校准',workout:'本次训练',result:'训练报告'};
 const weekdays = ['一','二','三','四','五','六','日'];
-const date = new Date();
-const dayIndex = (date.getDay() + 6) % 7;
+let date = new Date();
+let dayIndex = (date.getDay() + 6) % 7;
 const dayKey = value => [value.getFullYear(), value.getMonth()+1, value.getDate()].join('-');
 const dateAt = index => new Date(date.getFullYear(),date.getMonth(),date.getDate()+index-dayIndex);
-const todayKey = dayKey(date);
+let todayKey = dayKey(date);
 const defaultPlan = Array(7).fill('休息');
 defaultPlan[dayIndex] = '全身力量';
 defaultPlan[(dayIndex+2)%7] = '上肢训练';
@@ -190,7 +190,10 @@ const navList = () => tabKeys.map(key =>
 ).join('');
 const shortDate = value => new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric'}).format(value);
 const mealAtThisHour = (at=new Date()) => at.getHours()<10?0:at.getHours()<15?1:2;
-let selectedMeal = mealAtThisHour();
+const nextMealSlot = () => MealDiary.remaining()[0] ?? 2;
+let selectedMeal = nextMealSlot();
+let lastMealPeriod = mealAtThisHour();
+let showDiaryOnArrival = false;
 const posts = () => [...CommunityHub.rows,...data.posts,...samplePosts];
 
 function week(interactive) {
@@ -243,6 +246,20 @@ function notePeek(post) {
   return '<button class="note-peek" type="button" data-action="note" data-id="'+escape(post.id)+'">'+photo(post)+
     '<span><small>'+escape(post.topic)+'</small><strong>'+escape(post.title)+'</strong></span></button>';
 }
+function homeMeal(){
+  const meal=MealDiary.remaining()[0];
+  if(meal===undefined){
+    return '<a class="meal-peek" href="#meals" data-action="meal-preview" data-meal="2" data-diary-link>'+
+      '<div class="meal-peek-copy"><small>今天的晚餐已记录</small><h3>'+escape(MealDiary.entry(2))+
+      '</h3><p>查看用餐记录</p></div></a>';
+  }
+  const food=currentFood(meal), [file,alt]=currentDish(meal)||[];
+  const title=trainingBeforeMeal(meal)?'练后这餐 · '+mealNames[meal]:mealNames[meal]+'吃什么';
+  return '<a class="meal-peek" href="#meals" data-action="meal-preview" data-meal="'+meal+'">'+
+    '<div class="meal-peek-copy"><small>'+title+'</small><h3>'+(food?escape(food.name):'暂无匹配餐品')+
+    '</h3><p>'+(food?escape(proteinLabel(food)):'查看饮食偏好')+'</p></div>'+
+    (file?'<img src="'+mediaSource(file)+'" alt="'+alt+'，搭配示意">':'')+'</a>';
+}
 function showToday() {
   const plan = actualPlan(dayIndex), log = data.logs.find(item=>item.date===todayKey);
   const active = FitnessWorkout.isActive();
@@ -253,12 +270,11 @@ function showToday() {
   const previous=data.logs[0];
   const detail=active?'刚才记下的动作都在，接着练。':log?log.sets+' 组已记入今天的训练报告。':plan==='休息'?'今天安排了休息。想活动一下，也可以记一场自由训练。':
     previous?'上次完成了 '+previous.sets+' 组，今天按自己的节奏来。':'从第一个动作开始，把练过的每一组记下来。';
-  const meal=mealAtThisHour(), food=currentFood(meal), [file,alt]=currentDish(meal)||[];
   const summary=weekSummary();
   return '<div class="home"><div class="home-heading"><h1>今天</h1><div class="weekly-count"><small>本周已练</small><strong>'+summary.days+' 天</strong></div></div>'+week(false)+
     '<section class="today-hero"><div class="hero-inner"><span class="label">'+status+'</span><h2>'+escape(title)+'</h2><p>'+detail+'</p><div class="actions">'+action+
     (!active&&log?button('再练一场','workout','quiet'):'')+'</div></div></section>'+
-    '<aside class="home-aside"><a class="meal-peek" href="#meals" data-action="meal-preview" data-meal="'+meal+'"><div class="meal-peek-copy"><small>'+mealNames[meal]+'吃什么</small><h3>'+(food?escape(food.name):'暂无匹配餐品')+'</h3><p>'+(food?escape(proteinLabel(food)):'查看饮食偏好')+'</p></div>'+(file?'<img src="'+mediaSource(file)+'" alt="'+alt+'，搭配示意">':'')+'</a></aside>'+
+    '<aside class="home-aside">'+homeMeal()+'</aside>'+
     '<section class="home-community"><div class="section-heading"><h2>训练手记</h2><small>'+(data.posts.length?'我的笔记优先':'精选示例')+'</small></div><div class="home-notes">'+
     posts().slice(0,3).map(notePeek).join('')+'</div></section></div>';
 }
@@ -295,7 +311,8 @@ function trainingBeforeMeal(i) {
   return data.logs.find(log=>{
     if(!log.finishedAt)return false;
     const at=new Date(log.finishedAt);
-    return dayKey(at)===today && mealAtThisHour(at)===i;
+    const target=Array.isArray(log.remainingMeals)?log.remainingMeals[0]:mealAtThisHour(at);
+    return dayKey(at)===today && target===i;
   });
 }
 function mealChoices(i) {
@@ -428,7 +445,30 @@ nav['community-data']='社区数据';
 nav['week-review']='每周复盘';
 FitnessStation.readLink();
 const views={today:showToday,train:showTrain,meals:showMeals,feed:showFeed,profile:showProfile,camera:FitnessCamera.view,station:FitnessStation.view,workout:FitnessWorkout.view,result:FitnessWorkout.result,'community-data':CommunityHub.accountView,'week-review':showWeekReview};
+function syncCalendar(){
+  const now=new Date(), nextKey=dayKey(now);
+  if(nextKey===todayKey)return false;
+  date=now;
+  todayKey=nextKey;
+  dayIndex=(now.getDay()+6)%7;
+  activeDay=dayIndex;
+  reviewWeek=0;
+  selectedMeal=nextMealSlot();
+  return true;
+}
+function refreshMealPeriod(){
+  if(document.hidden || dialog.open || !['today','meals'].includes(page()))return;
+  const period=mealAtThisHour();
+  if(!syncCalendar() && lastMealPeriod===period)return;
+  lastMealPeriod=period;
+  selectedMeal=nextMealSlot();
+  render();
+}
+document.addEventListener('visibilitychange',refreshMealPeriod);
+window.addEventListener('pageshow',refreshMealPeriod);
+window.setInterval(refreshMealPeriod,60000);
 function render() {
+  syncCalendar();
   const current=page(), focused=['camera','station','workout','result','community-data','week-review'].includes(current);
   document.body.dataset.screen=current;
   $('.sidebar').hidden=focused;
@@ -555,7 +595,11 @@ document.addEventListener('click',event=>{
   if(action==='meal-city' && mealCities.includes(trigger.dataset.city)){
     if(persist({...data,mealCity:trigger.dataset.city})) render();return;
   }
-  if(action==='meal-preview'){selectedMeal=i;return;}
+  if(action==='meal-preview'){
+    MealDiary.selectToday();
+    showDiaryOnArrival=trigger.hasAttribute('data-diary-link');
+    return;
+  }
   if(action==='exercise'){exerciseDialog(Number(trigger.dataset.exercise));return;}
   if(action==='movement-library'){openMovementLibrary();return;}
   if(action==='note'){noteDialog(trigger.dataset.id);return;}
@@ -720,7 +764,10 @@ window.addEventListener('hashchange',()=>{
   if(page()!=='camera') FitnessCamera.leave();
   if(page()!=='station') FitnessStation.closeHost();
   if(page()==='community-data' && location.protocol!=='file:')void CommunityHub.readAccountData();
+  if(page()==='meals')selectedMeal=nextMealSlot();
   if(dialog.open)dialog.close();render();$('#main').scrollTop=0;
+  if(page()==='meals' && showDiaryOnArrival)document.querySelector('[data-diary]')?.scrollIntoView({block:'start'});
+  showDiaryOnArrival=false;
 });
 window.addEventListener('pagehide',FitnessCamera.leave);
 

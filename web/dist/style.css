@@ -451,7 +451,8 @@ body[data-screen="meals"] .meal-tabs { background: #25241e; }
 .hero-inner > .label { padding: 3px 7px; }
 .hero-inner p { font-size: .84rem; }
 .hero-inner .primary { margin-top: 12px; padding: 9px 17px; min-height: 43px; }
-.meal-peek-copy { gap: 2px; }
+.meal-peek-copy { gap: 2px; min-width: 0; }
+.meal-peek[data-diary-link] h3 { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .meal-peek-copy p { font-size: .8rem; }
 .home-notes { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: minmax(145px,55%); overflow-x: auto; overscroll-behavior-inline: contain; scroll-snap-type: inline proximity; scrollbar-width: thin; scrollbar-color: #4c4e45 transparent; padding: 2px 1px 8px; gap: 12px; }
 .home-notes .note-peek { scroll-snap-align: start; }

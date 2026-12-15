@@ -3,12 +3,20 @@
 const MealDiary = (() => {
   const prefix='fitness-eaten-meal-v1/';
   let pickedDay='';
-  function today(){
-    const d=new Date();
+  function today(d=new Date()){
     return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
   }
   const day=()=>pickedDay || today();
   const key=(date,slot)=>prefix+date+'/'+slot;
+  function entry(slot,at=new Date()){
+    try{return localStorage.getItem(key(today(at),slot));}
+    catch{return null;}
+  }
+  function remaining(at=new Date()){
+    const current=mealAtThisHour(at);
+    return mealNames.map((_,index)=>index).filter(index=>index>=current && !entry(index,at));
+  }
+  function selectToday(){pickedDay='';}
   function rows(){
     try {
       return mealNames.map((meal,slot)=>{
@@ -91,6 +99,10 @@ const MealDiary = (() => {
   }
   window.addEventListener('pageshow',syncDay);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncDay();});
-  window.addEventListener('storage',event=>{if(event.key===null || event.key.startsWith(prefix))refresh();});
-  return {section};
+  window.addEventListener('storage',event=>{
+    if(event.key!==null && !event.key.startsWith(prefix))return;
+    refresh();
+    if(page()==='today' && !dialog.open)render();
+  });
+  return {section,remaining,entry,selectToday};
 })();
