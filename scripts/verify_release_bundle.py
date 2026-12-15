@@ -1,4 +1,4 @@
-"""Verify packaged privacy information in the device build and TestFlight export."""
+"""Check resources and privacy metadata in the iPhone build and TestFlight export."""
 from pathlib import Path
 import plistlib
 import sys
@@ -7,9 +7,33 @@ from zipfile import BadZipFile, ZipFile
 from configure_release_links import public_link
 
 
+SOURCE = Path(__file__).resolve().parents[1] / "App"
+RESOURCES = ("MovementLibrary.json", "MealCatalog.json", "MealPartners.json", "OpenMMLab-LICENSE.txt")
+
+
+def check_resources(files, read):
+    for name in RESOURCES:
+        if name not in files or read(name) != (SOURCE / name).read_bytes():
+            raise ValueError(f"Missing or changed bundled resource: {name}")
+    # StationPoseModel looks up the compiled model at the bundle root.
+    model = [name for name, size in files.items()
+             if name.startswith("BenchLandmarks.mlmodelc/") and size > 0]
+    if not any(name.endswith("/weight.bin") for name in model):
+        raise ValueError("Compiled BenchLandmarks model weights missing or empty")
+    if not any(name.endswith((".mil", ".espresso.net")) for name in model):
+        raise ValueError("Compiled BenchLandmarks model program missing")
+    test_media = {file.name for file in (SOURCE.parent / "Tests" / "Fixtures").iterdir()
+                  if file.suffix.lower() in (".mov", ".mp4")}
+    for name in files:
+        if Path(name).name in test_media:
+            raise ValueError(f"Test recording in app bundle: {name}")
+
+
 def read_bundle(path):
     names = ("Info.plist", "PrivacyInfo.xcprivacy")
     if path.is_dir() and path.suffix == ".app":
+        files = {f.relative_to(path).as_posix(): f.stat().st_size for f in path.rglob("*") if f.is_file()}
+        check_resources(files, lambda name: (path / name).read_bytes())
         return [plistlib.loads((path / name).read_bytes()) for name in names]
     if path.suffix != ".ipa":
         raise ValueError("Pass a built iPhone .app or an exported .ipa")
@@ -19,12 +43,16 @@ def read_bundle(path):
                  and name.endswith(".app/Info.plist")]
         if len(roots) != 1:
             raise ValueError("Expected one main iPhone app in Payload")
-        return [plistlib.loads(archive.read(roots[0] + name)) for name in names]
+        root = roots[0]
+        files = {entry.filename[len(root):]: entry.file_size for entry in archive.infolist()
+                 if entry.filename.startswith(root) and not entry.is_dir()}
+        check_resources(files, lambda name: archive.read(root + name))
+        return [plistlib.loads(archive.read(root + name)) for name in names]
 
 
 def verify(path):
     info, manifest = read_bundle(path)
-    source = Path(__file__).resolve().parents[1] / "App"
+    source = SOURCE
     expected = plistlib.loads((source / "PrivacyInfo.xcprivacy").read_bytes())
     if manifest != expected:
         raise ValueError("Bundled PrivacyInfo.xcprivacy differs from the app source")
@@ -41,6 +69,7 @@ def verify(path):
                 raise ValueError(f"Exported app is missing the configured {key}")
     print(f"Verified {info['CFBundleIdentifier']} {info['CFBundleShortVersionString']} "
           f"({info['CFBundleVersion']}) for iPhoneOS")
+    print("Checked compiled pose model, movement and meal catalogs, license and test recording exclusion")
     print(f"Packaged privacy manifest: {len(manifest['NSPrivacyCollectedDataTypes'])} collected data types")
     for entry in manifest["NSPrivacyAccessedAPITypes"]:
         print(entry["NSPrivacyAccessedAPIType"], ", ".join(entry["NSPrivacyAccessedAPITypeReasons"]))
