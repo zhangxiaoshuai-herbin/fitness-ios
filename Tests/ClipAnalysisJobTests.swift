@@ -224,4 +224,120 @@ final class ClipAnalysisJobTests: XCTestCase {
         XCTAssertEqual(store.clips.first?.review, new)
         XCTAssertNil(store.analyzingClip)
     }
+
+    @MainActor
+    private func waitUntilParked(_ activity: AnalysisActivity) async throws {
+        for _ in 0..<200 {
+            if activity.hasWaiter { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("后台任务没有停在下一次分析前")
+    }
+
+    @MainActor
+    func testAppSwitchKeepsProgressAndDoesNotRepeatCompletedFrames() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let store = FitnessStore(stateURL: folder.appending(path: "state.json"))
+        let source = folder.appending(path: "movie.mov")
+        for _ in 0..<2 {
+            try Data([1]).write(to: source)
+            XCTAssertTrue(store.saveClip(file: source, station: "深蹲架", workoutID: nil))
+        }
+        let ids = store.clips.map(\.id)
+        let review = MotionReview(start: 0, end: 2, completions: [2], visibleSamples: 9, samples: 9, interrupted: false)
+        let reached = expectation(description: "完成前半段")
+        let following = expectation(description: "按原顺序处理下一段")
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        var events = [String]()
+        let job = try XCTUnwrap(store.startAnalysis(for: ids[0]) { progress in
+            events.append("first")
+            await progress(0.5)
+            reached.fulfill()
+            for await _ in gate { break }
+            try await store.analysisActivity.checkpoint()
+            events.append("last")
+            await progress(0.9)
+            return review
+        })
+        await fulfillment(of: [reached], timeout: 4)
+        store.pauseAnalysesForBackground()
+        let activeTime = store.analysisActivity.activeTime
+        store.pauseAnalysesForBackground()
+        XCTAssertTrue(store.enqueueAnalysis(for: ids[1]) { _ in
+            events.append("second")
+            following.fulfill()
+            return review
+        })
+        release.finish()
+        try await waitUntilParked(store.analysisActivity)
+        XCTAssertEqual(store.analysisActivity.activeTime, activeTime)
+        XCTAssertEqual(store.analysisActivity.interruptions, 1)
+        XCTAssertEqual(store.analyzingClip, ids[0])
+        XCTAssertEqual(store.analysisProgress, 0.5)
+        XCTAssertEqual(store.queuedAnalysisPosition(for: ids[1]), 1)
+        XCTAssertEqual(events, ["first"])
+        store.resumePendingAnalyses()
+        store.resumePendingAnalyses()
+        await job.value
+        await fulfillment(of: [following], timeout: 4)
+        XCTAssertEqual(events, ["first", "last", "second"])
+        XCTAssertEqual(store.clips.first?.review, review)
+        XCTAssertFalse(store.analysisActivity.hasWaiter)
+    }
+
+    @MainActor
+    func testRemovingPausedClipReleasesTaskAndDoesNotStartNextInBackground() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let store = FitnessStore(stateURL: folder.appending(path: "state.json"))
+        let source = folder.appending(path: "movie.mov")
+        for _ in 0..<2 {
+            try Data([1]).write(to: source)
+            XCTAssertTrue(store.saveClip(file: source, station: "深蹲架", workoutID: nil))
+        }
+        let first = store.clips[0], second = store.clips[1]
+        let review = MotionReview(start: 0, end: 2, completions: [2], visibleSamples: 9, samples: 9, interrupted: false)
+        let next = expectation(description: "回到前台后才开启下一段")
+        let job = try XCTUnwrap(store.startAnalysis(for: first.id) { _ in
+            XCTFail("暂停时不应运行")
+            return review
+        })
+        store.pauseAnalysesForBackground()
+        XCTAssertTrue(store.enqueueAnalysis(for: second.id) { _ in next.fulfill(); return review })
+        try await waitUntilParked(store.analysisActivity)
+        store.removeClip(first)
+        await job.value
+        XCTAssertFalse(store.analysisActivity.hasWaiter)
+        XCTAssertNil(store.analyzingClip)
+        XCTAssertEqual(store.queuedAnalysisPosition(for: second.id), 1)
+        store.resumePendingAnalyses()
+        await fulfillment(of: [next], timeout: 4)
+        XCTAssertFalse(store.clips.contains { $0.id == first.id })
+    }
+
+    @MainActor
+    func testMemoryPressureDropsPausedBuffersButRetainsSelectedSubject() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let store = FitnessStore(stateURL: folder.appending(path: "state.json"))
+        let source = folder.appending(path: "movie.mov")
+        try Data([1]).write(to: source)
+        XCTAssertTrue(store.saveClip(file: source, station: "深蹲架", workoutID: nil))
+        let id = try XCTUnwrap(store.clips.first?.id)
+        let selection = ClipAnalysisSelection(requestedTime: 1, frameTime: 1,
+            torso: TorsoLocation(center: CGPoint(x: 0.25, y: 0.6), span: 0.25))
+        XCTAssertTrue(store.enqueueAnalysis(for: id, selection: selection))
+        store.pauseAnalysesForBackground()
+        try await waitUntilParked(store.analysisActivity)
+        store.suspendPendingAnalyses()
+        XCTAssertNil(store.analyzingClip)
+        XCTAssertEqual(store.clips.first?.pendingAnalysis, selection)
+        store.resumePendingAnalyses()
+        XCTAssertEqual(store.analyzingClip, id)
+        store.cancelAnalysis(for: id)
+    }
 }

@@ -8,6 +8,12 @@ struct AnalysisPace {
     private var advances = 0
     private var lastSample: Double?
 
+    mutating func resetEstimate() {
+        secondsPerUnit = nil
+        advances = 0
+        lastSample = nil
+    }
+
     mutating func record(_ value: Double, at time: Double) {
         guard value.isFinite, time.isFinite, value > fraction, fraction < 1 else { return }
         let next = min(1, value)

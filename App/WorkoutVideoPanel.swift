@@ -15,7 +15,7 @@ struct AnalysisProgressLine: View {
                 .accessibilityLabel(title)
             TimelineView(.periodic(from: .now, by: 2)) { _ in
                 let estimate = pace.estimate(at: ProcessInfo.processInfo.systemUptime)
-                Text([estimate, "离开 App 会暂停，回来后本段从选定起点重算。"].compactMap { $0 }.joined(separator: " · "))
+                Text([estimate, "切到后台会暂停。返回后继续，若应用被系统回收则从选定起点重算。"].compactMap { $0 }.joined(separator: " · "))
                     .font(.footnote).foregroundStyle(Ink.muted)
             }
         }

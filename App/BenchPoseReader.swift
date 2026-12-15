@@ -298,7 +298,7 @@ extension ClipPoseReader {
     func analyzeFixedStation(seed: PoseFrame, index: Int, duration: Double,
                       trace: ((String) -> Void)?,
                       progress: @escaping @Sendable (Double) async -> Void) async throws -> MotionReview {
-        let started = ProcessInfo.processInfo.systemUptime
+        let started = await processingTime()
         let selected = seed.people[index]
         let model = try StationPoseModel()
         let oriented = StationCrop(person: selected, image: seed.image, pulldown: usesPulldown, legPress: usesLegPress)
@@ -323,11 +323,13 @@ extension ClipPoseReader {
         var input = seed.image, time = seed.time
         while requested < duration - 0.05 {
             try Task.checkCancellation()
+            try await activity?.checkpoint()
             if requested > seed.time {
                 guard let frame = try await frames.image(at: requested, before: duration - 0.05) else {
                     stop = .frameGap
                     break
                 }
+                try await activity?.checkpoint()
                 input = frame.image
                 time = frame.actualTime.seconds
                 let continuity = FrameContinuity.check(previous: end, requested: requested, actual: time)
@@ -429,7 +431,8 @@ extension ClipPoseReader {
             }
             if samples.isMultiple(of:4) { await progress((end-seed.time)/max(0.125,duration-seed.time)) }
         }
+        let finished = await processingTime()
         return movement.review(start: seed.time, end: end, samples: samples, stop: stop,
-                               processingSeconds: ProcessInfo.processInfo.systemUptime - started, usesKnee: usesLegPress)
+                               processingSeconds: max(0, finished - started), usesKnee: usesLegPress)
     }
 }

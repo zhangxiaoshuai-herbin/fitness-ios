@@ -84,8 +84,12 @@ struct RootView: View {
                 store.archiveCurrentWeek()
                 store.resumePendingAnalyses()
             } else if phase == .background {
-                store.suspendPendingAnalyses()
+                store.pauseAnalysesForBackground()
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            // Under pressure release the paused Vision/AVFoundation buffers.
+            if store.analysisActivity.isPaused { store.suspendPendingAnalyses() }
         }
         .alert("本机存储", isPresented: Binding(
             get: { store.storageError != nil },

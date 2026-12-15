@@ -44,6 +44,7 @@ final class FitnessStore: ObservableObject {
     @Published private var analysisQueue: [PendingAnalysis] = []
     private var analysisRun: Task<Void, Never>?
     private var analysisToken: UUID?
+    let analysisActivity = AnalysisActivity()
     private let stateURL: URL
     private var canWrite = true
     @Published private(set) var busyPhoneClips: Set<UUID> = []
@@ -439,13 +440,25 @@ final class FitnessStore: ObservableObject {
             }
             do {
                 try Task.checkCancellation()
-                let result = try await operation { fraction in
-                    await MainActor.run {
-                        if self.analysisToken == token {
-                            self.analysisPace.record(fraction, at: ProcessInfo.processInfo.systemUptime)
-                        }
-                    }
+                try await analysisActivity.checkpoint()
+                let progress: @Sendable (Double) async -> Void = { fraction in
+                    await self.recordAnalysisProgress(fraction, token: token)
                 }
+                let interruptions = analysisActivity.interruptions
+                let result: MotionReview
+                do {
+                    result = try await operation(progress)
+                } catch {
+                    // The system can invalidate a decoder or ML request as we
+                    // leave the foreground. Reopen once, revalidating the seed.
+                    guard !(error is ClipSelectionLost), !Task.isCancelled, analysisToken == token,
+                          analysisActivity.interruptions != interruptions,
+                          clips.contains(where: { $0.id == id && $0.pendingAnalysis != nil }) else { throw error }
+                    try await analysisActivity.checkpoint()
+                    analysisPace = AnalysisPace()
+                    result = try await operation(progress)
+                }
+                try await analysisActivity.checkpoint()
                 guard !Task.isCancelled, analysisToken == token else { return }
                 if !saveReview(result, for: id) { analysisFailures[id] = storageError ?? "分析结果保存失败，请重试。" }
             } catch {
@@ -462,6 +475,13 @@ final class FitnessStore: ObservableObject {
             }
         }
         return analysisRun
+    }
+
+    private func recordAnalysisProgress(_ fraction: Double, token: UUID) async {
+        guard analysisToken == token else { return }
+        do { try await analysisActivity.checkpoint() } catch { return }
+        guard analysisToken == token else { return }
+        analysisPace.record(fraction, at: ProcessInfo.processInfo.systemUptime)
     }
 
     func queuedAnalysisPosition(for id: UUID) -> Int? {
@@ -486,7 +506,14 @@ final class FitnessStore: ObservableObject {
         return enqueueAnalysis(for: id, selection: selection)
     }
 
+    func pauseAnalysesForBackground() {
+        analysisActivity.pause()
+        analysisPace.resetEstimate()
+    }
+
     func resumePendingAnalyses() {
+        analysisActivity.resume()
+        startNextAnalysis()
         let pending = clips.compactMap { clip in clip.pendingAnalysis.map { (clip, $0) } }
             .sorted { $0.1.queuedAt < $1.1.queuedAt }
         for (clip, selection) in pending where clip.canAnalyze {
@@ -502,10 +529,12 @@ final class FitnessStore: ObservableObject {
 
     private func enqueueSavedAnalysis(for clip: TrainingClip, selection: ClipAnalysisSelection) -> Bool {
         let url = clipURL(clip)
+        let activity = analysisActivity
         return enqueueAnalysis(for: clip.id) { progress in
             let asset = AVURLAsset(url: url)
             let duration = try await asset.load(.duration).seconds
-            let reader = ClipPoseReader(asset: asset, station: clip.station)
+            var reader = ClipPoseReader(asset: asset, station: clip.station)
+            reader.activity = activity
             return try await reader.analyze(selection: selection, duration: duration, progress: progress)
         }
     }
@@ -514,13 +543,14 @@ final class FitnessStore: ObservableObject {
     func enqueueAnalysis(for id: UUID, operation: @escaping AnalysisOperation) -> Bool {
         guard analyzingClip != id, queuedAnalysisPosition(for: id) == nil,
               clips.contains(where: { $0.id == id }) else { return false }
-        if analyzingClip == nil { return startAnalysis(for: id, operation: operation) != nil }
+        if analyzingClip == nil && !analysisActivity.isPaused { return startAnalysis(for: id, operation: operation) != nil }
         analysisFailures[id] = nil
         analysisQueue.append(PendingAnalysis(id: id, operation: operation))
         return true
     }
 
     private func startNextAnalysis() {
+        guard !analysisActivity.isPaused else { return }
         while analyzingClip == nil && !analysisQueue.isEmpty {
             let next = analysisQueue.removeFirst()
             if startAnalysis(for: next.id, operation: next.operation) != nil { return }

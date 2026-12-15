@@ -59,10 +59,59 @@ enum PoseSide { case left, right }
 private enum PoseSelectionError: Error { case overlappingPeople }
 struct ClipSelectionLost: Error {}
 
+/// A short app switch should not throw away a validated subject, decoded frames
+/// or a partially observed repetition. Never write those in-memory frames to disk.
+@MainActor
+final class AnalysisActivity {
+    private var pausedAt: Double?
+    private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    private var pausedSeconds = 0.0
+    var activeTime: Double { (pausedAt ?? ProcessInfo.processInfo.systemUptime) - pausedSeconds }
+    private(set) var interruptions = 0
+    var isPaused: Bool { pausedAt != nil }
+    var hasWaiter: Bool { !waiters.isEmpty }
+
+    func pause() {
+        guard !isPaused else { return }
+        pausedAt = ProcessInfo.processInfo.systemUptime
+        interruptions += 1
+    }
+
+    func resume() {
+        guard let start = pausedAt else { return }
+        pausedSeconds += max(0, ProcessInfo.processInfo.systemUptime - start)
+        pausedAt = nil
+        let pending = waiters
+        waiters.removeAll()
+        for waiter in pending.values { waiter.resume() }
+    }
+
+    func checkpoint() async throws {
+        try Task.checkCancellation()
+        while isPaused {
+            let id = UUID()
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    waiters[id] = continuation
+                }
+            } onCancel: {
+                Task { @MainActor in self.waiters.removeValue(forKey: id)?.resume() }
+            }
+            try Task.checkCancellation()
+        }
+    }
+}
+
 struct ClipPoseReader {
     let generator: AVAssetImageGenerator
     let batchSize: Int
     let streamFrames: Bool
+    var activity: AnalysisActivity?
+
+    func processingTime() async -> Double {
+        if let activity { return await activity.activeTime }
+        return ProcessInfo.processInfo.systemUptime
+    }
     let usesKnee: Bool
     let usesBench: Bool
     let usesPulldown: Bool
@@ -101,7 +150,9 @@ struct ClipPoseReader {
 
     func frame(_ seconds: Double) async throws -> PoseFrame {
         try Task.checkCancellation()
+        try await activity?.checkpoint()
         let sample = try await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600))
+        try await activity?.checkpoint()
         return try detectPose(image: sample.image, time: sample.actualTime.seconds)
     }
 
@@ -224,7 +275,7 @@ struct ClipPoseReader {
     func analyze(seed: PoseFrame, index: Int, duration: Double,
                  trace: ((String) -> Void)? = nil,
                  progress: @escaping @Sendable (Double) async -> Void) async throws -> MotionReview {
-        let started = ProcessInfo.processInfo.systemUptime
+        let started = await processingTime()
         guard seed.people.indices.contains(index) else { throw PoseSelectionError.overlappingPeople }
         let person = seed.people[index]
         var previous = seed
@@ -243,6 +294,7 @@ struct ClipPoseReader {
         defer { frames.cancel() }
         var requested = seed.time + interval
         while requested < duration - 0.05 {
+            try await activity?.checkpoint()
             guard let decoded = try await frames.image(at: requested, before: duration - 0.05) else {
                 stopReason = .frameGap
                 break
@@ -250,6 +302,7 @@ struct ClipPoseReader {
             let continuity = FrameContinuity.check(previous: previous.time, requested: requested, actual: decoded.actualTime.seconds)
             if continuity == .gap { stopReason = .frameGap; break }
             if continuity == .repeated { requested += interval; continue }
+            try await activity?.checkpoint()
             var frameRequest = requested
             var next = try detectPose(image: decoded.image, time: decoded.actualTime.seconds)
             var follow = try match(from: previous, index: previousIndex, to: next)
@@ -294,8 +347,9 @@ struct ClipPoseReader {
                          right: angle(target, side: .right, image: next.image), at: end, requestedTime: frameRequest)
             if samples.isMultiple(of: 4) { await progress(min(1, (end-seed.time)/max(interval,duration-seed.time))) }
         }
+        let finished = await processingTime()
         return movement.review(start: seed.time, end: end, samples: samples, stop: stopReason,
-                               processingSeconds: ProcessInfo.processInfo.systemUptime - started, usesKnee: usesKnee)
+                               processingSeconds: max(0, finished - started), usesKnee: usesKnee)
     }
 
     private func match(from previous: PoseFrame, index: Int, to next: PoseFrame) throws
