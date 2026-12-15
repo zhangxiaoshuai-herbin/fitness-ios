@@ -215,13 +215,24 @@ final class PoseAssociationTests: XCTestCase {
 
     func testRepPlaybackStartsAtObservedExtensionAfterRest() throws {
         var movement = MovementCycle()
-        for (index, angle) in [160.0, 160, 160, 130, 90, 82, 110, 155].enumerated() {
-            _ = movement.add(angle: angle, at: Double(index))
+        // Sample at the recorder's 8 Hz. Preserve the rest and the original 2/4/7 s landmarks.
+        for frame in 0...56 {
+            let time = Double(frame) / 8
+            let angle: Double
+            switch frame {
+            case 0...16: angle = 160
+            case 17...31: angle = 130
+            case 32...39: angle = 90
+            case 40...47: angle = 82
+            case 48...55: angle = 110
+            default: angle = 155
+            }
+            _ = movement.add(angle: angle, at: time)
         }
         let cycle = try XCTUnwrap(movement.lastCompletion)
         XCTAssertEqual(cycle, ObservedCycle(start: 2, bent: 4, end: 7))
-        let report = MotionReview(start: 0, end: 7, completions: [7], visibleSamples: 8,
-                                  samples: 8, interrupted: false, cycles: [cycle])
+        let report = MotionReview(start: 0, end: 7, completions: [7], visibleSamples: 57,
+                                  samples: 57, interrupted: false, cycles: [cycle])
         let restored = try JSONDecoder().decode(MotionReview.self, from: JSONEncoder().encode(report))
         XCTAssertEqual(restored.playbackStart(for: 0), 1.75)
         let json = #"{"start":5,"end":7,"completions":[6],"visibleSamples":8,"samples":8,"interrupted":true}"#
