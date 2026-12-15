@@ -301,7 +301,9 @@ const FitnessWorkout = (() => {
         escape(previous.amount)+' '+escape(unit)+(unit==='次' && previous.kg!=null && previous.kg!==''?' · '+escape(previous.kg)+' kg':'')+'</p>'+
         '<button type="button" id="workout-history" class="button quiet compact">查看动作历史（'+visits.length+' 次）</button></div>':'')+
       '<p class="muted">'+escape(selectedExercise.cue)+'</p>'+
-      '<div class="actions"><button type="button" class="button quiet compact" id="add-exercise">添加动作</button></div></article>'+
+      '<div class="actions"><button type="button" class="button quiet compact" id="add-exercise">添加动作</button>'+
+      '<button type="button" class="button quiet compact" id="import-clip">从相册导入</button>'+
+      '<input type="file" id="workout-file" accept="video/mp4,video/quicktime,video/webm,video/x-m4v,.mov,.m4v" hidden></div></article>'+
       '<div class="workout-actions actions">'+(shootingGuide(row.name)?'<button type="button" class="button quiet" id="workout-camera">拍摄这个动作</button>':'')+
       '<button type="submit" class="button primary">完成训练</button>'+
       '<button type="submit" class="button quiet" id="workout-video-only" formnovalidate hidden disabled>仅用录像完成</button></div></form><form id="next-set"></form>'+
@@ -478,6 +480,20 @@ const FitnessWorkout = (() => {
       openDialog('移除这批记录？','<p>'+escape(row.name)+' · '+detail+'。移除后无法恢复，其他记录会保留。</p>'+
         '<div class="actions">'+button('保留记录','close','quiet')+'<button type="button" class="button primary" id="confirm-remove">确认移除</button></div>');
       dialog.querySelector('#confirm-remove').onclick=()=>{dialog.close();removeSelected();};
+    };
+    const picker=form.querySelector('#workout-file');
+    const owner=draft.id;
+    const sameEntry=()=>form.isConnected && current()?.id===owner && draft.entries[draft.selected]===row;
+    form.querySelector('#import-clip').onclick=()=>{
+      if(!sameEntry() || !sync())return;
+      picker.value='';picker.click();
+    };
+    picker.onchange=()=>{
+      const file=picker.files?.[0];
+      if(!file || !sameEntry())return;
+      FitnessClips.previewImport(file,owner,row.name,sameEntry,()=>{
+        if(sameEntry()){refreshClips();mountClips();}
+      });
     };
     const cameraButton=form.querySelector('#workout-camera');
     if(cameraButton)cameraButton.onclick=()=>{
@@ -990,7 +1006,7 @@ const FitnessWorkout = (() => {
       if(marks.includes(ms)){hint.textContent='这个时间点已标过，请继续播放。';return;}
       marks.push(ms);draw();
       const chip=list.children[marks.indexOf(ms)];
-      list.scrollLeft=chip.offsetLeft+chip.offsetWidth-list.clientWidth;
+      list.scrollTop=chip.offsetTop+chip.offsetHeight-list.clientHeight;
     };
     use.onclick=()=>{
       form.elements.reps.value=String(marks.length);

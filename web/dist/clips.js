@@ -28,9 +28,9 @@ const FitnessClips=(()=>{
       tx.onabort=tx.onerror=()=>reject(tx.error || new Error('录像存储失败'));
     });
   }
-  async function save(blob,owner,label,ext) {
+  async function save(blob,owner,label,ext,imported=false) {
     const id=globalThis.crypto?.randomUUID?.() || Date.now()+'-'+Math.random().toString(36).slice(2);
-    await transact('readwrite',table=>table.add({id,owner:owner||'standalone',label,ext,blob,time:Date.now()}));
+    await transact('readwrite',table=>table.add({id,owner:owner||'standalone',label,ext,blob,imported,time:Date.now()}));
     return id;
   }
   function release() {
@@ -43,6 +43,55 @@ const FitnessClips=(()=>{
     if(text) item.textContent=text;
     if(cls) item.className=cls;
     return item;
+  }
+  function previewImport(file,owner,label,stillCurrent,onSave){
+    const types={'video/mp4':'mp4','video/quicktime':'mov','video/webm':'webm','video/x-m4v':'m4v'};
+    const ext=types[file.type] || file.name.split('.').pop().toLowerCase();
+    if(!file.size || !['mp4','mov','webm','m4v'].includes(ext)){
+      alertText('请选择非空的 MP4、MOV、M4V 或 WebM 录像。');return;
+    }
+    openDialog('导入本次训练录像','');
+    const video=element('video'),status=element('small','正在读取本机录像…','muted');
+    video.muted=true;video.controls=true;video.playsInline=true;video.preload='auto';
+    video.style.cssText='width:100%;max-height:38vh;background:#000;border-radius:12px';
+    const url=URL.createObjectURL(file);
+    const submit=element('button','保存到本次训练','button primary');
+    const group=element('section',null,'vspace');
+    group.append(element('strong',label+' · 外部录像'),video,status,
+      element('small','这段录像未校准机位。请核对动作和画面中的人员。录像仅保存在当前浏览器，可在报告里回看、标记和记组。','muted'),submit);
+    dialog.append(group);
+    status.setAttribute('role','status');
+    submit.disabled=true;
+    const visible=()=>dialog.open && group.isConnected;
+    video.onloadeddata=()=>{
+      if(!visible() || !video.videoWidth || !video.videoHeight)return;
+      status.textContent=video.videoWidth+' × '+video.videoHeight+' · '+(file.size/1048576).toFixed(1)+' MB'+
+        (Number.isFinite(video.duration)?' · '+video.duration.toFixed(1)+' 秒':'');
+      submit.disabled=false;
+    };
+    video.onerror=()=>{
+      if(!visible())return;
+      status.textContent='当前浏览器不能播放这段录像，请尝试 H.264 格式的 MP4。';submit.disabled=true;
+    };
+    video.src=url;
+    dialog.addEventListener('close',()=>{
+      video.pause();video.removeAttribute('src');video.load();URL.revokeObjectURL(url);
+    },{once:true});
+    submit.onclick=async()=>{
+      if(!visible() || submit.disabled)return;
+      if(!stillCurrent()){status.textContent='这次训练已更新，请关闭后重新选择录像。';submit.disabled=true;return;}
+      submit.disabled=true;video.pause();status.textContent='正在保存到本机…';
+      try{
+        // Slice strips the source file name and modification date from the stored blob.
+        const mime=Object.keys(types).find(key=>types[key]===ext);
+        await save(file.slice(0,file.size,mime),owner,label,ext,true);
+        if(visible())dialog.close();
+        onSave();
+        alertText('已保存到本机录像库');
+      }catch{
+        if(visible()){status.textContent='未能保存录像，请确认本机空间和浏览器存储权限。';submit.disabled=false;}
+      }
+    };
   }
   function playbackTools(video){
     const tools=element('div',null,'clip-tools');
@@ -121,6 +170,7 @@ const FitnessClips=(()=>{
         };
       };
       actions.append(play,download,remove);group.append(title);
+      if(row.imported)group.append(element('small','外部录像 · 未校准机位','muted'));
       const linked=review?.linked(row.id);
       if(linked)group.append(element('small','已计入 · '+linked.name+' '+linked.amount+' 次','clip-linked'));
       else if(review)group.append(element('small','回看后可核对次数并记组','muted'));
@@ -135,5 +185,5 @@ const FitnessClips=(()=>{
     const row=await transact('readonly',table=>table.get(id));
     return !!row && row.owner===owner;
   }
-  return {save,mount,release,count,belongsTo};
+  return {save,mount,release,count,belongsTo,previewImport};
 })();
