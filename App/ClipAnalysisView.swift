@@ -130,31 +130,30 @@ struct ClipAnalysisView: View {
                     .buttonStyle(ActionButton())
                 Button("重新选择起点和训练者") { reselecting = true }.buttonStyle(ActionButton(prominent: false))
             } else if choosing {
-                Text("先找到准备动作的画面，点选自己的编号。应用跟踪选中的人，统计可见的伸展、弯曲及回位。结果供回看参考。")
+                Text("找到准备动作的画面，再点选自己的编号。换帧后请重新确认。")
                     .font(.subheadline)
                 if duration > 0.4 {
-                    Text("从 \(stamp(timestamp)) 开始")
-                    Slider(value: $timestamp, in: 0...max(0.01, duration-0.26), step: 0.25) { editing in
-                        if !editing { seedTime = timestamp }
-                    }.disabled(analyzing)
-                }
-                if let seed {
-                    ZStack {
-                        Image(decorative: seed.image, scale: 1).resizable()
-                        GeometryReader { proxy in
-                            ForEach(seed.people.indices, id: \.self) { i in
-                                let box = seed.people[i].box
-                                Button { selection = i } label: {
-                                    Text("\(i + 1)").bold().padding(5).background(.black.opacity(0.8)).foregroundStyle(.white)
-                                        .frame(width: max(44, box.width * proxy.size.width), height: max(44, box.height * proxy.size.height))
-                                        .overlay { Rectangle().strokeBorder(selection == i ? Ink.accent : .white, lineWidth: 2) }
-                                        .contentShape(Rectangle())
-                                }.buttonStyle(.plain).disabled(analyzing)
-                                .position(x: box.midX * proxy.size.width, y: (1-box.midY)*proxy.size.height)
-                                .accessibilityLabel("选择训练者 \(i+1)")
-                            }
+                    let last = max(0, floor((duration - 0.26) * 4) / 4)
+                    if last > 0 {
+                        HStack {
+                            Button { timestamp = max(0, timestamp - 0.25) } label: {
+                                Image(systemName: "chevron.backward").frame(width: 44, height: 44)
+                            }.accessibilityLabel("往前 0.25 秒").disabled(timestamp <= 0)
+                            Slider(value: $timestamp, in: 0...last, step: 0.25)
+                                .accessibilityLabel("分析起点")
+                                .accessibilityValue(stamp(timestamp))
+                            Button { timestamp = min(last, timestamp + 0.25) } label: {
+                                Image(systemName: "chevron.forward").frame(width: 44, height: 44)
+                            }.accessibilityLabel("往后 0.25 秒").disabled(timestamp >= last)
                         }
-                    }.aspectRatio(CGFloat(seed.image.width)/CGFloat(seed.image.height), contentMode: .fit)
+                        Text("从 \(stamp(timestamp)) 开始").font(.footnote.monospacedDigit())
+                    }
+                }
+                if let seed, seedTime == timestamp {
+                    TrainingPersonPicker(frame: seed, selected: selection) { index in
+                        selection = index
+                        message = nil
+                    }
                     if clip.station == GymStation.bench.rawValue, selection != nil {
                         Text("卧推按所选人的肩、肘和手腕计数。建议从起杠后手臂伸直的位置开始。")
                             .font(.footnote).foregroundStyle(Ink.muted)
@@ -170,7 +169,7 @@ struct ClipAnalysisView: View {
                     if seed.people.isEmpty { Text("这帧没有清晰的训练者。拖动时间条换一帧。").foregroundStyle(Ink.muted) }
                 } else if message == nil { ProgressView("读取录像画面") }
                 if let message { Text(message).foregroundStyle(Ink.warning) }
-                if let seed, let selection {
+                if let seed, seedTime == timestamp, let selection {
                     Button(store.analyzingClip == nil
                            ? (review == nil ? "分析选中的训练者" : "重新分析并替换结果")
                            : "加入分析队列") {
@@ -203,17 +202,22 @@ struct ClipAnalysisView: View {
                 NavigationStack { VideoSetEditor(context: context, count: confirmed) }
             }
         }
-        .task(id: choosing && !analyzing && queuePosition == nil ? seedTime : nil) {
+        .task(id: choosing && !analyzing && queuePosition == nil ? timestamp : nil) {
             guard choosing && !analyzing && queuePosition == nil else { return }
+            let requested = timestamp
             selection = nil; seed = nil; message = nil
             do {
+                // Coalesce slider changes without leaving the previous selection actionable.
+                if duration > 0 { try await Task.sleep(for: .milliseconds(140)) }
                 let asset = AVURLAsset(url: store.clipURL(clip))
                 let length = try await asset.load(.duration).seconds
                 guard length.isFinite, length > 0.25 else { throw CocoaError(.fileReadCorruptFile) }
                 try Task.checkCancellation()
                 duration = length
-                let frame = try await ClipPoseReader(asset: asset, station: clip.station).frame(seedTime)
+                let frame = try await ClipPoseReader(asset: asset, station: clip.station).frame(requested)
                 try Task.checkCancellation()
+                guard requested == timestamp else { return }
+                seedTime = requested
                 seed = frame
             } catch {
                 if !Task.isCancelled { message = "无法读取这一帧，请换一个时间点或检查本机录像。" }
@@ -221,12 +225,12 @@ struct ClipAnalysisView: View {
         }
     }
 
-    private func stamp(_ t: Double) -> String { String(format: "%d:%04.1f", Int(t)/60, t.truncatingRemainder(dividingBy: 60)) }
+    private func stamp(_ t: Double) -> String { String(format: "%d:%05.2f", Int(t)/60, t.truncatingRemainder(dividingBy: 60)) }
     private func secondsLabel(_ t: Double) -> String { t.formatted(.number.precision(.fractionLength(1))) + " 秒" }
 
     private func analyze(_ frame: PoseFrame, _ index: Int) {
         let reader = ClipPoseReader(asset: AVURLAsset(url: store.clipURL(clip)), station: clip.station)
-        guard frame.association.isDistinct(index) else {
+        guard seedTime == timestamp, frame.association.isDistinct(index) else {
             message = "你和旁人的身体轮廓重叠了。请换到两人分开的画面，再点选自己。"
             return
         }
@@ -241,6 +245,61 @@ struct ClipAnalysisView: View {
         reselecting = false
         seed = nil
         selection = nil
+    }
+}
+
+struct TrainingPersonPicker: View {
+    let frame: PoseFrame
+    let selected: Int?
+    let choose: (Int) -> Void
+
+    var body: some View {
+        let association = frame.association
+        let order = association.previewOrder
+        Image(decorative: frame.image, scale: 1)
+            .resizable()
+            .aspectRatio(contentMode: .fit)
+            .overlay {
+                GeometryReader { proxy in
+                    ForEach(order.indices, id: \.self) { position in
+                        let index = order[position]
+                        let box = frame.people[index].box
+                        let enabled = association.isDistinct(index)
+                        let chosen = selected == index
+                        Button { choose(index) } label: {
+                            Text("\(position + 1)")
+                                .font(.headline.monospacedDigit())
+                                .foregroundStyle(chosen ? Color.black : Color.white)
+                                .padding(5)
+                                .background(chosen ? Ink.accent : Color.black.opacity(0.8), in: Circle())
+                                .frame(width: max(44, box.width * proxy.size.width),
+                                       height: max(44, box.height * proxy.size.height))
+                                .overlay {
+                                    Rectangle().strokeBorder(chosen ? Ink.accent : (enabled ? Color.white : Ink.warning),
+                                                             lineWidth: chosen ? 3 : 1)
+                                }
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!enabled)
+                        .position(x: box.midX * proxy.size.width, y: (1 - box.midY) * proxy.size.height)
+                        .accessibilityLabel("训练者 \(position + 1) 号")
+                        .accessibilityValue(enabled ? (chosen ? "已选中" : "未选中") : "与旁人重叠，换帧后再选")
+                        .accessibilityIdentifier("pose.person.\(position + 1)")
+                    }
+                }
+            }
+        if order.contains(where: { !association.isDistinct($0) }) {
+            Label("黄框内的人物重叠，暂时无法选择。请调到你和旁人分开的画面。", systemImage: "person.2")
+                .font(.footnote).foregroundStyle(Ink.warning)
+        }
+        if let selected, let number = order.firstIndex(of: selected) {
+            Label("已选 \(number + 1) 号 · 只跟踪绿框内的人", systemImage: "checkmark.circle.fill")
+                .font(.subheadline).foregroundStyle(Ink.accent)
+        } else if order.count > 1 && order.contains(where: { association.isDistinct($0) }) {
+            Text("画面中有 \(order.count) 人，编号从左到右排列。")
+                .font(.footnote).foregroundStyle(Ink.muted)
+        }
     }
 }
 
