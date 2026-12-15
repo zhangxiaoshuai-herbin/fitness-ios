@@ -12,6 +12,18 @@ struct FitnessApp: App {
         #if DEBUG && targetEnvironment(simulator)
         if let value = ProcessInfo.processInfo.environment["FITNESS_UI_TEST_ID"], let id = UUID(uuidString: value) {
             let file = URL.applicationSupportDirectory.appending(path: "FitnessUITests/" + id.uuidString + "/state.json")
+            if ProcessInfo.processInfo.environment["FITNESS_UI_TEST_REPORT"] == "1",
+               !FileManager.default.fileExists(atPath: file.path) {
+                // Synthetic metadata only, scoped to an isolated simulator test account.
+                let log = WorkoutLog(id: UUID(), date: .now, name: "录像核对测试", sets: [],
+                                     withinPlan: false, capturedClips: 3)
+                let clips = [8, 9, nil].map { count in
+                    TrainingClip(station: GymStation.legPress.rawValue, workoutID: log.id, confirmedRepetitions: count)
+                }
+                let data = AppData(didDismissOnboarding: true, logs: [log], clips: clips)
+                try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? JSONEncoder().encode(data).write(to: file, options: .atomic)
+            }
             _store = StateObject(wrappedValue: FitnessStore(stateURL: file))
             return
         }

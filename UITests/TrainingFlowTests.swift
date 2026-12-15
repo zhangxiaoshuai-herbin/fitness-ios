@@ -3,6 +3,54 @@ import XCTest
 
 final class TrainingFlowTests: XCTestCase {
     @MainActor
+    func testWorkoutReportCanVerifyHiddenClipAndKeepSelectionAfterFiltering() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
+        app.launchEnvironment["FITNESS_UI_TEST_REPORT"] = "1"
+        app.launch()
+        func openReport() {
+            let report = app.buttons["today.sessionReport"]
+            XCTAssertTrue(report.waitForExistence(timeout: 20))
+            if !report.isHittable { app.swipeUp() }
+            report.tap()
+            XCTAssertTrue(app.navigationBars["训练报告"].waitForExistence(timeout: 12))
+        }
+        openReport()
+        let summary = app.staticTexts["report.videoSummary"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 10))
+        XCTAssertTrue(summary.label.contains("1 段待核对"))
+        XCTAssertFalse(app.buttons["report.clip.1"].exists)
+        let filter = app.switches["report.needsAction"].firstMatch
+        XCTAssertTrue(filter.waitForExistence(timeout: 8))
+        filter.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        let first = app.buttons["report.clip.1"]
+        XCTAssertTrue(first.waitForExistence(timeout: 8))
+        first.tap()
+        let check = app.buttons["手动核对本段次数"]
+        XCTAssertTrue(check.waitForExistence(timeout: 8))
+        check.tap()
+        let entry = app.textFields["实际完成次数"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 8))
+        entry.tap()
+        entry.typeText("7")
+        app.buttons["保存核对结果"].tap()
+        XCTAssertTrue(app.buttons["videoSet.open"].waitForExistence(timeout: 10))
+        app.navigationBars["训练录像"].buttons.firstMatch.tap()
+        XCTAssertTrue(summary.waitForExistence(timeout: 10))
+        XCTAssertEqual(summary.label, "3 段已有结果")
+        XCTAssertFalse(filter.exists)
+        app.terminate()
+        app.launch()
+        openReport()
+        XCTAssertTrue(summary.waitForExistence(timeout: 10))
+        XCTAssertEqual(summary.label, "3 段已有结果")
+        app.buttons["展开其余 1 段"].tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 8))
+        XCTAssertTrue(first.label.contains("本人核对"))
+    }
+
+    @MainActor
     func testBreakfastDiaryCanBeSavedReopenedAndRemoved() {
         continueAfterFailure = false
         let app = XCUIApplication()

@@ -385,7 +385,7 @@ struct ReportView: View {
 
     var body: some View {
         let log = currentLog
-        let clips = store.clips.filter { $0.workoutID == log.id }
+        let videos = store.videoReport(for: log.id)
         let review = TrainingReview(log: log, history: store.data.logs)
         Screen {
             Panel {
@@ -396,18 +396,21 @@ struct ReportView: View {
                     if log.repetitions > 0 { metric(log.repetitions, "记录次数") }
                     if log.activityMinutes > 0 { metric(log.activityMinutes, "活动分钟") }
                     if log.activitySeconds > 0 { metric(log.activitySeconds, "活动秒数") }
-                    if !clips.isEmpty { metric(clips.count, "本机录像") }
+                    if !videos.items.isEmpty { metric(videos.items.count, "本机录像") }
                 }
-                if let saved = log.capturedClips, saved > 0, clips.isEmpty {
+                if let saved = log.capturedClips, saved > 0, videos.items.isEmpty, videos.unsaved == 0 {
                     Text("本次录像已从本机移除。").font(.footnote).foregroundStyle(Ink.muted)
                 }
                 if !log.sets.isEmpty {
                     if log.weightedVolume > 0 {
                         Text("已填负重的训练容量 · \(log.weightedVolume.formatted()) kg").font(.subheadline)
                     }
-                    Label("组次和重量来自手动记录。", systemImage: "pencil")
+                    Label(log.sets.contains(where: { $0.videoClipID != nil }) ? "含录像核对后计入的组次。" : "组次和重量来自手动记录。", systemImage: "pencil")
                         .font(.footnote).foregroundStyle(Ink.muted)
                 }
+            }
+            if !videos.items.isEmpty || videos.unsaved > 0 {
+                WorkoutVideoPanel(workoutID: log.id, report: videos)
             }
             if review.planProgress.planned > 0 {
                 Panel {
@@ -427,44 +430,6 @@ struct ReportView: View {
                     Text("下次训练参考").font(.headline)
                     Text(next).font(.subheadline)
                 }
-            }
-            if !clips.isEmpty {
-                Panel {
-                    Text("录像分析").font(.headline)
-                    ForEach(Array(clips.enumerated()), id: \.element.id) { offset, clip in
-                        NavigationLink {
-                            if clip.recordedExerciseName != nil { ClipAnalysisView(clip: clip) }
-                            else { ClipPlayer(url: store.clipURL(clip)) }
-                        } label: {
-                            ChoiceRow(title: "第 \(clips.count - offset) 段 · \(clip.station)", subtitle: store.analysisLabel(for: clip),
-                                      icon: "figure.strengthtraining.traditional")
-                        }.buttonStyle(.plain)
-                        if let motion = clip.review, clip.pendingAnalysis == nil, clip.analysisFailure == nil {
-                            if motion.stopReason != nil || motion.jointGapRange != nil {
-                                if let stop = motion.stopReason {
-                                    Text(stop.guidance).font(.footnote).foregroundStyle(Ink.muted)
-                                }
-                                NavigationLink(motion.reviewLink.label) {
-                                    ClipPlayer(url: store.clipURL(clip), startTime: motion.reviewLink.time)
-                                }
-                            } else if motion.needsCoverageReview || !motion.hasUsableCoverage {
-                                Text("请回看并核对整组次数。下次拍摄前先试做一次，检查同侧关节是否全程入画。")
-                                    .font(.footnote).foregroundStyle(Ink.muted)
-                            } else if let station = GymStation(rawValue: clip.station), !motion.bendHighlights.isEmpty {
-                                BendReviewLink(station: station, review: motion, url: store.clipURL(clip))
-                            } else if !motion.interrupted, let tempo = motion.tempo, tempo.longest - tempo.shortest >= 0.5 {
-                                NavigationLink("回看第 \(tempo.longestIndex + 1) 次 · 本组往返用时最长") {
-                                    ClipPlayer(url: store.clipURL(clip), startTime: motion.playbackStart(for: tempo.longestIndex))
-                                }
-                            }
-                        }
-                    }
-                }
-                NavigationLink { ClipLibrary(workoutID: log.id) } label: { Text("回看本次录像") }
-                    .buttonStyle(ActionButton(prominent: false))
-            } else if !store.pendingPhoneClips(for: log.id).isEmpty {
-                NavigationLink("查看待保存录像") { ClipLibrary(workoutID: log.id) }
-                    .buttonStyle(ActionButton(prominent: false))
             }
             ForEach(review.rows) { row in
                 Panel {

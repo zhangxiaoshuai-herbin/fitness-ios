@@ -39,7 +39,7 @@ struct TodayView: View {
                 NavigationLink {
                     ReportView(log: log)
                 } label: {
-                    Panel { ChoiceRow(title: "最近一次训练", subtitle: log.name + " · " + log.summary, icon: "chart.bar.xaxis") }
+                    Panel { ChoiceRow(title: "最近一次训练", subtitle: log.name + " · " + store.reportSummary(log), icon: "chart.bar.xaxis") }
                 }.buttonStyle(.plain)
             }
         }
@@ -146,7 +146,7 @@ struct TodayView: View {
                     ReportView(log: log)
                 } label: {
                     ChoiceRow(title: log.name, subtitle: log.date.formatted(date: .omitted, time: .shortened)
-                              + " · " + log.summary, icon: "chart.bar.xaxis")
+                              + " · " + store.reportSummary(log), icon: "chart.bar.xaxis")
                 }.buttonStyle(.plain)
                     .accessibilityHint("查看训练报告")
                     .accessibilityIdentifier("today.sessionReport")

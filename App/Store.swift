@@ -38,7 +38,8 @@ final class FitnessStore: ObservableObject {
     @Published private(set) var data = AppData()
     @Published var storageError: String?
     @Published private(set) var analyzingClip: UUID?
-    @Published private(set) var analysisProgress = 0.0
+    @Published private(set) var analysisPace = AnalysisPace()
+    var analysisProgress: Double { analysisPace.fraction }
     @Published private(set) var analysisFailures: [UUID: String] = [:]
     @Published private var analysisQueue: [PendingAnalysis] = []
     private var analysisRun: Task<Void, Never>?
@@ -407,7 +408,7 @@ final class FitnessStore: ObservableObject {
         guard analyzingClip == nil, clips.contains(where: { $0.id == id }) else { return nil }
         let token = UUID()
         analysisToken = token
-        analysisProgress = 0
+        analysisPace = AnalysisPace()
         analysisFailures[id] = nil
         analyzingClip = id
         analysisRun = Task {
@@ -415,6 +416,7 @@ final class FitnessStore: ObservableObject {
                 if analysisToken == token {
                     analysisToken = nil
                     analyzingClip = nil
+                    analysisPace = AnalysisPace()
                     analysisRun = nil
                     startNextAnalysis()
                 }
@@ -423,7 +425,9 @@ final class FitnessStore: ObservableObject {
                 try Task.checkCancellation()
                 let result = try await operation { fraction in
                     await MainActor.run {
-                        if self.analysisToken == token { self.analysisProgress = fraction }
+                        if self.analysisToken == token {
+                            self.analysisPace.record(fraction, at: ProcessInfo.processInfo.systemUptime)
+                        }
                     }
                 }
                 guard !Task.isCancelled, analysisToken == token else { return }
@@ -519,6 +523,7 @@ final class FitnessStore: ObservableObject {
         analysisRun?.cancel()
         analysisRun = nil
         analysisToken = nil
+        analysisPace = AnalysisPace()
         analyzingClip = nil
     }
 
@@ -528,7 +533,7 @@ final class FitnessStore: ObservableObject {
     }
 
     func analysisLabel(for clip: TrainingClip) -> String {
-        if analyzingClip == clip.id { return "正在分析 · " + analysisProgress.formatted(.percent.precision(.fractionLength(0))) }
+        if analyzingClip == clip.id { return "正在分析 · " + analysisPace.percent }
         if let position = queuedAnalysisPosition(for: clip.id) { return "等候分析 · 排在第 \(position) 段" }
         if clip.pendingAnalysis != nil && analysisFailures[clip.id] == nil { return "已保存分析起点 · 等待恢复" }
         if let failure = analysisFailures[clip.id] ?? clip.analysisFailure?.message { return failure }

@@ -100,8 +100,7 @@ struct ClipAnalysisView: View {
                 Button(confirmed == nil ? "手动核对本段次数" : "修改核对次数") {
                     if let confirmed {
                         enteredCount = String(confirmed)
-                    } else if let review, !review.startsMidClip, review.hasUsableCoverage,
-                              !review.interrupted, !review.needsCoverageReview {
+                    } else if let review, !review.needsCountCheck {
                         enteredCount = String(review.completions.count)
                     } else {
                         enteredCount = ""
@@ -120,7 +119,7 @@ struct ClipAnalysisView: View {
                 }
             }
             if analyzing {
-                ProgressView("正在分析，可以返回继续训练", value: store.analysisProgress)
+                AnalysisProgressLine(title: "正在分析", pace: store.analysisPace)
                 Button("取消分析") { store.cancelAnalysis(for: clip.id) }.buttonStyle(ActionButton(prominent: false))
             } else if let queuePosition {
                 Text("等候分析 · 排在第 \(queuePosition) 段").font(.headline)
