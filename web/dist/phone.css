@@ -175,3 +175,21 @@ html[data-fitness-community] #main{padding-bottom:24px}
 .marker-list .outside-range{background:none;outline:1px dashed #51534b;outline-offset:-1px}
 .marker-list .outside-range button{color:#b8bbae}
 @container(max-width:340px){.review-window summary{font-size:.78rem}.return-markers .range-play{min-width:68px;font-size:.78rem}}
+
+.timing-panel{display:grid;min-width:0;gap:8px;margin:6px 0;padding:12px;border-radius:16px;background:#10120f;font-variant-numeric:tabular-nums}
+.timing-heading{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;font-size:.92rem}
+.timing-heading span{color:var(--lime);font-size:.88rem;font-weight:650}
+.timing-panel>span{color:#eee;font-size:.88rem;line-height:1.5}
+.timing-panel>small,.timing-warning{font-size:.8rem;line-height:1.55}
+.timing-rows{display:grid;max-height:232px;overflow-y:auto;position:relative;overscroll-behavior:contain;gap:3px}
+.timing-rows button{background:transparent;display:grid;grid-template-columns:auto minmax(26px,1fr) auto;align-items:center;gap:10px;min-height:44px;padding-inline:8px;border:none;border-radius:10px;cursor:pointer;color:#eff0ed;font:inherit;font-size:.86rem;font-weight:550}
+.timing-track{position:relative;border-radius:6px;background:#353a33;height:8px}
+.timing-track:before,.timing-track:after{content:"";display:block;position:absolute}
+.timing-track:before{height:100%;width:var(--width);border-radius:inherit;background:#a7b2a3}
+.timing-track:after{left:calc(var(--median) - 2px);top:-4px;width:2px;height:16px;background:#fff}
+.timing-rows button:is([aria-pressed=true],.timing-high,:hover){background:#28311e;color:var(--lime)}
+.timing-rows button:is([aria-pressed=true],.timing-high,:hover) .timing-track:before{background:var(--lime)}
+.timing-video{width:100%;max-height:40vh;background:#000;border-radius:14px;display:block}
+.timing-review .timing-heading strong{font-size:.92rem}
+.timing-review .timing-heading button{min-height:44px;padding-inline:14px}
+@container(max-width:350px){.timing-rows button{font-size:.8rem;gap:6px;padding-inline:4px}.timing-panel{padding:9px}}

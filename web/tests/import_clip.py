@@ -75,6 +75,42 @@ def check(browser, origin):
     expect(page.locator('.clip-linked')).to_contain_text('杠铃背蹲 3 次')
     assert state()['entries'][0]['returnMarksMs']==[3250,6250,9250]
     assert state()['sets']==1 and state()['total']==3
+    timing=page.locator('.clip-detail .timing-panel')
+    expect(timing.locator('.timing-rows button')).to_have_count(2)
+    expect(timing.locator('.timing-heading')).to_contain_text('中位 3.0 秒')
+    before=state()
+    for width in (320,375,402):
+        page.set_viewport_size({'width':width,'height':874})
+        assert timing.evaluate('e=>e.scrollWidth<=e.clientWidth+1 && e.getBoundingClientRect().right<=innerWidth+1')
+    timing.locator('.timing-rows button').first.click()
+    preview=page.locator('dialog .timing-review')
+    expect(preview.locator('.timing-heading')).to_contain_text('第 1–2 次')
+    page.wait_for_function("document.querySelector('dialog video').currentTime>3.5")
+    page.get_by_label('播放速度').select_option('0.5')
+    click('暂停')
+    assert v.evaluate('v=>v.paused&&v.playbackRate===0.5')
+    for width in (320,375,402):
+        page.set_viewport_size({'width':width,'height':874})
+        assert page.locator('dialog').evaluate('d=>d.scrollWidth<=d.clientWidth+1')
+    if os.getenv('FITNESS_TEMPO_SCREENSHOT'):
+        page.screenshot(path=os.environ['FITNESS_TEMPO_SCREENSHOT'])
+    preview.locator('.timing-rows button').nth(1).click()
+    page.wait_for_function("document.querySelector('dialog video').currentTime>6.3")
+    expect(preview.locator('.timing-heading')).to_contain_text('第 2–3 次')
+    assert 6.24<=v.evaluate('v=>v.currentTime')<9.3
+    v.evaluate('v=>{v.currentTime=9.19}')
+    page.wait_for_function("document.querySelector('dialog video').currentTime<6.65")
+    click('后退 0.25 秒')
+    page.wait_for_function("!document.querySelector('dialog video').seeking")
+    assert v.evaluate('v=>v.paused&&v.currentTime>=6.25')
+    click('循环回看')
+    page.wait_for_function("!document.querySelector('dialog video').paused")
+    click('关闭')
+    page.wait_for_function("!document.querySelector('dialog video')?.getAttribute('src')")
+    assert state()==before
+    timing.scroll_into_view_if_needed()
+    if os.getenv('FITNESS_REPORT_SCREENSHOT'):
+        page.screenshot(path=os.environ['FITNESS_REPORT_SCREENSHOT'])
     page.reload()
     click('回看')
     expect(page.locator('.marker-list>div')).to_have_count(3)
@@ -113,6 +149,7 @@ def check(browser, origin):
     click('填入 1 次')
     click('更新已关联的一组')
     expect(page.locator('.clip-linked')).to_contain_text('杠铃背蹲 1 次')
+    expect(timing).to_have_count(0)
     assert state()['entries'][0]['reviewRangeMs']==[5500,6750]
     assert state()['entries'][0]['returnMarksMs']==[3250,6250,9250]
     assert state()['sets']==1 and state()['total']==1
@@ -130,6 +167,30 @@ def check(browser, origin):
     expect(page.locator('.clip-linked')).to_contain_text('杠铃背蹲 3 次')
     assert state()['entries'][0]['reviewRangeMs'] is None
     assert state()['sets']==1 and state()['total']==3
+    def set_marks(points,amount=3,selected=None):
+        page.evaluate("""args=>{
+            const data=JSON.parse(localStorage.getItem(storageKey));
+            const entry=data.logs[0].entries[0];
+            Object.assign(entry,{returnMarksMs:args[0],amount:args[1],reviewRangeMs:args[2]});
+            localStorage.setItem(storageKey,JSON.stringify(data));
+        }""",[points,amount,selected])
+        page.reload()
+        expect(page.locator('.clip-linked')).to_have_count(1)
+    set_marks([500,1800,3800,8100],4)
+    expect(timing.locator('.timing-heading')).to_contain_text('中位 2.0 秒')
+    expect(timing.locator('.timing-high')).to_contain_text('第 3–4 次')
+    expect(timing).to_contain_text('比最短多 3.0 秒')
+    set_marks([500,1800,3800,8100],3,[1000,8500])
+    expect(timing.locator('.timing-heading')).to_contain_text('中位 3.2 秒')
+    expect(timing.locator('.timing-rows button').first).to_contain_text('第 2–3 次')
+    set_marks([500,1800,3800,8100],2,[1000,4200])
+    expect(timing.locator('.timing-rows button')).to_have_count(1)
+    set_marks([500,1800,3800],4)
+    expect(page.locator('.timing-warning')).to_contain_text('记录次数不同')
+    set_marks([500,600,3800])
+    expect(page.locator('.timing-warning')).to_contain_text('重复标记')
+    set_marks([500,1800,900])
+    expect(timing).to_have_count(0)
     assert not errors,errors
     assert not outbound,outbound
     context.close()
@@ -146,4 +207,4 @@ if __name__ == '__main__':
                 browser.close()
         finally:
             server.shutdown()
-    print('PASS local MP4 preview, cancel, unsupported media, video-only report, repeated range playback, scoped marks and full restoration')
+    print('PASS local MP4 preview, cancel, unsupported media, video-only report, interval playback, timing safeguards, scoped marks and full restoration')
