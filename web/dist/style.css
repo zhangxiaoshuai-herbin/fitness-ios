@@ -488,3 +488,14 @@ body[data-screen="profile"] .profile-summary + .panel { margin-top: 14px; }
 .form fieldset {margin:0;padding:8px 12px;border:1px solid var(--line);border-radius:12px;min-width:0}
 .suggest-day {display:grid;gap:4px;padding:10px 0;border-bottom:1px solid var(--line)}
 .dose-row {display:flex;justify-content:space-between;gap:8px;align-items:baseline;padding:3px 0}
+
+.clip-verification { margin-top: 12px; }
+.clip-verification label, .clip-verification select, .clip-verification .two > * { min-width: 0; max-width: 100%; }
+.clip-verification [role=status] { color: var(--coral); }
+.clip-linked { color: var(--lime); font-weight: 650; }
+.clip-detail { padding-top: 12px; border-top: 1px solid var(--line); gap: 6px; }
+.clip-detail .actions { margin-top: 4px; }
+.clip-verification .two { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.clip-verification [role=status]:empty { display:none; }
+.result-page .stats:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
+.result-page .stat { overflow-wrap:anywhere; }

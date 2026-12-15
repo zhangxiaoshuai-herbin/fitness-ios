@@ -44,7 +44,7 @@ const FitnessClips=(()=>{
     if(cls) item.className=cls;
     return item;
   }
-  async function mount(region,owner,fallback='') {
+  async function mount(region,owner,fallback='',review=null) {
     release();
     if (!region) return;
     const token=generation;
@@ -53,22 +53,31 @@ const FitnessClips=(()=>{
     try {
       rows=await transact('readonly',table=>owner===null?table.getAll():table.index('owner').getAll(owner));
     } catch { if(region.isConnected && !fallback) region.textContent='本机录像库暂不可用。'; return; }
-    if (generation!==token || !region.isConnected || !rows.length) return;
+    if (generation!==token || !region.isConnected) return;
+    if (!rows.length) {
+      if(review?.captured && !fallback)region.append(element('p','本机已找不到这次训练的原片。已记下的组次仍保留在报告里。','muted section-gap'));
+      return;
+    }
     const section=element('section',null,'panel section-gap vspace');
     section.append(element('h2',owner===null?'本机录像':'本次训练录像'));
+    if(review) {
+      const linkedCount=rows.filter(row=>review.linked(row.id)).length;
+      section.append(element('small','本机保留 '+rows.length+' 段 · 已计入 '+linkedCount+' 段','muted'));
+    }
     for(const row of rows.sort((a,b)=>b.time-a.time)) {
-      const group=element('div',null,'vspace');
+      const group=element('div',null,review?'vspace clip-detail':'vspace');
       const stamp=new Date(row.time).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
       const title=element('strong',(row.label||'训练录像')+' · '+stamp);
       const url=URL.createObjectURL(row.blob);urls.push(url);
       const actions=element('div',null,'actions');
-      const play=element('button','回看','button quiet compact');
+      const play=element('button','回看',review?'button primary compact':'button quiet compact');
       play.type='button';
       play.onclick=()=>{
         openDialog('回看训练录像','');
         const video=element('video');video.src=url;video.controls=true;video.playsInline=true;
         video.style.cssText='width:100%;max-height:65vh;background:#000';
         dialog.append(video);
+        if(review) review.open(row,video);
         dialog.addEventListener('close',()=>{video.pause();video.removeAttribute('src');video.load();},{once:true});
       };
       const download=element('a','下载','button quiet compact');download.href=url;download.download='训练录像-'+row.time+'.'+row.ext;
@@ -82,16 +91,24 @@ const FitnessClips=(()=>{
             await transact('readwrite',table=>table.delete(row.id));
             FitnessCamera.forgetClip(row.id);
             if(dialog.contains(confirm))dialog.close();
-            await mount(region,owner,fallback);
+            await mount(region,owner,fallback,review);
           } catch {confirm.disabled=false;alertText('录像删除失败，请重试。');}
         };
       };
-      actions.append(play,download,remove);group.append(title,actions);section.append(group);
+      actions.append(play,download,remove);group.append(title);
+      const linked=review?.linked(row.id);
+      if(linked)group.append(element('small','已计入 · '+linked.name+' '+linked.amount+' 次','clip-linked'));
+      else if(review)group.append(element('small','回看后可核对次数并记组','muted'));
+      group.append(actions);section.append(group);
     }
     region.append(section);
   }
   function count(owner) {
     return transact('readonly',table=>table.index('owner').count(owner));
   }
-  return {save,mount,release,count};
+  async function belongsTo(id,owner) {
+    const row=await transact('readonly',table=>table.get(id));
+    return !!row && row.owner===owner;
+  }
+  return {save,mount,release,count,belongsTo};
 })();

@@ -406,17 +406,17 @@ const FitnessWorkout = (() => {
         };
         return;
       }
+      if(videoOnly && manualEntries())return;
+      const id=draft.id, snapshot=draftSnapshot;
       let savedClips=0;
-      if(videoOnly){
-        if(manualEntries())return;
-        const id=draft.id, snapshot=draftSnapshot;
-        finishing=true;
-        try {savedClips=await FitnessClips.count(id);}
-        catch {alertText('暂时无法读取录像，请稍后重试。');return;}
-        finally {finishing=false;}
-        if(!form.isConnected || current()?.id!==id || draftSnapshot!==snapshot || manualEntries())return;
-        if(!savedClips){alertText('请先保存至少一段本次训练录像。');refreshClips();return;}
-      }
+      finishing=true;
+      try {savedClips=await FitnessClips.count(id);}
+      catch {
+        // Losing the browser video store must not prevent saving manual sets.
+        if(videoOnly){alertText('暂时无法读取录像，请稍后重试。');return;}
+      } finally {finishing=false;}
+      if(!form.isConnected || current()?.id!==id || draftSnapshot!==snapshot || (videoOnly && manualEntries()))return;
+      if(videoOnly && !savedClips){alertText('请先保存至少一段本次训练录像。');refreshClips();return;}
       try { data={...defaults,...JSON.parse(localStorage.getItem(storageKey)||'{}')}; } catch {}
       const unrecorded=entry=>String(entry.sets)==='0';
       const completed=videoOnly?[]:draft.entries.filter(entry=>!unrecorded(entry));
@@ -438,7 +438,7 @@ const FitnessWorkout = (() => {
         remainingMeals:MealDiary.remaining(finish),exercise:entries.map(entry=>entry.name).join('、'),
         ...workoutTotals(entries),entries,
         ...(typeof draft.withinPlan==='boolean'?{withinPlan:draft.withinPlan}:{}),
-        ...(videoOnly?{capturedClips:savedClips}:{}),
+        ...(savedClips?{capturedClips:savedClips}:{}),
         ...(Array.isArray(draft.planTargets)?{planTargets:draft.planTargets}:{}),
         ...(draft.repeatFrom?{repeatFrom:draft.repeatFrom}:{})};
       const savedLog=data.logs.find(item=>item.id===log.id);
@@ -486,7 +486,7 @@ const FitnessWorkout = (() => {
       const key=JSON.stringify([movementNameKey(e.name),e.unit]);
       const d=grouped.get(key) || {name:e.name,unit:e.unit,sets:0,total:0,amounts:new Set(),loads:[],partial:false,groups:[]};
       const kg=e.kg!=null && e.kg!=='' && Number.isFinite(Number(e.kg))?Number(e.kg):null;
-      d.groups.push({sets,amount,kg,index});
+      d.groups.push({sets,amount,kg,index,videoClipID:e.videoClipID});
       d.amounts.add(amount);
       d.sets+=sets; d.total+=sets*amount;
       if(kg!=null)d.loads.push(kg);
@@ -699,16 +699,17 @@ const FitnessWorkout = (() => {
     const volume=entries.reduce((sum,e)=>sum+(e.unit==='次'?e.sets*e.amount*(e.kg||0):0),0);
     return '<section class="app-page result-page">'+back+head('训练报告',escape(log.date)+(log.capturedClips?' · 录像记录':' · 手动记录'),
       log.id && data.logs.includes(log) && repeatTargets(log)?button('按这次再练','repeat-workout','quiet compact'):'')+
-      '<article class="panel vspace"><h2>'+escape(log.name)+'</h2><div class="stats">'+(log.sets||!log.capturedClips?stat(log.sets,'手记组数'):'')+
-      (log.capturedClips?stat(log.capturedClips,'结束时保存的录像段数'):'')+
-      (log.total?stat(log.total,'手记次数'):'')+(log.seconds?stat(log.seconds,'活动秒数'):'')+(log.minutes?stat(log.minutes,'活动分钟'):'')+
+      '<article class="panel vspace"><h2>'+escape(log.name)+'</h2><div class="stats">'+(log.sets||!log.capturedClips?stat(log.sets,entries.some(e=>e.videoClipID)?'记录组数':'手记组数'):'')+
+      (log.capturedClips?stat(log.capturedClips,'录制段数'):'')+
+      (log.total?stat(log.total,entries.some(e=>e.videoClipID)?'记录次数':'手记次数'):'')+(log.seconds?stat(log.seconds,'活动秒数'):'')+(log.minutes?stat(log.minutes,'活动分钟'):'')+
       '</div>'+(volume?'<p>已填负重的训练容量 · '+volume.toLocaleString('zh-CN',{maximumFractionDigits:2})+' kg</p>':'')+'</article>'+
+      '<div id="workout-clip">'+clipLink(log.id)+'</div>'+
       (review.progress.planned?'<section class="panel section-gap vspace"><h2>'+(log.repeatFrom?'参考训练对照':'计划对照')+'</h2><strong>'+escape(progressLabel(review.progress))+'</strong>'+
       '<p class="muted">已记 '+review.progress.recorded+' / '+review.progress.planned+(log.repeatFrom?' 个参考组':' 个计划组')+' · 按组逐一核对</p>'+
       (review.progress.missingWeight?'<p class="muted">'+review.progress.missingWeight+' 组缺少用于对照的重量</p>':'')+'</section>':'')+
       (review.next?'<section class="panel section-gap vspace"><h2>下次训练参考</h2><p>'+escape(review.next)+'</p></section>':'')+
       '<section class="panel section-gap vspace"><h2>动作明细</h2>'+(rows||'<p>'+escape(log.exercise)+'</p>')+'</section>'+
-      '<div id="workout-clip">'+clipLink(log.id)+'</div></section>';
+      '</section>';
   }
 
   function resultSets(row) {
@@ -716,7 +717,7 @@ const FitnessWorkout = (() => {
     let first=1;
     const groups=row.actual.groups.map(group=>{
       const last=first+group.sets-1, label='第 '+(first===last?first:first+'–'+last)+' 组';
-      const detail=group.amount+' '+row.unit+(group.kg!=null && row.unit==='次'?' · '+group.kg+' kg':'');
+      const detail=group.amount+' '+row.unit+(group.kg!=null && row.unit==='次'?' · '+group.kg+' kg':'')+(group.videoClipID?' · 录像核对':'');
       const contents='<div class="history-set"><span>'+escape(label)+' · '+escape(detail)+'</span>'+
         '<button type="button" class="button quiet compact" data-correct-result-set="'+group.index+'">'+
         '更正一组</button></div>';
@@ -785,10 +786,113 @@ const FitnessWorkout = (() => {
     else openSetCorrection(log,Number(trigger.dataset.correctResultSet));
   });
 
+  // The association lives on the confirmed set. Reopening a video edits that
+  // same set, and deleting a video never removes the user's training history.
+  function videoReview(log) {
+    const entries=Array.isArray(log.entries)?log.entries:[];
+    const linked=id=>entries.find(e=>e.videoClipID===id);
+    function open(row,video) {
+      const old=linked(row.id);
+      const known=availableMovements().filter(m=>m.unit==='次').map(m=>m.name);
+      const recent=[...new Set(entries.filter(e=>e.unit==='次'&&known.includes(e.name)).map(e=>e.name))];
+      const movements=[...recent,...known.filter(name=>!recent.includes(name))];
+      const initial=old?.name || (movements.includes(row.label)?row.label:'');
+      if(old && !movements.includes(initial))movements.push(initial);
+      const optionsFor=names=>names.map(name=>'<option '+(initial===name?'selected':'')+'>'+escape(name)+'</option>').join('');
+      const form=document.createElement('form');
+      form.className='form clip-verification';
+      form.innerHTML='<label>核对动作<select name="movement" required><option value="">选择按次数记录的动作</option>'+
+        (recent.length?'<optgroup label="本次已练">'+optionsFor(recent)+'</optgroup>':'')+
+        '<optgroup label="动作库">'+optionsFor(movements.slice(recent.length))+'</optgroup></select></label>'+
+        '<label>计入方式<select name="target" required></select></label>'+
+        '<div class="two"><label>核对次数<input name="reps" type="number" min="1" max="999" step="1" inputmode="numeric" required></label>'+
+        '<label>重量（kg，选填）<input name="kg" type="number" min="0" max="1000" step="any" inputmode="decimal"></label></div>'+
+        '<small role="status"></small><button class="button primary" type="submit">'+(old?'更新已关联的一组':'保存并计入训练')+'</button>';
+      video.style.maxHeight='32vh';
+      dialog.append(form);
+      const {movement,target,reps,kg}=form.elements;
+      const submit=form.querySelector('[type=submit]'), notice=form.querySelector('[role=status]');
+      const options=new Map();
+      function fill(){
+        const selected=options.get(target.value);
+        reps.value=selected?.entry.amount??'';
+        kg.value=selected?.entry.kg??'';
+      }
+      function refresh(){
+        options.clear();target.replaceChildren();notice.textContent='';
+        let order=0;
+        entries.forEach((entry,index)=>{
+          if(entry.unit!=='次'||movementNameKey(entry.name)!==movementNameKey(movement.value)||
+             !Number.isInteger(entry.sets)||entry.sets<1||entry.sets>99)return;
+          for(let offset=0;offset<entry.sets;offset++){
+            order++;
+            if(old?entry!==old:entry.videoClipID)continue;
+            const key=index+'/'+offset;
+            options.set(key,{entry,index,offset});
+            target.add(new Option((old?'更新':'更正')+'第 '+order+' 组 · '+entry.amount+' 次',key));
+          }
+        });
+        if(!old){
+          if(options.size>0)target.prepend(new Option('选择已记的一组或新增',''));
+          target.add(new Option('新增一组','new'));
+          target.selectedIndex=0;
+        }
+        movement.disabled=target.disabled=!!old;
+        fill();
+      }
+      refresh();movement.onchange=refresh;target.onchange=fill;
+      form.onsubmit=async event=>{
+        event.preventDefault();
+        if(submit.disabled || !form.reportValidity())return;
+        const name=movement.value, key=target.value, amount=Number(reps.value);
+        const weight=kg.value===''?null:Number(kg.value);
+        const selected=options.get(key);
+        if(!movements.includes(name)||(!selected && (old||key!=='new')) ||
+           !Number.isInteger(amount)||amount<1||amount>999 ||
+           (weight!==null && (!Number.isFinite(weight)||weight<0||weight>1000)))return;
+        submit.disabled=true;
+        try{
+          const owns=await FitnessClips.belongsTo(row.id,log.id);
+          if(!dialog.open||!dialog.contains(form)||page()!=='result'||selectedResult?.id!==log.id)return;
+          if(!owns){notice.textContent='本机录像已移除，请关闭后重新查看。';return;}
+          const latest={...defaults,...JSON.parse(localStorage.getItem(storageKey)||'{}')};
+          const saved=latest.logs.find(item=>item.id===log.id);
+          if(!saved || JSON.stringify(saved.entries)!==JSON.stringify(log.entries)){
+            notice.textContent='这次训练已在其他页面修改，请关闭后重新核对。';return;
+          }
+          const updatedEntries=[...entries];
+          if(selected){
+            const {entry,index,offset}=selected;
+            updatedEntries.splice(index,1,
+              ...(offset?[{...entry,sets:offset}]:[]),
+              {...entry,sets:1,amount,kg:weight,videoClipID:row.id},
+              ...(entry.sets>offset+1?[{...entry,sets:entry.sets-offset-1}]:[]));
+          }else updatedEntries.push({name,sets:1,amount,kg:weight,unit:'次',videoClipID:row.id});
+          const next={...saved,entries:updatedEntries,...workoutTotals(updatedEntries),
+            exercise:[...new Set(updatedEntries.map(e=>e.name))].join('、')};
+          if(!persist({...latest,logs:latest.logs.map(item=>item.id===log.id?next:item)})){
+            notice.textContent='本机存储空间不足，核对结果未保存。';return;
+          }
+          selectedResult=next;
+          dialog.close();
+          alertText(old?'已更新原来的一组':'已计入训练报告');
+        }catch{notice.textContent='暂时无法读取录像或训练记录，请稍后重试。';}
+        finally{submit.disabled=false;}
+      };
+      dialog.addEventListener('close',()=>{
+        if(page()!=='result')return;
+        try{data={...defaults,...JSON.parse(localStorage.getItem(storageKey)||'{}')};}catch{}
+        render();
+      },{once:true});
+    }
+    return {linked,open,captured:log.capturedClips};
+  }
+
   function mountClips() {
     const region=document.getElementById('workout-clip');
     const id=page()==='workout'?current()?.id:selectedResult?.id;
-    if (region && id) FitnessClips.mount(region,id,clipLink(id));
+    if (region && id) FitnessClips.mount(region,id,clipLink(id),
+      page()==='result' && data.logs.includes(selectedResult)?videoReview(selectedResult):null);
   }
   window.addEventListener('fitness-clip-ready',()=>{
     if (page()==='profile') FitnessClips.mount(document.getElementById('all-local-clips'),null);

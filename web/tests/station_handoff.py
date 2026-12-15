@@ -189,6 +189,15 @@ try:
             pg.get_by_role('button',name='回看',exact=True).click()
             pg.wait_for_function("document.querySelector('dialog video')?.readyState>=2")
             pg.locator('dialog').get_by_role('button',name='关闭').click()
+        # A video-only report can later acquire one verified set. The other
+        # trainee's report is kept separate, even on the same station.
+        b.get_by_role('button',name='回看',exact=True).click()
+        b.locator('dialog [name=movement]').select_option('腿举')
+        b.locator('dialog [name=reps]').fill('9')
+        b.get_by_role('button',name='保存并计入训练',exact=True).click()
+        b.locator('.clip-linked').wait_for()
+        assert b.evaluate('(id)=>data.logs.some(l=>l.id===id && l.sets===1 && l.total===9 && l.capturedClips===1)',second_id)
+        assert a.evaluate('(id)=>data.logs.some(l=>l.id===id && l.sets===0 && l.capturedClips===1)',workout_id)
         host.locator('#station-open').click()
         for preset,expected in (('squat','rackSide'),('bench','bench'),('pulldown','pulldown'),('pushup','mat'),('','rack')):
             pick.select_option(preset)

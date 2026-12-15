@@ -161,7 +161,7 @@ function showWeekReview(){
       (day.scheduled?'<p class="muted">'+escape(day.plan)+' · '+status+'</p>':'')+
       (day.slots.length?day.slots.map(({log,index})=>{
         const type=workoutPlanStatus(log), meta=type===true?'计划内':type===false?'自由训练':'训练记录';
-        const dose=log.capturedClips?log.capturedClips+' 段录像':log.sets?log.sets+' 组':'';
+        const dose=[log.sets?log.sets+' 组':'',log.capturedClips?log.capturedClips+' 段录像':''].filter(Boolean).join(' · ');
         return button('<span class="shortcut-copy"><strong>'+escape(log.name)+'</strong><small>'+meta+(dose?' · '+escape(dose):'')+'</small></span>',
           'report','quiet home-shortcut',reportTarget(log,index));
       }).join(''):day.scheduled?'':'<p class="muted">暂无训练记录</p>')+'</article>';
