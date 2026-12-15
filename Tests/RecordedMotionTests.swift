@@ -216,7 +216,8 @@ final class RecordedMotionTests: XCTestCase {
         add(attachment)
         print("FITNESS_RECORDED_MOTION \(name) expected=\(completionWindows.count) \(String(decoding: encoded, as: UTF8.self))")
         #if os(macOS)
-        if station == .pushup || station == .rack {
+        if station.supportsAutomaticCounting {
+            XCTAssertGreaterThan(reader.batchSize, 1, "对比测试必须实际使用批量读帧")
             let sequential = ClipPoseReader(asset: asset, station: station.rawValue, batchSize: 1)
             var trace = [String]()
             var baseline = try await sequential.analyze(seed: seed, index: chosen.index, duration: duration,

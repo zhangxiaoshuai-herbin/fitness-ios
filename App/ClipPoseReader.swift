@@ -74,7 +74,9 @@ struct ClipPoseReader {
         generator.maximumSize = CGSize(width: 720, height: 720)
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = CMTime(seconds: 0.08, preferredTimescale: 600)
-        let batchDecode = station == GymStation.pushup.rawValue || station == GymStation.rack.rawValue
+        // One second at 8 Hz. The ordered buffer is shared by the fixed crop and
+        // full-frame trackers. Leg press still uses its experimental single-frame path.
+        let batchDecode = GymStation(rawValue: station)?.supportsAutomaticCounting == true
         self.batchSize = batchSize ?? (batchDecode ? 8 : 1)
         usesBench = station == GymStation.bench.rawValue
         usesPulldown = station == GymStation.cable.rawValue
