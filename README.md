@@ -8,7 +8,7 @@ SwiftUI 原生工程，最低 iOS 17。使用哑光黑、石墨灰和荧光黄�
 - [网页版源码](web/)包含手机界面、社区和扫码工位服务。打开 `web/dist/index.html` 可预览本地界面。服务端构建与部署说明见 [Web README](web/README.md)。
 - [原生 iOS 源码](App/)使用仓库根目录的 [project.yml](project.yml) 生成 Xcode 工程，测试工作流见 [codemagic.yaml](codemagic.yaml)。
 
-网页版第 50 版对应仓库提交 [acb4e72](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commit/acb4e72)，原生 iOS 更新见 [App 提交记录](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commits/main/App)。用手机浏览器打开上方体验链接即可试用网页版。
+网页版第 51 版对应仓库提交 [fabcec9](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commit/fabcec9)，原生 iOS 更新见 [App 提交记录](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commits/main/App)。用手机浏览器打开上方体验链接即可试用网页版。
 
 首次使用网页版时，在「今天」点「帮我排课」，选每周可练日期、器械、时长和目标，再逐日预览和修改动作。已有安排可点「自己排课」。跳过设置也能直接开练。已有记录的用户从「计划 → 生成计划」进入。选填的身高和体重仅保存在当前浏览器，可在「我的 → 身体资料与高碳日」清除。
 
@@ -20,6 +20,7 @@ SwiftUI 原生工程，最低 iOS 17。使用哑光黑、石墨灰和荧光黄�
 - 有现成计划的用户可以录入胸、肩、腿等训练日。支持固定星期与按顺序轮转，可编辑、移动训练日，或顺延今天的训练。
 - 「今天」显示本周训练日历、下一餐和训练报告入口。按设备当地时间，10 点前从早餐开始推荐，10 点到 15 点前从午餐开始，15 点起只看晚餐。首页会跳过已记录的餐次。结束训练时，系统把当时第一顿还没记录的餐标为「练后这餐」。之后补记用餐不会改变这次训练对应的餐次。
 - 「训练」支持按计划开练或自由训练，手动记动作、组次、重量，结束后立即生成基于记录的报告。
+- 训练过程中可以逐组更正次数、时长和重量。iOS 点已完成的那一组，网页版点「逐组更正」。按次数记组后默认休息 90 秒，可以调整默认时长或关闭。加减 15 秒只影响当前休息。重新打开时按截止时间恢复，不依赖持续运行的页面，也不提供锁屏通知。
 - 在历史报告点「按这次再练」可以沿用动作、组次、重量和时长作为本次参考。每一组仍由本次记录计入报告。已有未完成的训练时会先继续当前训练。
 - 动作历史可从训练报告和记组页打开，展示最近八次的总次数或时长。填写过负重的动作可切换到单组最高负重趋势，缺少重量的记录会留空。
 - iOS 训练结束后可先看报告。首页和报告分别显示该场训练的录像状态。报告中可筛选待处理的片段，直接回看中断处、关节不清处或未分析的片头。当前片段连续取得进度后才估算剩余时间，不含后续排队录像。切到后台会暂停，回到前台后从该段选定的起点重新分析。
@@ -73,6 +74,7 @@ node --test worker/community.test.mjs worker/station.test.mjs
 python tests/weekly_planner.py
 python tests/meal_diary.py
 python tests/workout_sets.py
+python tests/workout_rest.py
 python tests/video_sets.py
 python tests/report_navigation.py
 python tests/station_handoff.py
