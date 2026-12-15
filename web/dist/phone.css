@@ -157,8 +157,8 @@ html[data-fitness-community] #main{padding-bottom:24px}
 .marker-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
 .marker-actions button{color:var(--lime);background:#29311f;border-color:#455336}
 .clip-tools button:disabled,.return-markers button:disabled{color:var(--muted);background:none;border-color:var(--line)}
-.marker-list{display:flex;gap:8px;overflow-x:auto;position:relative}
-.marker-list>div{display:flex;flex:none;align-items:center;border-radius:12px;background:#292b26}
-.marker-list button{border:none;background:none;padding-inline:10px}
+.marker-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(134px,100%),1fr));gap:6px;max-height:98px;overflow-y:auto;position:relative;overscroll-behavior:contain}
+.marker-list>div{display:flex;justify-content:space-between;align-items:center;border-radius:12px;background:#292b26}
+.marker-list button{border:none;background:none;padding-inline:6px;font-size:.875rem}.marker-list button:first-child{flex:1;overflow-wrap:anywhere}
 .marker-list button:last-child{font-size:1.2rem;color:var(--muted);min-width:44px}
 .return-markers small{display:block;color:var(--muted);font-size:.86rem;line-height:1.55;margin-top:6px}
