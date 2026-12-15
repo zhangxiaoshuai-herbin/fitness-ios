@@ -176,6 +176,16 @@ final class TrainingFlowTests: XCTestCase {
         XCTAssertTrue(resume.waitForExistence(timeout: 15))
         resume.tap()
         XCTAssertTrue(app.staticTexts["已完成 1 组"].waitForExistence(timeout: 10))
+        let editDraft = app.buttons["workout.correctSet"].firstMatch
+        for _ in 0..<3 where !editDraft.isHittable { app.swipeUp() }
+        XCTAssertTrue(editDraft.isHittable)
+        editDraft.tap()
+        let draftAmount = app.textFields["report.correctAmount"]
+        XCTAssertTrue(draftAmount.waitForExistence(timeout: 10))
+        draftAmount.tap()
+        draftAmount.typeText(XCUIKeyboardKey.delete.rawValue + "7")
+        app.buttons["保存更正"].tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "workout.correctSet", "7 次")).firstMatch.waitForExistence(timeout: 10))
         let finish = app.navigationBars.buttons["workout.finish"]
         XCTAssertTrue(finish.isHittable)
         finish.tap()

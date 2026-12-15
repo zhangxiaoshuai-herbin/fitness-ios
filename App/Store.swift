@@ -198,6 +198,14 @@ final class FitnessStore: ObservableObject {
         }
     }
 
+    @discardableResult
+    func adjustCurrentRest(in id: UUID, by seconds: Int, now: Date = .now) -> Bool {
+        guard let draft = data.workoutDraft, draft.id == id,
+              let end = draft.restEndsAt, end > now, [-15, 15].contains(seconds) else { return false }
+        let adjusted = end.addingTimeInterval(Double(seconds))
+        return mutate { $0.workoutDraft?.restEndsAt = adjusted > now ? adjusted : nil }
+    }
+
     func skipRest(in id: UUID) {
         guard data.workoutDraft?.id == id else { return }
         _ = mutate { $0.workoutDraft?.restEndsAt = nil }
@@ -226,15 +234,23 @@ final class FitnessStore: ObservableObject {
         return saved ? log : nil
     }
 
-    func correctSet(_ previous: SetRecord, in workoutID: UUID, amount: Int, kilograms: Double?) -> Bool {
+    func correctSet(_ previous: SetRecord, in workoutID: UUID, amount: Int, kilograms: Double?,
+                    duringWorkout: Bool = false) -> Bool {
         guard (1...3600).contains(amount),
-              kilograms.map({ previous.unit == "次" && (0...1000).contains($0) }) ?? true,
-              let index = data.logs.firstIndex(where: { $0.id == workoutID }),
+              kilograms.map({ previous.unit == "次" && (0...1000).contains($0) }) ?? true else { return false }
+        let replacement = SetRecord(id: previous.id, exercise: previous.exercise, reps: amount,
+                                    kilograms: kilograms, timed: previous.timed, timeUnit: previous.timeUnit,
+                                    videoClipID: previous.videoClipID)
+        if duringWorkout {
+            guard var draft = data.workoutDraft, draft.id == workoutID,
+                  let index = draft.sets.firstIndex(of: previous) else { return false }
+            draft.sets[index] = replacement
+            return mutate { $0.workoutDraft = draft }
+        }
+        guard let index = data.logs.firstIndex(where: { $0.id == workoutID }),
               let setIndex = data.logs[index].sets.firstIndex(of: previous) else { return false }
         var log = data.logs[index]
-        log.sets[setIndex] = SetRecord(id: previous.id, exercise: previous.exercise, reps: amount,
-                                       kilograms: kilograms, timed: previous.timed, timeUnit: previous.timeUnit,
-                                       videoClipID: previous.videoClipID)
+        log.sets[setIndex] = replacement
         return updateSavedWorkout(log, at: index)
     }
 

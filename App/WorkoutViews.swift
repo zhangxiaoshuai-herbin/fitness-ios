@@ -33,6 +33,7 @@ private struct WorkoutRecorder: View {
     @State private var reps = 8
     @State private var manualUnit = "次"
     @State private var showMovements = false
+    @State private var editingSet: SetRecord?
     @State private var weight = ""
     @State private var initialized = false
     @State private var saved: WorkoutLog?
@@ -126,21 +127,32 @@ private struct WorkoutRecorder: View {
                     .disabled(!canRecord).opacity(canRecord ? 1 : 0.5)
             }
             if isActive, let end = store.data.workoutDraft?.restEndsAt, end > .now {
-                RestCountdown(end: end) {
-                    store.skipRest(in: workoutID)
-                }
+                RestCountdown(end: end, adjust: { seconds in
+                    store.adjustCurrentRest(in: workoutID, by: seconds)
+                }, skip: { store.skipRest(in: workoutID) })
                 .id(end)
             }
             if !records.isEmpty {
                 Panel {
                     Text("已完成 \(records.count) 组").font(.headline)
-                    ForEach(records.reversed()) { record in
-                        HStack {
-                            Text(record.exercise)
-                            Spacer()
-                            Text(recordLabel(record))
-                                .foregroundStyle(Ink.muted).monospacedDigit()
-                        }.font(.subheadline)
+                    ForEach(Array(records.enumerated().reversed()), id: \.element.id) { index, record in
+                        Button {
+                            editingSet = record
+                        } label: {
+                            HStack {
+                                Text("\(index + 1)").foregroundStyle(Ink.muted).monospacedDigit()
+                                Text(record.exercise)
+                                Spacer()
+                                Text(recordLabel(record)).foregroundStyle(Ink.muted).monospacedDigit()
+                                Image(systemName: "pencil").foregroundStyle(Ink.accent)
+                            }
+                            .font(.subheadline)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("更正第 \(index + 1) 组，\(record.exercise)，\(recordLabel(record))")
+                        .accessibilityIdentifier("workout.correctSet")
                     }
                     Button("撤销上一组") { store.undoSet(in: workoutID) }
                         .font(.subheadline)
@@ -175,6 +187,20 @@ private struct WorkoutRecorder: View {
         } message: {
             Text(recordedClips > 0 ? "保留后可从首页继续。放弃会清除本次组数，已保存的录像仍在录像库。" : "已记录的组数可以留到下次继续。")
         }
+        .onChange(of: records) { before, after in
+            // Refresh an unchanged input only when its source set was corrected.
+            guard before.count == after.count, draft.referenceDate == nil,
+                  let newest = latestSet(name: exerciseName, unit: unit),
+                  let old = before.first(where: { $0.id == newest.id }), old != newest,
+                  reps == old.reps, !MeasurementInput.invalid(weight, range: 0...1000),
+                  MeasurementInput.value(weight) == old.kilograms else { return }
+            useSet(newest)
+        }
+        .sheet(item: $editingSet) { record in
+            NavigationStack {
+                SetCorrectionView(workoutID: workoutID, record: record, duringWorkout: true)
+            }
+        }
         .sheet(isPresented: $showCapture) {
             NavigationStack { CaptureView(workoutID: workoutID, exerciseName: exerciseName) }
         }
@@ -191,6 +217,7 @@ private struct WorkoutRecorder: View {
                 manualUnit = move.unit
                 reps = move.startingAmount
                 weight = ""
+                if let recent = latestSet(name: move.name, unit: move.unit) { useSet(recent) }
             }
         }
         .onAppear {
@@ -228,8 +255,17 @@ private struct WorkoutRecorder: View {
         weight = previous.kilograms.map { String($0) } ?? ""
     }
 
+    private func latestSet(name: String, unit: String) -> SetRecord? {
+        records.last { $0.unit == unit && LibraryMovement.nameKey($0.exercise) == LibraryMovement.nameKey(name) }
+    }
+
     private func loadExercise() {
         if let exercise {
+            // A repeated workout can contain distinct loads for the same movement.
+            if draft.referenceDate == nil, let recent = latestSet(name: exercise.name, unit: exercise.unit) {
+                useSet(recent)
+                return
+            }
             reps = exercise.reps
             weight = exercise.kilograms.map { $0.formatted(.number.locale(Locale(identifier: "en_US")).grouping(.never)) } ?? ""
         }
@@ -344,6 +380,7 @@ private struct MovementTrendView: View {
 
 private struct RestCountdown: View {
     let end: Date
+    let adjust: (Int) -> Void
     let skip: () -> Void
     @State private var expired = false
     @Environment(\.scenePhase) private var phase
@@ -352,13 +389,21 @@ private struct RestCountdown: View {
         let now = Date.now
         Group {
             if !expired && now < end {
-                HStack {
-                    Label("组间休息", systemImage: "timer")
-                    Text(timerInterval: now...end, countsDown: true, showsHours: false)
-                        .monospacedDigit()
-                        .foregroundStyle(Ink.accent)
-                    Spacer()
-                    Button("跳过休息", action: skip)
+                Panel {
+                    HStack {
+                        Label("组间休息", systemImage: "timer")
+                        Spacer()
+                        Text(timerInterval: now...end, countsDown: true, showsHours: false)
+                            .font(.title2.bold()).monospacedDigit()
+                            .multilineTextAlignment(.trailing)
+                            .foregroundStyle(Ink.accent)
+                    }
+                    HStack {
+                        Button("−15 秒") { adjust(-15) }.accessibilityIdentifier("workout.restLess")
+                        Button("+15 秒") { adjust(15) }.accessibilityIdentifier("workout.restMore")
+                        Spacer()
+                        Button("跳过休息", action: skip).accessibilityIdentifier("workout.skipRest")
+                    }.buttonStyle(.bordered).controlSize(.regular)
                 }
             }
         }
@@ -520,7 +565,10 @@ private struct SetCorrectionView: View {
     @State private var weight: String
     @State private var error: String?
 
-    init(workoutID: UUID, record: SetRecord) {
+    let duringWorkout: Bool
+
+    init(workoutID: UUID, record: SetRecord, duringWorkout: Bool = false) {
+        self.duringWorkout = duringWorkout
         self.workoutID = workoutID
         self.record = record
         _amount = State(initialValue: String(record.reps))
@@ -550,10 +598,10 @@ private struct SetCorrectionView: View {
                 Button("保存更正") {
                     guard let value else { return }
                     let kilograms = record.unit == "次" ? MeasurementInput.value(weight) : nil
-                    if store.correctSet(record, in: workoutID, amount: value, kilograms: kilograms) {
+                    if store.correctSet(record, in: workoutID, amount: value, kilograms: kilograms, duringWorkout: duringWorkout) {
                         dismiss()
                     } else {
-                        error = store.storageError ?? "这组记录已更新，请返回报告后重试。"
+                        error = store.storageError ?? "这组记录已更新，请关闭后重新选择。"
                     }
                 }.disabled((value.map { !(1...3600).contains($0) } ?? true) || invalidWeight)
             }
