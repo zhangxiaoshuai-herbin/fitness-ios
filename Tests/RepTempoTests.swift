@@ -1,0 +1,98 @@
+import AVFoundation
+import XCTest
+@testable import Fitness
+
+final class RepTempoTests: XCTestCase {
+    private func report() -> MotionReview {
+        let cycles = [ObservedCycle(start: 1, bent: 1.5, end: 2.5),
+                      ObservedCycle(start: 5, bent: 5.5, end: 7),
+                      ObservedCycle(start: 8, bent: 8.5, end: 9.75)]
+        return MotionReview(start: 0, end: 10, completions: cycles.map(\.end), visibleSamples: 80,
+                            samples: 80, interrupted: false, cycles: cycles)
+    }
+
+    func testTimingExcludesGapsAndHandlesTiesAndPartialSelection() throws {
+        var motion = report()
+        let tempo = try XCTUnwrap(motion.comparableTempo(confirmed: 3))
+        XCTAssertEqual(tempo.durations, [1.5, 2, 1.75])
+        XCTAssertEqual(tempo.median, 1.75)
+        XCTAssertEqual(tempo.shortestIndex, 0)
+        XCTAssertEqual(tempo.longestIndex, 1)
+        XCTAssertTrue(tempo.showsContrast)
+        XCTAssertTrue(tempo.summary.contains("第 2 次比第 1 次"))
+        motion.requestedEnd = 10.125
+        XCTAssertTrue(motion.needsCountCheck)
+        XCTAssertNotNil(motion.comparableTempo(confirmed: 3))
+        motion.cycles?[0] = ObservedCycle(start: 0.5, bent: 1.5, end: 2.5)
+        let tied = try XCTUnwrap(motion.comparableTempo(confirmed: nil))
+        XCTAssertFalse(tied.showsContrast)
+        XCTAssertEqual(tied.longestIndex, 0)
+        XCTAssertEqual(tied.shortestIndex, 2)
+    }
+
+    func testNoComparisonForAmbiguousIncompleteOrInvalidTiming() {
+        var motion = report()
+        XCTAssertNil(motion.comparableTempo(confirmed: 4))
+        motion.unconfirmedBendTime = 3
+        XCTAssertNil(motion.comparableTempo(confirmed: nil))
+        motion = report()
+        motion.longestJointGap = 0.5
+        XCTAssertNil(motion.comparableTempo(confirmed: 3))
+        motion = report()
+        motion.stopReason = .weakTrack
+        XCTAssertNil(motion.comparableTempo(confirmed: 3))
+        motion = report()
+        motion.cycles?.removeLast()
+        XCTAssertNil(motion.tempo)
+        motion = report()
+        motion.cycles?[0].end = 2.6
+        XCTAssertNil(motion.tempo)
+        motion = report()
+        motion.cycles?[1] = ObservedCycle(start: 2.25, bent: 4, end: 7)
+        XCTAssertNil(motion.tempo)
+        motion = report()
+        motion.cycles?[1] = ObservedCycle(start: 5, bent: .nan, end: 7)
+        XCTAssertNil(motion.tempo)
+        motion = report()
+        motion.cycles = nil
+        XCTAssertNil(motion.tempo)
+    }
+
+    @MainActor
+    func testPlayerActuallyLoopsOnlyTheChosenRangeAndReleasesIt() async throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "squat-observed", withExtension: "mp4"))
+        let playback = RepPlayback()
+        defer { playback.clear() }
+        let cycle = ObservedCycle(start: 4.375, bent: 4.75, end: 6.375)
+        await playback.load(url: url, cycle: cycle, speed: 1, autoplay: false)
+        XCTAssertTrue(playback.ready)
+        XCTAssertFalse(playback.playing)
+        XCTAssertTrue(playback.player.isMuted)
+        let loop = try XCTUnwrap(playback.loop)
+        playback.play(speed: 1)
+        var seen = [Double]()
+        for _ in 0..<160 {
+            try await Task.sleep(for: .milliseconds(100))
+            let time = playback.player.currentTime().seconds
+            if time.isFinite && playback.player.timeControlStatus == .playing { seen.append(time) }
+            if loop.loopCount >= 1 && seen.count >= 4 { break }
+        }
+        XCTAssertGreaterThanOrEqual(loop.loopCount, 1)
+        XCTAssertTrue(seen.contains { $0 >= cycle.start && $0 <= cycle.end }, "No playback inside the selected interval: \(seen.prefix(12))")
+        XCTAssertTrue(seen.allSatisfy { $0 >= cycle.start - 0.1 && $0 <= cycle.end + 0.1 }, "Escaped interval: \(seen.prefix(30))")
+        playback.pause()
+        XCTAssertEqual(playback.player.rate, 0)
+        let next = ObservedCycle(start: 7.5, bent: 7.875, end: 9.25)
+        await playback.load(url: url, cycle: next, speed: 0.5, autoplay: true)
+        XCTAssertTrue(playback.ready)
+        XCTAssertEqual(playback.player.defaultRate, 0.5)
+        XCTAssertFalse(playback.loop === loop)
+        playback.clear()
+        XCTAssertNil(playback.player.currentItem)
+        XCTAssertNil(playback.loop)
+        XCTAssertFalse(playback.playing)
+        await playback.load(url: url, cycle: .init(start: 9, bent: 10, end: 15), speed: 1, autoplay: true)
+        XCTAssertFalse(playback.ready)
+        XCTAssertTrue(playback.failed)
+    }
+}

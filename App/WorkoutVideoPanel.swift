@@ -90,13 +90,15 @@ struct WorkoutVideoPanel: View {
             NavigationLink(target.label) {
                 ClipPlayer(url: store.clipURL(clip), startTime: target.time)
             }.accessibilityHint(title)
-        } else if item.phase == .complete, let motion = clip.review, !motion.needsCountCheck {
-            if let station = GymStation(rawValue: clip.station), !motion.bendHighlights.isEmpty {
+        } else if item.phase == .complete, let motion = clip.review,
+                  let station = GymStation(rawValue: clip.station),
+                  clip.confirmedRepetitions == nil || clip.confirmedRepetitions == motion.completions.count {
+            if let tempo = motion.comparableTempo(confirmed: clip.confirmedRepetitions) {
+                RepTempoLink(tempo: tempo, station: station, url: store.clipURL(clip),
+                             isExcerpt: motion.startsMidClip || motion.requestedEnd != nil)
+            }
+            if !motion.needsCountCheck && !motion.bendHighlights.isEmpty {
                 BendReviewLink(station: station, review: motion, url: store.clipURL(clip))
-            } else if let tempo = motion.tempo, tempo.longest - tempo.shortest >= 0.5 {
-                NavigationLink("回看第 \(tempo.longestIndex + 1) 次 · 本组往返用时最长") {
-                    ClipPlayer(url: store.clipURL(clip), startTime: motion.playbackStart(for: tempo.longestIndex))
-                }
             }
         }
     }

@@ -46,10 +46,14 @@ struct ClipAnalysisView: View {
                         Text("所选终点之后未参与分析。原片和已核对的训练记录都保留。")
                             .font(.footnote).foregroundStyle(Ink.muted)
                     }
+                    if let time = review.unconfirmedBendTime {
+                        Text("\(stamp(time)) 附近只有一帧显示明显弯曲，未计入次数。请回看确认。")
+                            .font(.footnote).foregroundStyle(Ink.warning)
+                    }
                     if let gap = review.jointGapRange {
                         Text("关节连续不清的最长片段 · \(stamp(gap.lowerBound))–\(stamp(gap.upperBound))")
                             .font(.footnote).foregroundStyle(Ink.warning)
-                    } else if review.needsCoverageReview {
+                    } else if review.needsCoverageReview && review.unconfirmedBendTime == nil {
                         Text("部分画面中关节位置不清，自动次数只覆盖能确认的往返。可回看整组并保存自己核对的次数。")
                             .font(.footnote).foregroundStyle(Ink.warning)
                     }
@@ -57,19 +61,17 @@ struct ClipAnalysisView: View {
                         Text("本机分析用时 " + seconds.formatted(.number.precision(.fractionLength(1))) + " 秒")
                             .font(.footnote).foregroundStyle(Ink.muted)
                     }
-                    if let station = GymStation(rawValue: clip.station), !review.bendHighlights.isEmpty {
+                    if let station = GymStation(rawValue: clip.station), !review.bendHighlights.isEmpty,
+                       confirmed == nil || confirmed == review.completions.count {
                         BendReviewLink(station: station, review: review, url: store.clipURL(clip))
                     }
-                    if let tempo = review.tempo {
-                        Text("单次往返中位用时 " + secondsLabel(tempo.median))
-                            .font(.headline)
-                        Text("最快 " + secondsLabel(tempo.shortest) + " · 最慢 " + secondsLabel(tempo.longest))
+                    if let station = GymStation(rawValue: clip.station),
+                       let tempo = review.comparableTempo(confirmed: confirmed) {
+                        RepTempoLink(tempo: tempo, station: station, url: store.clipURL(clip),
+                                     isExcerpt: review.startsMidClip || review.requestedEnd != nil)
+                    } else if let confirmed, confirmed != review.completions.count, !review.completions.isEmpty {
+                        Text("核对次数与自动计数不同。以下时间点只对应自动识别的动作。")
                             .font(.footnote).foregroundStyle(Ink.muted)
-                        if tempo.longest - tempo.shortest >= 0.5 {
-                            NavigationLink("回看用时最长的第 \(tempo.longestIndex + 1) 次") {
-                                ClipPlayer(url: store.clipURL(clip), startTime: review.playbackStart(for: tempo.longestIndex))
-                            }
-                        }
                     }
                     if !review.hasUsableCoverage {
                         if let station = GymStation(rawValue: clip.station) {
@@ -77,7 +79,8 @@ struct ClipAnalysisView: View {
                                 .font(.subheadline)
                         }
                     }
-                    if review.hasUsableCoverage && !review.completions.isEmpty {
+                    if review.hasUsableCoverage && !review.completions.isEmpty &&
+                        review.comparableTempo(confirmed: confirmed) == nil {
                         DisclosureGroup("逐次回看 · \(review.completions.count) 次") {
                             ForEach(review.completions.indices, id: \.self) { index in
                                 let time = review.completions[index]

@@ -29,7 +29,18 @@ struct FitnessApp: App {
                let source = Bundle.main.url(forResource: "squat-observed", withExtension: "mp4") {
                 let log = WorkoutLog(id: UUID(), date: .now, name: "录像选段测试", sets: [],
                                      withinPlan: false, capturedClips: 1)
-                let clip = TrainingClip(station: GymStation.rack.rawValue, workoutID: log.id)
+                var clip = TrainingClip(station: GymStation.rack.rawValue, workoutID: log.id)
+                if ProcessInfo.processInfo.environment["FITNESS_UI_TEST_TEMPO"] == "1" {
+                    // Rounded macOS Vision timestamps for this fixture, run 49540880165.
+                    // The simulator tests playback separately from the native model.
+                    let cycles = [
+                        ObservedCycle(start: 1.1243, bent: 1.4993, end: 3.2493),
+                        ObservedCycle(start: 4.3743, bent: 4.7493, end: 6.3743),
+                        ObservedCycle(start: 7.4993, bent: 7.8743, end: 9.2493)
+                    ]
+                    clip.review = MotionReview(start: 0.041, end: 9.8743, completions: cycles.map(\.end),
+                                               visibleSamples: 80, samples: 80, interrupted: false, cycles: cycles)
+                }
                 let data = AppData(didDismissOnboarding: true, logs: [log], clips: [clip])
                 let folder = file.deletingLastPathComponent().appending(path: "Clips")
                 try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

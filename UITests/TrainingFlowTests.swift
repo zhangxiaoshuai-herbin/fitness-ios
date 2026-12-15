@@ -3,6 +3,48 @@ import XCTest
 
 final class TrainingFlowTests: XCTestCase {
     @MainActor
+    func testReportOpensLoopForEachRepetitionAndChangesSpeed() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
+        app.launchEnvironment["FITNESS_UI_TEST_WINDOW"] = "1"
+        app.launchEnvironment["FITNESS_UI_TEST_TEMPO"] = "1"
+        app.launch()
+        let report = app.buttons["today.sessionReport"]
+        XCTAssertTrue(report.waitForExistence(timeout: 20))
+        if !report.isHittable { app.swipeUp() }
+        report.tap()
+        let link = app.descendants(matching: .any)["tempo.open"].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 12))
+        if !link.isHittable { app.swipeUp() }
+        link.tap()
+        XCTAssertTrue(app.navigationBars["逐次节奏"].waitForExistence(timeout: 12))
+        let control = app.buttons["tempo.play"]
+        let current = app.staticTexts["tempo.current"]
+        func waitForPlayer() {
+            let predicate = NSPredicate(format: "exists == true AND enabled == true")
+            let ready = XCTNSPredicateExpectation(predicate: predicate, object: control)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed)
+        }
+        waitForPlayer()
+        XCTAssertTrue(current.label.contains("第 1 次"))
+        let second = app.buttons["tempo.rep.2"]
+        if !second.isHittable { app.swipeUp() }
+        second.tap()
+        waitForPlayer()
+        XCTAssertTrue(current.label.contains("第 2 次"))
+        let normal = app.segmentedControls.buttons["原速"]
+        normal.tap()
+        XCTAssertTrue(normal.isSelected)
+        let prior = control.label
+        control.tap()
+        XCTAssertNotEqual(control.label, prior)
+        attachPreview("逐次节奏与循环慢放", in: app)
+        app.navigationBars["逐次节奏"].buttons.firstMatch.tap()
+        XCTAssertTrue(link.waitForExistence(timeout: 10))
+    }
+
+    @MainActor
     func testEndPreviewCanCancelConfirmAndRestoreOriginalRange() {
         continueAfterFailure = false
         let app = XCUIApplication()
