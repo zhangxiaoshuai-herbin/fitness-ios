@@ -44,6 +44,31 @@ const FitnessClips=(()=>{
     if(cls) item.className=cls;
     return item;
   }
+  function playbackTools(video){
+    const tools=element('div',null,'clip-tools');
+    tools.innerHTML='<button type="button" data-step="-0.25" aria-label="后退 0.25 秒">−0.25 秒</button>'+
+      '<select aria-label="播放速度"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>原速</option></select>'+
+      '<button type="button" data-step="0.25" aria-label="前进 0.25 秒">+0.25 秒</button>';
+    const speed=tools.querySelector('select');
+    speed.onchange=()=>{video.playbackRate=Number(speed.value);};
+    video.addEventListener('ratechange',()=>{
+      if(![...speed.options].some(o=>Number(o.value)===video.playbackRate))
+        speed.add(new Option(video.playbackRate+'×',String(video.playbackRate)));
+      speed.value=String(video.playbackRate);
+    });
+    function ready(){
+      for(const b of tools.querySelectorAll('button'))b.disabled=video.readyState<1 || !!video.error;
+    }
+    for(const b of tools.querySelectorAll('button'))b.onclick=()=>{
+      video.pause();
+      const end=Number.isFinite(video.duration)?video.duration:Infinity;
+      video.currentTime=Math.max(0,Math.min(end,video.currentTime+Number(b.dataset.step)));
+    };
+    video.addEventListener('loadedmetadata',ready);
+    video.addEventListener('error',ready);
+    ready();
+    return tools;
+  }
   async function mount(region,owner,fallback='',review=null) {
     release();
     if (!region) return;
@@ -76,7 +101,7 @@ const FitnessClips=(()=>{
         openDialog('回看训练录像','');
         const video=element('video');video.src=url;video.controls=true;video.playsInline=true;
         video.style.cssText='width:100%;max-height:65vh;background:#000';
-        dialog.append(video);
+        dialog.append(video,playbackTools(video));
         if(review) review.open(row,video);
         dialog.addEventListener('close',()=>{video.pause();video.removeAttribute('src');video.load();},{once:true});
       };

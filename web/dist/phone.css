@@ -150,3 +150,15 @@ html[data-fitness-community] #main{padding-bottom:24px}
 .edit-active-set{background:none;border:0;min-height:44px;font:inherit;color:var(--lime);font-size:.9rem;padding:0;cursor:pointer}
 .next-set-fields .two{align-items:end}
 .exercise-tabs [aria-current=true]{scroll-margin-inline:12px}
+
+.clip-tools,.marker-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px 0}
+.clip-tools :is(select,button),.return-markers button{min-width:0;border:1px solid var(--line);border-radius:12px;background:#282b25;color:#f5f6f1;font:inherit;font-size:.9rem;font-weight:650;min-height:44px;padding:0 4px;cursor:pointer;font-variant-numeric:tabular-nums}
+.clip-tools select{text-align:center;padding-right:16px;appearance:none;background:#282b25 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%23ddd' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 8px center}
+.marker-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+.marker-actions button{color:var(--lime);background:#29311f;border-color:#455336}
+.clip-tools button:disabled,.return-markers button:disabled{color:var(--muted);background:none;border-color:var(--line)}
+.marker-list{display:flex;gap:8px;overflow-x:auto;position:relative}
+.marker-list>div{display:flex;flex:none;align-items:center;border-radius:12px;background:#292b26}
+.marker-list button{border:none;background:none;padding-inline:10px}
+.marker-list button:last-child{font-size:1.2rem;color:var(--muted);min-width:44px}
+.return-markers small{display:block;color:var(--muted);font-size:.86rem;line-height:1.55;margin-top:6px}
