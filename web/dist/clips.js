@@ -93,7 +93,7 @@ const FitnessClips=(()=>{
       }
     };
   }
-  function playbackTools(video){
+  function playbackTools(video,bounds=null){
     const tools=element('div',null,'clip-tools');
     tools.innerHTML='<button type="button" data-step="-0.25" aria-label="后退 0.25 秒">−0.25 秒</button>'+
       '<select aria-label="播放速度"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>原速</option></select>'+
@@ -110,14 +110,134 @@ const FitnessClips=(()=>{
     }
     for(const b of tools.querySelectorAll('button'))b.onclick=()=>{
       video.pause();
-      const end=Number.isFinite(video.duration)?video.duration:Infinity;
-      video.currentTime=Math.max(0,Math.min(end,video.currentTime+Number(b.dataset.step)));
+      const [start,end]=bounds?bounds():[0,Number.isFinite(video.duration)?video.duration:Infinity];
+      video.currentTime=Math.max(start,Math.min(end,video.currentTime+Number(b.dataset.step)));
     };
     video.addEventListener('loadedmetadata',ready);
     video.addEventListener('error',ready);
     ready();
     return tools;
   }
+  // Manual marks only delimit return-to-return intervals. They cannot tell us
+  // how much of each interval was spent moving or resting.
+  function returnIntervals(entry){
+    const marks=entry?.returnMarksMs,range=entry?.reviewRangeMs;
+    if(!Array.isArray(marks)||marks.length<2||marks.length>999)return null;
+    if(range!=null&&(!Array.isArray(range)||range.length!==2||!range.every(Number.isSafeInteger)||
+       range[0]<0||range[1]-range[0]<500))return null;
+    if(marks.some((t,i)=>!Number.isSafeInteger(t)||t<0||(i>0&&t<=marks[i-1])))return null;
+    const points=marks.map((t,i)=>({t,index:i+1})).filter(({t})=>!range||(range[0]<=t&&t<=range[1]));
+    if(points.length<2)return null;
+    if(points.length!==entry.amount)return {warning:'标记数和记录次数不同，请回看核对后再比较间隔。'};
+    const pairs=points.slice(1).map(({t,index},i)=>({index,from:points[i].t,to:t,ms:t-points[i].t}));
+    if(pairs.some(p=>p.ms<500))return {warning:'有两个回位标记相隔不到 0.5 秒，请回看确认是否重复标记。'};
+    const sorted=pairs.map(p=>p.ms).sort((a,b)=>a-b);
+    const median=(sorted[Math.floor((pairs.length-1)/2)]+sorted[Math.floor(pairs.length/2)])/2;
+    return {pairs,median,max:sorted.at(-1),min:sorted[0],excerpt:!!range};
+  }
+  const intervalSeconds=ms=>(Math.round(ms/100)/10).toFixed(1)+' 秒';
+  const intervalLabel=p=>'第 '+(p.index-1)+'–'+p.index+' 次';
+  function intervalRows(info,select){
+    const list=element('div',null,'timing-rows');
+    for(const [i,pair] of info.pairs.entries()){
+      const button=element('button');button.type='button';
+      button.setAttribute('aria-label','回看'+intervalLabel(pair)+'回位之间的 '+intervalSeconds(pair.ms));
+      const track=element('span',null,'timing-track');
+      track.setAttribute('aria-hidden','true');
+      track.style.setProperty('--width',100*pair.ms/info.max+'%');
+      track.style.setProperty('--median',100*info.median/info.max+'%');
+      button.append(element('span',intervalLabel(pair)),track,element('span',intervalSeconds(pair.ms)));
+      button.onclick=()=>select(i);
+      list.append(button);
+    }
+    return list;
+  }
+  function intervalPanel(record,url){
+    const info=returnIntervals(record);
+    if(!info)return null;
+    if(info.warning)return element('small',info.warning,'muted timing-warning');
+    const panel=element('section',null,'timing-panel');
+    const heading=element('div',null,'timing-heading');
+    heading.append(element('strong',info.excerpt?'选段回位间隔':'回位间隔'),
+      element('span',(info.pairs.length===1?'间隔 ':'中位 ')+intervalSeconds(info.median)));
+    const high=info.pairs.findIndex(p=>p.ms===info.max);
+    const summary=info.pairs.length===1?'点下方回看两次标记之间的画面。':
+      info.max-info.min>=500?intervalLabel(info.pairs[high])+'之间间隔最长，比最短多 '+intervalSeconds(info.max-info.min)+'。':
+      info.max===info.min?info.pairs.length+' 段间隔相同。':'最长和最短间隔相差不到 0.5 秒。';
+    const rows=intervalRows(info,i=>playInterval(url,info,i));
+    if(info.max-info.min>=500)rows.children[high].classList.add('timing-high');
+    panel.append(heading,element('span',summary),rows,element('small','手动标记间隔含停留时间。竖线表示中位数，点一行循环回看。','muted'));
+    return panel;
+  }
+
+  function playInterval(url,info,selected){
+    openDialog('回位间隔','');
+    const video=element('video');video.playsInline=true;video.muted=true;
+    video.className='timing-video';video.preload='auto';
+    const controls=playbackTools(video,()=>[info.pairs[selected].from/1000,info.pairs[selected].to/1000]);
+    const panel=element('section',null,'timing-panel timing-review');
+    const label=element('strong'),repeat=element('button','循环回看','button primary compact');
+    repeat.type='button';repeat.disabled=true;
+    const head=element('div',null,'timing-heading');
+    const note=element('small','间隔包含停留时间。切换回看区间不会改变训练记录。','muted');
+    head.append(label,repeat);
+    const rows=intervalRows(info,i=>choose(i));
+    panel.append(head,rows,note);
+    dialog.append(video,controls,panel);
+    let raf=0,playing=false,version=0;
+    function pause(){
+      playing=false;version++;cancelAnimationFrame(raf);
+      repeat.textContent='循环回看';repeat.setAttribute('aria-pressed','false');
+      video.pause();
+    }
+    function play(){
+      const current=version;
+      video.play().catch(()=>{
+        if(current!==version||!dialog.open)return;
+        pause();note.textContent='播放暂停，请点「循环回看」重试。';
+      });
+    }
+    function advance(){
+      if(!playing||!dialog.open||!video.isConnected){pause();return;}
+      const pair=info.pairs[selected];
+      if(!video.seeking&&(video.ended||video.currentTime*1000>=pair.to||video.currentTime*1000<pair.from-5)){
+        video.currentTime=pair.from/1000;
+        if(video.paused)play();
+      }
+      raf=requestAnimationFrame(advance);
+    }
+    function start(){
+      if(playing||repeat.disabled)return;
+      const pair=info.pairs[selected];
+      if(video.currentTime*1000<pair.from||video.currentTime*1000>=pair.to-5)video.currentTime=pair.from/1000;
+      playing=true;repeat.textContent='暂停';repeat.setAttribute('aria-pressed','true');
+      play();advance();
+    }
+    function choose(i){
+      pause();selected=i;
+      const pair=info.pairs[i];
+      label.textContent=intervalLabel(pair)+' · '+intervalSeconds(pair.ms);
+      Array.from(rows.children).forEach((button,k)=>button.setAttribute('aria-pressed',String(i===k)));
+      rows.scrollTop=rows.children[i].offsetTop-Math.max(0,(rows.clientHeight-rows.children[i].offsetHeight)/2);
+      repeat.disabled=video.readyState<1||!!video.error||(Number.isFinite(video.duration)&&pair.to>Math.round(video.duration*1000));
+      if(repeat.disabled){note.textContent='无法读取这段时间，请关闭后用「回看」核对原片。';return;}
+      video.currentTime=pair.from/1000;
+      if(!document.hidden)start();
+    }
+    repeat.onclick=()=>playing?pause():start();
+    controls.addEventListener('click',event=>{if(event.target.closest('[data-step]'))pause();},true);
+    video.addEventListener('loadedmetadata',()=>{if(dialog.open&&video.isConnected)choose(selected);},{once:true});
+    video.addEventListener('pause',()=>{if(!video.ended&&playing&&video.paused)pause();});
+    video.addEventListener('error',()=>{pause();repeat.disabled=true;note.textContent='无法播放这段录像，请检查本机文件。';});
+    function visibility(){if(document.hidden)pause();}
+    document.addEventListener('visibilitychange',visibility);
+    dialog.addEventListener('close',()=>{
+      document.removeEventListener('visibilitychange',visibility);
+      pause();video.removeAttribute('src');video.load();
+    },{once:true});
+    video.src=url;
+  }
+
   async function mount(region,owner,fallback='',review=null) {
     release();
     if (!region) return;
@@ -174,6 +294,8 @@ const FitnessClips=(()=>{
       const linked=review?.linked(row.id);
       if(linked)group.append(element('small','已计入 · '+linked.name+' '+linked.amount+' 次','clip-linked'));
       else if(review)group.append(element('small','回看后可核对次数并记组','muted'));
+      const timing=intervalPanel(linked,url);
+      if(timing)group.append(timing);
       group.append(actions);section.append(group);
     }
     region.append(section);
