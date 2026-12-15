@@ -96,10 +96,89 @@ const FitnessWorkout = (() => {
   const maxAmountForUnit=unit=>unit==='秒'?3600:unit==='分钟'?240:999;
   const maxAmount=name=>maxAmountForUnit(unitFor(name));
 
+  const restOptions=[0,30,60,90,120,180];
+  const restPreference='fitness-rest-seconds-v1';
+  function restSeconds(){
+    if(restOptions.includes(draft?.restSeconds))return draft.restSeconds;
+    try{
+      const saved=localStorage.getItem(restPreference);
+      if(saved!==null && restOptions.includes(Number(saved)))return Number(saved);
+    }catch{}
+    return 90;
+  }
+  function restControls(unit){
+    const latest=draft.lastSet;
+    const canUndo=latest && draft.entries[latest.index]?.name===latest.name && draft.entries[draft.selected]?.name===latest.name;
+    return '<div class="rest-tools">'+
+      (unit==='次'?'<label>组间休息<select id="rest-seconds" aria-label="组间休息">'+
+        restOptions.map(s=>'<option value="'+s+'" '+(s===restSeconds()?'selected':'')+'>'+(s?s+' 秒':'关闭')+'</option>').join('')+'</select></label>':'')+
+      (canUndo?'<button type="button" class="undo-last" id="undo-set" aria-label="撤销上一组，'+escape(latest.name)+'">撤销上一组</button>':'')+
+      '</div><div class="rest-clock" id="rest-clock" hidden><div class="rest-time"><span role="timer"></span><small>组间休息</small></div>'+
+      '<button type="button" data-rest="-15" aria-label="本次休息减少 15 秒">−15</button>'+
+      '<button type="button" data-rest="15" aria-label="本次休息增加 15 秒">+15</button>'+
+      '<button type="button" data-rest="0">跳过</button></div>';
+  }
+  let restTick;
+  function updateRest(){
+    clearTimeout(restTick);
+    const clock=document.getElementById('rest-clock');
+    if(!clock || !draft)return;
+    const remaining=(draft.restEndsAt||0)-Date.now();
+    if(!clock.hidden && draft.restEndsAt && remaining<=0 && !document.hidden && !dialog.open)alertText('休息结束');
+    clock.hidden=!(remaining>0);
+    if(clock.hidden || document.hidden)return;
+    const seconds=Math.ceil(remaining/1000);
+    clock.querySelector('[role=timer]').textContent=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+    // Update just the clock. Never replace or autosave an input on a tick.
+    restTick=setTimeout(updateRest,(remaining-1)%1000+1);
+  }
+  document.addEventListener('visibilitychange',updateRest);
+  window.addEventListener('pageshow',updateRest);
+  function mountRest(form){
+    const settings=form.querySelector('#rest-seconds');
+    if(settings)settings.onchange=()=>{
+      const seconds=Number(settings.value),prior=restSeconds(),now=Date.now();
+      if(!form.isConnected || !restOptions.includes(seconds))return;
+      const adjusted=draft.restEndsAt+(seconds-prior)*1000;
+      draft.restEndsAt=seconds && draft.restEndsAt>now && adjusted>now?adjusted:null;
+      draft.restSeconds=seconds;
+      if(!save(draftKey,draft))return;
+      try{localStorage.setItem(restPreference,String(seconds));}catch{alertText('休息设置只对本次训练有效。');}
+      updateRest();
+    };
+    for(const control of form.querySelectorAll('[data-rest]'))control.onclick=()=>{
+      const now=Date.now(),delta=Number(control.dataset.rest);
+      if(!form.isConnected || !(draft.restEndsAt>now)){updateRest();return;}
+      const adjusted=draft.restEndsAt+delta*1000;
+      draft.restEndsAt=delta && adjusted>now?adjusted:null;
+      if(save(draftKey,draft))updateRest();
+    };
+    const undo=form.querySelector('#undo-set');
+    if(undo)undo.onclick=()=>{
+      if(!form.isConnected || !draft.lastSet)return;
+      const {index,name,created}=draft.lastSet,entry=draft.entries[index];
+      if(entry?.name!==name || !(Number(entry.sets)>0))return;
+      entry.sets=String(Number(entry.sets)-1);
+      if(entry.sets==='0'){
+        if(created && !entry.pendingSet && draft.entries.length>1){
+          draft.entries.splice(index,1);
+          if(draft.selected===index)draft.selected=Math.max(0,draft.entries.map(e=>e.name).lastIndexOf(name));
+          else if(draft.selected>index)draft.selected--;
+        }else{
+          entry.untouched=true;
+        }
+      }
+      delete draft.lastSet;
+      draft.restEndsAt=null;
+      if(save(draftKey,draft)){render();alertText('已撤销上一组 · '+name);}
+    };
+    updateRest();
+  }
+
   function saveNewDraft(name,entries,details) {
     const next={
       id:globalThis.crypto?.randomUUID?.() || String(Date.now())+'-'+Math.random().toString(36).slice(2),
-      name,date:dayKey(new Date()),startedAt:new Date().toISOString(),entries,selected:0,...details
+      restSeconds:restSeconds(),name,date:dayKey(new Date()),startedAt:new Date().toISOString(),entries,selected:0,...details
     };
     if(!save(draftKey,next))return false;
     draft=next;
@@ -205,12 +284,14 @@ const FitnessWorkout = (() => {
       (hasMultiple?'<button type="button" id="remove-exercise" class="button quiet compact">'+(names.filter(n=>n===row.name).length>1?'移除这批记录':'移除此动作')+'</button>':'')+'</div>'+tabs+
       (target?'<p class="muted">'+(draft.repeatFrom?'参考 '+escape(draft.repeatFrom.date)+' · ':'开练时的计划 · ')+escape(target.sets)+' 组 × '+escape(target.amount)+' '+escape(unit)+(target.kg!=null && target.kg!==''?' · '+escape(target.kg)+' kg':'')+'</p>':'')+
       '<label>训练动作<select name="exercise">'+options+'</select></label>'+
-      '<strong id="recorded-summary">本动作已记 '+setCount+' 组</strong>'+
+      '<div class="set-heading"><strong id="recorded-summary">本动作已记 '+setCount+' 组</strong>'+
+      '<button type="button" class="edit-active-set" '+(setCount?'':'hidden')+'>逐组更正</button></div>'+
       (recent?'<p class="muted">上一组 · '+escape(recent.amount)+' '+escape(unit)+(unit==='次' && recent.kg!=null && recent.kg!==''?' · '+escape(recent.kg)+' kg':'')+'</p>':'')+
       '<fieldset class="next-set-fields"><legend>第 '+(setCount+1)+' 组</legend><div class="two">'+
       '<label>'+(unit==='次'?'本组次数':'本组时长（'+escape(unit)+'）')+'<input form="next-set" name="nextAmount" type="number" inputmode="numeric" min="1" max="'+maxAmount(row.name)+'" step="1" required value="'+escape(next.amount)+'"></label>'+
-      (unit==='次'?'<label>本组重量（kg，选填）<input form="next-set" name="nextKg" type="number" inputmode="decimal" min="0" max="1000" step="any" value="'+escape(weight)+'"></label>':'')+
+      (unit==='次'?'<label>重量（kg）<input form="next-set" placeholder="选填" name="nextKg" type="number" inputmode="decimal" min="0" max="1000" step="any" value="'+escape(weight)+'"></label>':'')+
       '</div><button type="submit" form="next-set" class="button primary" id="record-set">记一组</button></fieldset>'+
+      restControls(unit)+
       '<details id="batch-set"><summary>批量填写或更正这批记录</summary><div class="two">'+
       '<label>这批组数<input name="sets" type="number" inputmode="numeric" min="0" max="99" step="1" required value="'+escape(row.sets)+'"></label>'+
       '<label>每组'+(unit==='次'?'次数':'时长（'+unit+'）')+'<input name="amount" type="number" inputmode="numeric" min="1" max="'+maxAmount(row.name)+'" step="1" required value="'+escape(row.amount)+'"></label></div>'+
@@ -241,6 +322,9 @@ const FitnessWorkout = (() => {
     if (!form || !current()) return;
     const row=draft.entries[draft.selected];
     const fields=form.elements;
+    mountRest(form);
+    const tab=form.querySelector('.exercise-tabs [aria-current=true]');
+    if(tab)tab.parentElement.scrollLeft=tab.offsetLeft-tab.parentElement.offsetLeft-12;
     function sync() {
       row.sets=fields.sets.value;
       row.amount=fields.amount.value;
@@ -281,7 +365,7 @@ const FitnessWorkout = (() => {
       return {amount:nextFields.nextAmount.value,kg:nextFields.nextKg?.value??''};
     }
     function appendSet(amount,kg){
-      const name=row.name;
+      const name=row.name, previousLength=draft.entries.length;
       const last=draft.entries.filter(e=>e.name===name && Number(e.sets)>0).at(-1);
       const sameLoad=unitFor(name)!=='次' || ((row.kg??'')==='' ? kg==='' : kg!=='' && Number(row.kg)===Number(kg));
       delete row.pendingSet;
@@ -296,6 +380,9 @@ const FitnessWorkout = (() => {
         draft.entries.push(entry);
         draft.selected=draft.entries.length-1;
       }
+      draft.lastSet={index:draft.selected,name,created:draft.entries.length>previousLength};
+      const duration=restSeconds();
+      draft.restEndsAt=unitFor(name)==='次' && duration>0?Date.now()+duration*1000:null;
       if(save(draftKey,draft)){render();alertText('已记录一组');}
     }
     nextForm.onsubmit=event=>{
@@ -312,14 +399,23 @@ const FitnessWorkout = (() => {
       }
       if([fields.sets,fields.amount,fields.kg].includes(event.target)){
         row.untouched=false;
+        if(event.target===fields.sets && draft.lastSet?.index===draft.selected){
+          delete draft.lastSet;
+          form.querySelector('#undo-set')?.remove();
+          if(!Number(fields.sets.value)){draft.restEndsAt=null;updateRest();}
+        }
         sync();
         const count=draft?.entries.filter(e=>e.name===row.name).reduce((n,e)=>n+(Number(e.sets)||0),0);
         const summary=form.querySelector('#recorded-summary');
         if(form.isConnected && summary){
           summary.textContent='本动作已记 '+count+' 组';
+          form.querySelector('.edit-active-set').hidden=!(count>0);
           form.querySelector('.next-set-fields legend').textContent='第 '+(count+1)+' 组';
         }
       }
+    };
+    form.querySelector('.edit-active-set').onclick=()=>{
+      if(form.reportValidity() && sync())editRecordedSets(row.name);
     };
     const batch=form.querySelector('#batch-set');
     batch.ontoggle=()=>{
@@ -365,11 +461,23 @@ const FitnessWorkout = (() => {
       openMovementLibrary();
     };
     const remove=form.querySelector('#remove-exercise');
-    if (remove) remove.onclick=()=>{
+    function removeSelected(){
+      if(!form.isConnected || current()?.entries[draft.selected]!==row){
+        alertText('训练已更新，请重新选择动作。');return;
+      }
+      if(draft.lastSet?.index===draft.selected){delete draft.lastSet;draft.restEndsAt=null;}
+      else if(draft.lastSet?.index>draft.selected)draft.lastSet.index--;
       draft.entries.splice(draft.selected,1);
       draft.selected=Math.min(draft.selected,draft.entries.length-1);
-      save(draftKey,draft);
-      render();
+      if(save(draftKey,draft))render();
+    }
+    if(remove)remove.onclick=()=>{
+      if(!(Number(row.sets)>0) && !row.pendingSet){removeSelected();return;}
+      const count=Number(row.sets);
+      const detail=(count>0?'已记 '+count+' 组':'')+(row.pendingSet?(count>0?'，另有':'')+'一组未提交':'');
+      openDialog('移除这批记录？','<p>'+escape(row.name)+' · '+detail+'。移除后无法恢复，其他记录会保留。</p>'+
+        '<div class="actions">'+button('保留记录','close','quiet')+'<button type="button" class="button primary" id="confirm-remove">确认移除</button></div>');
+      dialog.querySelector('#confirm-remove').onclick=()=>{dialog.close();removeSelected();};
     };
     const cameraButton=form.querySelector('#workout-camera');
     if(cameraButton)cameraButton.onclick=()=>{
@@ -727,7 +835,7 @@ const FitnessWorkout = (() => {
     return '<details class="history-visit"><summary>逐组记录</summary>'+groups+'</details>';
   }
 
-  function openSetCorrection(log,index) {
+  function correctionForm(log,index,submit) {
     const entry=log.entries?.[index];
     if(!entry || !['次','秒','分钟'].includes(entry.unit) || !log.id)return;
     const limit=maxAmountForUnit(entry.unit),number=Number(entry.sets),reps=entry.unit==='次';
@@ -750,6 +858,60 @@ const FitnessWorkout = (() => {
       const value=form.elements.kg?.value;
       const kg=reps && value!==''?Number(value):null;
       if(kg!==null && (!Number.isFinite(kg)||kg<0||kg>1000))return;
+      const groups=[
+        ...(offset>0?[{...entry,sets:offset}]:[]),
+        {...entry,sets:1,amount,kg},
+        ...(number-offset>1?[{...entry,sets:number-offset-1}]:[])
+      ];
+      submit(groups,notice);
+    };
+  }
+
+  function editRecordedSets(name){
+    const unit=unitFor(name),source=draft,snapshot=draftSnapshot;
+    const entries=source.entries.map(e=>({...e,unit:unitFor(e.name)}));
+    let count=0;
+    const rows=entries.map((entry,i)=>{
+      if(entry.name!==name || !(Number(entry.sets)>0))return '';
+      const first=count+1;
+      count+=Number(entry.sets);
+      const label='第 '+(first===count?first:first+'–'+count)+' 组';
+      return '<div class="history-set"><span>'+label+' · '+escape(entry.amount)+' '+unit+
+        (unit==='次' && entry.kg!=null && entry.kg!==''?' · '+escape(entry.kg)+' kg':'')+'</span>'+
+        '<button type="button" class="button quiet compact" data-correct-active="'+i+'">更正一组</button></div>';
+    }).join('');
+    openDialog(name+' · 已记 '+count+' 组','<div class="vspace">'+rows+'</div>');
+    const matches=()=>current()===source && draftSnapshot===snapshot;
+    for(const control of dialog.querySelectorAll('[data-correct-active]'))control.onclick=()=>{
+      if(!matches()){dialog.close();alertText('训练已更新，请重新选择。');return;}
+      const index=Number(control.dataset.correctActive);
+      correctionForm({id:source.id,entries},index,(groups,notice)=>{
+        if(!matches()){notice.textContent='训练已更新，请关闭后重新选择。';return;}
+        // Keep the user's unsaved next set on just one batch after a split.
+        const pending=source.entries[index].pendingSet;
+        const parts=groups.map(g=>{
+          const part={...g,sets:String(g.sets),amount:String(g.amount),kg:g.kg==null?'':String(g.kg),untouched:false};
+          delete part.pendingSet;
+          return part;
+        });
+        if(pending)parts.at(-1).pendingSet=pending;
+        const next={...source,entries:[...source.entries]};
+        next.entries.splice(index,1,...parts);
+        const shift=parts.length-1;
+        if(next.selected>=index)next.selected+=shift;
+        if(next.lastSet?.index>=index){
+          const last=next.lastSet;
+          next.lastSet={...last,index:last.index+shift,created:last.created || (last.index===index && shift>0)};
+        }
+        if(!save(draftKey,next)){dialog.close();return;}
+        draft=next;
+        dialog.close();render();alertText('已更正这一组');
+      });
+    };
+  }
+
+  function openSetCorrection(log,index) {
+    correctionForm(log,index,(groups,notice)=>{
       try {data={...defaults,...JSON.parse(localStorage.getItem(storageKey)||'{}')};}
       catch {notice.textContent='暂时无法读取本机训练记录。';return;}
       const latest=data.logs.find(item=>item.id===log.id);
@@ -757,18 +919,13 @@ const FitnessWorkout = (() => {
         notice.textContent='这条训练记录已更新，请关闭后重新选择要更正的组。';
         return;
       }
-      const groups=[
-        ...(offset>0?[{...entry,sets:offset}]:[]),
-        {...entry,sets:1,amount,kg},
-        ...(number-offset>1?[{...entry,sets:number-offset-1}]:[])
-      ];
       const entries=[...latest.entries.slice(0,index),...groups,...latest.entries.slice(index+1)];
       const updated={...latest,...workoutTotals(entries),entries};
       if(!persist({...data,logs:data.logs.map(item=>item.id===updated.id?updated:item)}))return;
       selectedResult=updated;
       dialog.close();
       alertText('已保存更正');
-    };
+    });
     dialog.addEventListener('close',()=>{if(page()==='result')render();},{once:true});
   }
 

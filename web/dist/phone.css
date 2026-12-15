@@ -130,3 +130,23 @@ html[data-fitness-community] #main{padding-bottom:24px}
 .next-set-fields .button{width:100%;margin-top:.75rem}
 #batch-set summary{min-height:44px;align-content:center;cursor:pointer}
 #batch-set[open] .two{margin:.4rem 0}
+
+.rest-tools,.form .rest-tools label{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rest-tools{justify-content:space-between}
+.rest-tools:empty,.rest-clock[hidden]{display:none}
+.form .rest-tools label{color:var(--muted);font-size:.9rem}
+.form .rest-tools select{min-height:44px;width:auto;padding:7px 26px 7px 10px;font-size:.95rem}
+.undo-last,.rest-clock button{border:0;min-height:44px;padding:0 6px;color:inherit;background:transparent;font:inherit;font-size:.9rem;cursor:pointer}
+.undo-last{color:var(--muted)}
+.rest-clock{display:grid;grid-template-columns:minmax(0,1fr) 48px 48px 48px;gap:6px;align-items:center;padding:10px 12px;border-radius:14px;background:#262e1c}
+.rest-clock button{font-size:1rem;border-radius:11px;background:#3b452e;font-weight:650}
+.rest-clock button:last-child{background:none;font-size:.87rem;color:var(--lime)}
+.rest-time{display:grid;gap:3px}
+.rest-time [role=timer]{font-size:1.65rem;line-height:1.1;letter-spacing:-.04em;font-weight:750;color:var(--lime);font-variant-numeric:tabular-nums}
+.rest-time small{font-size:.8rem;color:#cddabe}
+@container(max-width:360px){.rest-clock{padding:10px 8px;gap:4px;grid-template-columns:minmax(0,1fr) 44px 44px 44px}.form .rest-tools label,.undo-last{font-size:.875rem}.form .rest-tools select{padding-left:6px}.rest-tools{gap:4px}}
+
+.set-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.edit-active-set{background:none;border:0;min-height:44px;font:inherit;color:var(--lime);font-size:.9rem;padding:0;cursor:pointer}
+.next-set-fields .two{align-items:end}
+.exercise-tabs [aria-current=true]{scroll-margin-inline:12px}
