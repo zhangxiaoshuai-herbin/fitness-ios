@@ -6,6 +6,32 @@ import XCTest
 #endif
 
 final class RecordedMotionTests: XCTestCase {
+    func testSingleAngleSpikeDoesNotCountOrPolluteOtherCycles() throws {
+        func check(_ values: [Double]) -> MotionReview {
+            var track = BilateralMovementTrack()
+            for (i, angle) in values.enumerated() {
+                let sample = LimbSample(angle: angle, score: 0.95)
+                track.add(left: sample, right: sample, at: Double(i) / 8)
+            }
+            return track.review(start: 0, end: Double(values.count - 1) / 8,
+                                samples: values.count, stop: nil, processingSeconds: 0)
+        }
+        let mixed = check([165, 135, 88, 125, 130, 165, 165, 126, 95, 85, 130, 160])
+        XCTAssertEqual(mixed.completions, [1.375])
+        XCTAssertEqual(mixed.unconfirmedBendTime, 0.25)
+        XCTAssertEqual(mixed.reviewLink.time, 0)
+        XCTAssertTrue(mixed.needsCoverageReview)
+        XCTAssertTrue(mixed.headline.contains("待核对"))
+        let real = check([160, 110, 99, 120, 165, 155, 95, 114, 140, 160])
+        XCTAssertEqual(real.completions, [0.5, 1.125])
+        XCTAssertNil(real.unconfirmedBendTime)
+        XCTAssertNotNil(real.comparableTempo(confirmed: 2))
+        let isolated = check([160, 98, 130, 160, 160, 130, 100, 135, 160])
+        XCTAssertEqual(isolated.completions, [])
+        XCTAssertEqual(isolated.unconfirmedBendTime, 0.125)
+        XCTAssertNil(isolated.comparableTempo(confirmed: nil))
+    }
+
     func testSelectedWindowBoundsBothTrackersWithoutRewritingTheMovie() async throws {
         let cases: [(String, GymStation, CGPoint, Double, Double, ClosedRange<Double>)] = [
             ("squat-observed", .rack, CGPoint(x: 0.55, y: 0.57), 0.5, 4.75, 2.75...3.75),
@@ -246,6 +272,14 @@ final class RecordedMotionTests: XCTestCase {
                 let observed = [1.50, 3.38, 5.25]
                 XCTAssertEqual(rep.frame.time, observed[rep.index], accuracy: 0.38, "应接近人工复核的卧推低位")
             }
+        }
+        if ["squat-observed", "bench-observed", "pushup-observed", "pulldown-observed"].contains(name) {
+            let observed = try XCTUnwrap(review.comparableTempo(confirmed: nil), "清晰侧拍应可以逐次比较往返用时")
+            XCTAssertEqual(observed.cycles.count, completionWindows.count)
+            XCTAssertNil(review.unconfirmedBendTime)
+            let total = observed.durations.reduce(0, +)
+            XCTAssertLessThanOrEqual(total, review.end - review.start)
+            print("FITNESS_TEMPO \(name) durations=\(observed.durations) median=\(observed.median) spread=\(observed.spread)")
         }
         let diagnostics = XCTAttachment(string: steps.joined(separator: "\n"))
         diagnostics.name = name + "-tracking.txt"

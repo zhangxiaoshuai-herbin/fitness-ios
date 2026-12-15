@@ -317,6 +317,7 @@ struct MotionReview: Codable, Equatable {
     var longestJointGap: Double?
     var longestJointGapStart: Double?
 
+    var unconfirmedBendTime: Double?
     var requestedStart: Double?
     var requestedEnd: Double?
 
@@ -332,12 +333,13 @@ struct MotionReview: Codable, Equatable {
         if stopReason?.countsDisagree == true { return ("回看整组核对次数", 0) }
         if interrupted { return ("回看跟踪中断处", max(start, end - 1)) }
         if let gap = jointGapRange { return ("回看关节不清处", max(start, gap.lowerBound - 1)) }
+        if let time = unconfirmedBendTime { return ("回看未计入的弯曲", max(start, time - 1)) }
         return ("回看分析片段", start)
     }
 
     var needsCoverageReview: Bool {
         guard samples > 0, !interrupted else { return false }
-        return Double(visibleSamples) / Double(samples) < 0.85 || (longestJointGap ?? 0) >= 0.375
+        return unconfirmedBendTime != nil || Double(visibleSamples) / Double(samples) < 0.85 || (longestJointGap ?? 0) >= 0.375
     }
 
     func playbackStart(for index: Int) -> Double {
@@ -366,16 +368,24 @@ struct MotionReview: Codable, Equatable {
         return [first]
     }
 
-    var tempo: (median: Double, shortest: Double, longest: Double, longestIndex: Int)? {
-        guard hasUsableCoverage, let cycles, cycles.count >= 2, cycles.count == completions.count else { return nil }
-        let durations = cycles.map { $0.end - $0.start }
-        guard durations.allSatisfy({ $0.isFinite && $0 > 0 }) else { return nil }
-        let sorted = durations.sorted()
-        let middle = sorted.count / 2
-        let median = sorted.count.isMultiple(of: 2) ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle]
-        let longest = sorted[sorted.count - 1]
-        guard let index = durations.firstIndex(of: longest) else { return nil }
-        return (median, sorted[0], longest, index)
+    var tempo: RepTempo? {
+        guard hasUsableCoverage, let cycles, cycles.count >= 2, cycles.count == completions.count,
+              start >= 0, end.isFinite, end >= start, visibleSamples <= samples else { return nil }
+        var previous = start
+        for (i, cycle) in cycles.enumerated() {
+            guard previous <= cycle.start, cycle.start < cycle.bent, cycle.bent < cycle.end,
+                  cycle.end == completions[i], cycle.end <= end else { return nil }
+            previous = cycle.end
+        }
+        return RepTempo(cycles: cycles)
+    }
+
+    // Incomplete tracking may still supply individual timestamps for manual playback,
+    // but cannot support a comparison across repetitions.
+    func comparableTempo(confirmed: Int?) -> RepTempo? {
+        guard !interrupted, stopReason == nil, !needsCoverageReview,
+              confirmed == nil || confirmed == completions.count else { return nil }
+        return tempo
     }
     var hasUsableCoverage: Bool {
         end - start >= 1 && samples > 0 && Double(visibleSamples)/Double(samples) >= 0.6
@@ -397,6 +407,36 @@ struct MotionReview: Codable, Equatable {
             return completions.isEmpty ? "选定起点之后未识别到完整往返" : "选定起点之后识别到 \(completions.count) 次，片头待核对"
         }
         return completions.isEmpty ? "所选片段未识别到完整往返" : "所选片段识别到 \(completions.count) 次完整往返"
+    }
+}
+
+struct RepTempo {
+    let cycles: [ObservedCycle]
+    let durations: [Double]
+    let median: Double
+    let shortestIndex: Int
+    let longestIndex: Int
+    var shortest: Double { durations[shortestIndex] }
+    var longest: Double { durations[longestIndex] }
+    var spread: Double { longest - shortest }
+
+    fileprivate init(cycles: [ObservedCycle]) {
+        self.cycles = cycles
+        let values = cycles.map { $0.end - $0.start }
+        durations = values
+        let sorted = values.sorted()
+        let middle = sorted.count / 2
+        median = sorted.count.isMultiple(of: 2) ? (sorted[middle-1] + sorted[middle]) / 2 : sorted[middle]
+        shortestIndex = values.firstIndex(of: sorted[0]) ?? 0
+        longestIndex = values.firstIndex(of: sorted[sorted.count-1]) ?? 0
+    }
+
+    // Four sampling intervals at 8 Hz. This is a replay prompt, not a form score.
+    var showsContrast: Bool { spread >= 0.5 - 0.000_001 }
+    var summary: String {
+        if !showsContrast { return "这 \(cycles.count) 次往返用时相差不到 0.5 秒" }
+        return "第 \(longestIndex + 1) 次比第 \(shortestIndex + 1) 次多用约 " +
+            String(format: "%.1f", spread) + " 秒"
     }
 }
 
@@ -478,21 +518,43 @@ struct MovementCycle {
     private var phase = Phase.seekingExtension
     private var bentAt = 0.0
     private var extendedAt = 0.0
+    private var previousNearBend: Double?
+    private var supportedBend = false
+    private(set) var unconfirmedBendTime: Double?
     private(set) var lastCompletion: ObservedCycle?
     mutating func add(angle: Double?, at time: Double) -> Bool {
         lastCompletion = nil
-        guard let angle, angle.isFinite else { phase = .seekingExtension; return false }
+        guard let angle, angle.isFinite, time.isFinite else {
+            phase = .seekingExtension
+            previousNearBend = nil
+            return false
+        }
+        let previous = previousNearBend
+        previousNearBend = angle <= 115 ? time : nil
         switch phase {
         case .seekingExtension:
             if angle >= 150 { phase = .extended; extendedAt = time }
         case .extended:
             if angle >= 150 { extendedAt = time }
-            if angle <= 105 { phase = .flexed; bentAt = time }
+            if angle <= 105 {
+                phase = .flexed
+                bentAt = time
+                supportedBend = previous.map { time > $0 && time - $0 <= 0.26 } ?? false
+            }
         case .flexed:
+            // The joint must approach or stay near the limit on another frame.
+            // A single low outlier then a slow return to extension is not enough.
+            if angle <= 115, time > bentAt, time - bentAt <= 0.26 { supportedBend = true }
+            if !supportedBend, angle <= 105, time - bentAt > 0.26 {
+                bentAt = time
+                supportedBend = previous.map { time > $0 && time - $0 <= 0.26 } ?? false
+            }
             if angle >= 150 {
                 phase = .extended
                 if time - bentAt >= 0.2 {
-                    lastCompletion = ObservedCycle(start: extendedAt, bent: bentAt, end: time)
+                    if supportedBend {
+                        lastCompletion = ObservedCycle(start: extendedAt, bent: bentAt, end: time)
+                    } else if unconfirmedBendTime == nil { unconfirmedBendTime = bentAt }
                 }
                 extendedAt = time
                 return lastCompletion != nil
@@ -506,6 +568,7 @@ struct MovementCycle {
 /// decides which track supplies the report, independently of its rep count.
 struct JointCycleTrack {
     private var counter = MovementCycle()
+    var unconfirmedBendTime: Double? { counter.unconfirmedBendTime }
     private var bend = BendObservation()
     private(set) var cycles: [ObservedCycle] = []
     private(set) var visible = 0
@@ -615,7 +678,8 @@ struct BilateralMovementTrack {
         return MotionReview(start: start, end: end, completions: cycles.map(\.end),
                             visibleSamples: side.visible, samples: samples, interrupted: reason != nil,
                             processingSeconds: processingSeconds, cycles: cycles, stopReason: reason,
-                            longestJointGap: side.longestGap, longestJointGapStart: side.longestGapStart)
+                            longestJointGap: side.longestGap, longestJointGapStart: side.longestGapStart,
+                            unconfirmedBendTime: side.unconfirmedBendTime)
     }
 }
 

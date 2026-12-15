@@ -74,7 +74,7 @@ struct WorkoutVideoReport {
 
         var reviewTarget: (label: String, time: Double)? {
             guard phase == .check, let motion = clip.review else { return nil }
-            if motion.interrupted || motion.stopReason != nil || motion.jointGapRange != nil {
+            if motion.interrupted || motion.stopReason != nil || motion.jointGapRange != nil || motion.unconfirmedBendTime != nil {
                 return motion.reviewLink
             }
             if motion.startsMidClip { return ("从片头核对次数", 0) }
