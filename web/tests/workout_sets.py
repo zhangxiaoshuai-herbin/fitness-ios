@@ -27,6 +27,9 @@ def check(url):
         page.get_by_text("本动作已记 1 组", exact=True).wait_for()
         field("nextAmount").fill("8")
         field("nextKg").fill("25.5")
+        page.locator(".focus-back").first.click()
+        page.get_by_text("站姿提踵 · 已记 1 组", exact=True).wait_for()
+        button("继续训练").click()
         page.reload()
         assert field("nextKg").input_value() == "25.5"
         assert field("nextAmount").input_value() == "8"
@@ -53,6 +56,9 @@ def check(url):
         assert actual == [("站姿提踵", 1, 10, 20), ("站姿提踵", 2, 8, 25.5),
                           ("平板支撑", 1, 30, None)], actual
 
+        page.goto(url.split("#")[0] + "#today")
+        page.get_by_text("完成 4 组 · 26 次 · 30 秒", exact=True).wait_for()
+        button("查看训练报告").click()
         button("按这次再练").click()
         button("记一组").click()
         page.locator('[data-entry="1"]').click()

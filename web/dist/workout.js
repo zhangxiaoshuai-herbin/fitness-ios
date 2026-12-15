@@ -280,10 +280,10 @@ const FitnessWorkout = (() => {
     const weight=next.kg??'';
     return '<section class="app-page workout-page">'+returnLink('today','返回今天')+
       head(escape(draft.name),'本次训练 · '+escape(draft.date))+
-      '<form id="workout-entry" class="form"><article class="panel vspace"><div class="section-heading"><h2>动作记录</h2>'+
+      '<form id="workout-entry" class="form"><article class="panel vspace"><div class="section-heading workout-caption"><h2>动作记录</h2>'+
       (hasMultiple?'<button type="button" id="remove-exercise" class="button quiet compact">'+(names.filter(n=>n===row.name).length>1?'移除这批记录':'移除此动作')+'</button>':'')+'</div>'+tabs+
       (target?'<p class="muted">'+(draft.repeatFrom?'参考 '+escape(draft.repeatFrom.date)+' · ':'开练时的计划 · ')+escape(target.sets)+' 组 × '+escape(target.amount)+' '+escape(unit)+(target.kg!=null && target.kg!==''?' · '+escape(target.kg)+' kg':'')+'</p>':'')+
-      '<label>训练动作<select name="exercise">'+options+'</select></label>'+
+      '<label class="workout-move"><span>训练动作</span><select name="exercise">'+options+'</select></label>'+
       '<div class="set-heading"><strong id="recorded-summary">本动作已记 '+setCount+' 组</strong>'+
       '<button type="button" class="edit-active-set" '+(setCount?'':'hidden')+'>逐组更正</button></div>'+
       (recent?'<p class="muted">上一组 · '+escape(recent.amount)+' '+escape(unit)+(unit==='次' && recent.kg!=null && recent.kg!==''?' · '+escape(recent.kg)+' kg':'')+'</p>':'')+
@@ -292,7 +292,7 @@ const FitnessWorkout = (() => {
       (unit==='次'?'<label>重量（kg）<input form="next-set" placeholder="选填" name="nextKg" type="number" inputmode="decimal" min="0" max="1000" step="any" value="'+escape(weight)+'"></label>':'')+
       '</div><button type="submit" form="next-set" class="button primary" id="record-set">记一组</button></fieldset>'+
       restControls(unit)+
-      '<details id="batch-set"><summary>批量填写或更正这批记录</summary><div class="two">'+
+      '<details id="batch-set"><summary>批量记组与更正</summary><div class="two">'+
       '<label>这批组数<input name="sets" type="number" inputmode="numeric" min="0" max="99" step="1" required value="'+escape(row.sets)+'"></label>'+
       '<label>每组'+(unit==='次'?'次数':'时长（'+unit+'）')+'<input name="amount" type="number" inputmode="numeric" min="1" max="'+maxAmount(row.name)+'" step="1" required value="'+escape(row.amount)+'"></label></div>'+
       (unit==='次'?'<label>这批每组重量（kg，选填）<input name="kg" type="number" inputmode="decimal" min="0" max="1000" step="any" value="'+escape(row.kg??'')+'"></label>':'')+
@@ -300,15 +300,15 @@ const FitnessWorkout = (() => {
       (visits.length?'<div class="workout-history"><p class="muted">上次第 '+Math.min(setCount+1,visits[0].dose.sets)+' 组 · '+
         escape(previous.amount)+' '+escape(unit)+(unit==='次' && previous.kg!=null && previous.kg!==''?' · '+escape(previous.kg)+' kg':'')+'</p>'+
         '<button type="button" id="workout-history" class="button quiet compact">查看动作历史（'+visits.length+' 次）</button></div>':'')+
-      '<p class="muted">'+escape(selectedExercise.cue)+'</p>'+
-      '<div class="actions"><button type="button" class="button quiet compact" id="add-exercise">添加动作</button>'+
+      '<p class="muted movement-cue">'+escape(selectedExercise.cue)+'</p>'+
+      '<div class="actions workout-aux"><button type="button" class="button quiet compact" id="add-exercise">添加动作</button>'+
       '<button type="button" class="button quiet compact" id="import-clip">从相册导入</button>'+
       '<input type="file" id="workout-file" accept="video/mp4,video/quicktime,video/webm,video/x-m4v,.mov,.m4v" hidden></div></article>'+
       '<div class="workout-actions actions">'+(shootingGuide(row.name)?'<button type="button" class="button quiet" id="workout-camera">拍摄这个动作</button>':'')+
       '<button type="submit" class="button primary">完成训练</button>'+
       '<button type="submit" class="button quiet" id="workout-video-only" formnovalidate hidden disabled>仅用录像完成</button></div></form><form id="next-set"></form>'+
       '<div id="workout-clip">'+clipLink(draft.id)+'</div><p class="muted">'+
-      (temporaryOnly?'当前进度仅保留在此标签页。':'已输入的组数和次数会保存在这个浏览器，关闭后可从「今天」继续。')+
+      (temporaryOnly?'当前进度仅保留在此标签页。':'自动保存在本机，回到「今天」可以接着练。')+
       '</p><button type="button" id="discard-workout" class="button quiet compact">放弃本次训练</button></section>';
   }
 
@@ -579,6 +579,14 @@ const FitnessWorkout = (() => {
     };
   }
 
+  function resumeSummary() {
+    const session=current();
+    if(!session)return '';
+    const name=session.entries[session.selected].name;
+    const sets=session.entries.filter(e=>e.name===name && valid(e)).reduce((n,e)=>n+Number(e.sets),0);
+    return sets?name+' · 已记 '+sets+' 组':'从'+name+'开始';
+  }
+
   function workoutTotals(entries) {
     const sum=unit=>entries.filter(entry=>entry?.unit===unit)
       .reduce((total,entry)=>total+Number(entry.sets)*Number(entry.amount),0);
@@ -823,7 +831,7 @@ const FitnessWorkout = (() => {
     const volume=entries.reduce((sum,e)=>sum+(e.unit==='次'?e.sets*e.amount*(e.kg||0):0),0);
     return '<section class="app-page result-page">'+back+head('训练报告',escape(log.date)+(log.capturedClips?' · 录像记录':' · 手动记录'),
       log.id && data.logs.includes(log) && repeatTargets(log)?button('按这次再练','repeat-workout','quiet compact'):'')+
-      '<article class="panel vspace"><h2>'+escape(log.name)+'</h2><div class="stats">'+(log.sets||!log.capturedClips?stat(log.sets,entries.some(e=>e.videoClipID)?'记录组数':'手记组数'):'')+
+      '<article class="panel vspace report-totals"><h2>'+escape(log.name)+'<svg class="finished-mark" viewBox="0 0 61 49" fill="none" aria-hidden="true"><path d="M47 8C31-2 11 9 7 22c-4 17 14 26 29 21 12-4 18-18 15-26M18 24l9 9C34 21 44 13 56 5" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg></h2><div class="stats">'+(log.sets||!log.capturedClips?stat(log.sets,entries.some(e=>e.videoClipID)?'记录组数':'手记组数'):'')+
       (log.capturedClips?stat(log.capturedClips,'录制段数'):'')+
       (log.total?stat(log.total,entries.some(e=>e.videoClipID)?'记录次数':'手记次数'):'')+(log.seconds?stat(log.seconds,'活动秒数'):'')+(log.minutes?stat(log.minutes,'活动分钟'):'')+
       '</div>'+(volume?'<p>已填负重的训练容量 · '+volume.toLocaleString('zh-CN',{maximumFractionDigits:2})+' kg</p>':'')+'</article>'+
@@ -1222,5 +1230,5 @@ const FitnessWorkout = (() => {
     else mountClips();
   });
 
-  return {start,addMovement,view,mount,mountClips,result,showResult,unit:unitFor,maxAmount,names:()=>catalog().map(e=>e.name),isActive:()=>!!current(),id:()=>current()?.id,name:()=>current()?.name};
+  return {start,addMovement,view,mount,mountClips,resumeSummary,result,showResult,unit:unitFor,maxAmount,names:()=>catalog().map(e=>e.name),isActive:()=>!!current(),id:()=>current()?.id,name:()=>current()?.name};
 })();

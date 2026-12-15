@@ -8,9 +8,11 @@ SwiftUI 原生工程，最低 iOS 17。使用哑光黑、石墨灰和荧光黄�
 - [网页版源码](web/)包含手机界面、社区和扫码工位服务。打开 `web/dist/index.html` 可预览本地界面。服务端构建与部署说明见 [Web README](web/README.md)。
 - [原生 iOS 源码](App/)使用仓库根目录的 [project.yml](project.yml) 生成 Xcode 工程，测试工作流见 [codemagic.yaml](codemagic.yaml)。
 
-网页版第 55 版对应仓库提交 [056b96f](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commit/056b96f)，原生 iOS 更新见 [App 提交记录](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commits/main/App)。用手机浏览器打开上方体验链接即可试用网页版。
+网页版第 56 版对应仓库提交 [1caf82d](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commit/1caf82d)，原生 iOS 更新见 [App 提交记录](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commits/main/App)。用手机浏览器打开上方体验链接即可试用网页版。
 
 首次使用网页版时，在「今天」点「帮我排课」，选每周可练日期、器械、时长和目标，再逐日预览和修改动作。已有安排可点「自己排课」。跳过设置也能直接开练。已有记录的用户从「计划 → 生成计划」进入。选填的身高和体重仅保存在当前浏览器，可在「我的 → 身体资料与高碳日」清除。
+
+网页版首页会随当天的安排和记录变化。休息日显示健身包上的猫。训练中可以查看当前动作和已记组数，点击「继续训练」接着记。练完后显示该次训练的组数、次数和计时，点击「查看训练报告」能回到对应记录。示例手记与用户发布的内容分开展示。
 
 ## 已实现
 
