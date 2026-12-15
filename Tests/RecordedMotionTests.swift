@@ -6,6 +6,39 @@ import XCTest
 #endif
 
 final class RecordedMotionTests: XCTestCase {
+    func testSameVideoCountsOnlyTheExplicitlySelectedLane() async throws {
+        let url = try XCTUnwrap(Bundle(for: RecordedMotionTests.self).url(forResource: "squat-two-lanes", withExtension: "mp4"))
+        let asset = AVURLAsset(url: url)
+        let duration = try await asset.load(.duration).seconds
+        let reader = ClipPoseReader(asset: asset, station: GymStation.rack.rawValue)
+        let seed = try await seedFrame(reader)
+        let people = seed.association
+        let lanes: [(CGFloat, [ClosedRange<Double>])] = [
+            (0.25, [2.75...3.75, 5.75...6.75]),
+            (0.75, [4.75...5.75])
+        ]
+        for (center, windows) in lanes {
+            let candidates = people.previewOrder.filter {
+                abs(people.torsos[$0].center.x - center) < 0.12 && people.isDistinct($0)
+            }
+            XCTAssertEqual(candidates.count, 1, "两侧都应有且只有一位可选训练者")
+            let index = try XCTUnwrap(candidates.first)
+            let selection = ClipAnalysisSelection(requestedTime: 0, frameTime: seed.time, torso: people.torsos[index])
+            let restored = try JSONDecoder().decode(ClipAnalysisSelection.self, from: JSONEncoder().encode(selection))
+            let worker = ClipPoseReader(asset: AVURLAsset(url: url), station: GymStation.rack.rawValue)
+            let review = try await worker.analyze(selection: restored, duration: duration) { _ in }
+            print("FITNESS_LANE x=\(center) returns=\(review.completions) end=\(review.end) stop=\(String(describing: review.stopReason))")
+            XCTAssertTrue(review.hasUsableCoverage)
+            XCTAssertFalse(review.needsCoverageReview)
+            XCTAssertFalse(review.interrupted)
+            XCTAssertGreaterThan(review.end, duration - 0.3)
+            XCTAssertEqual(review.completions.count, windows.count)
+            for (time, window) in zip(review.completions, windows) {
+                XCTAssertTrue(window.contains(time), "训练者 \(center) 的回位时间 \(time) 不在人工核对的 \(window) 内")
+            }
+        }
+    }
+
     func testMissingVideoIntervalPreservesOnlyRepetitionsBeforeTheCut() async throws {
         try await check("squat-frame-gap", station: .rack, target: CGPoint(x: 0.55, y: 0.57),
                         completionWindows: [2.75...3.75], interruptedAt: 3.75...4.05, expectedStop: .frameGap)

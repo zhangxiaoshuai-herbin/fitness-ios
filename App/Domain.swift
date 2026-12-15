@@ -665,6 +665,17 @@ struct PoseAssociation {
     let torsos: [TorsoLocation]
     let boxes: [CGRect]
 
+    // Detection order can change whenever Vision re-reads the image. Numbers
+    // describe only the current preview, never a persistent identity.
+    var previewOrder: [Int] {
+        torsos.indices.sorted { left, right in
+            let a = torsos[left].center, b = torsos[right].center
+            if a.x != b.x { return a.x < b.x }
+            if a.y != b.y { return a.y > b.y }
+            return left < right
+        }
+    }
+
     func isDistinct(_ index: Int) -> Bool {
         guard boxes.count == torsos.count, boxes.indices.contains(index) else { return false }
         let target = boxes[index]

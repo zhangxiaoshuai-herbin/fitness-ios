@@ -176,6 +176,18 @@ final class PoseAssociationTests: XCTestCase {
                         boxes: centers.map { CGRect(x: $0 - width / 2, y: 0.4, width: width, height: 0.2) })
     }
 
+    func testPreviewNumbersAreSpatialButQueueTracksTheSelectedTorso() throws {
+        let preview = frame([0.76, 0.21, 0.51])
+        XCTAssertEqual(preview.previewOrder, [1, 2, 0])
+        let left = try XCTUnwrap(preview.previewOrder.first)
+        let saved = ClipAnalysisSelection(requestedTime: 0, frameTime: 0, torso: preview.torsos[left])
+        let reread = frame([0.51, 0.76, 0.21])
+        XCTAssertEqual(saved.selectedPerson(at: 0, in: reread), 2)
+        let crowded = frame([0.76, 0.21, 0.22], width: 0.12)
+        XCTAssertEqual(crowded.previewOrder.filter { crowded.isDistinct($0) }, [0])
+        XCTAssertNil(saved.selectedPerson(at: 0, in: crowded))
+    }
+
     func testSavedSelectionMatchesOnlyTheSameFrameAndDistinctTorso() {
         let original = frame([0.40, 0.75])
         let selection = ClipAnalysisSelection(requestedTime: 0.5, frameTime: 0.53, torso: original.torsos[0])
