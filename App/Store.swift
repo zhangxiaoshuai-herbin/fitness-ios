@@ -214,7 +214,7 @@ final class FitnessStore: ObservableObject {
         guard !draft.sets.isEmpty || count > 0 else { return nil }
         let planned = draft.withinPlan && plan.session(on: draft.startedAt, today: draft.startedAt)?.id == draft.session.id
         let log = WorkoutLog(id: id, date: draft.startedAt, name: draft.session.name, sets: draft.sets,
-                             withinPlan: planned, capturedClips: count, finishedAt: now,
+                             withinPlan: planned, capturedClips: count, finishedAt: now, remainingMeals: remainingMeals(at: now),
                              plannedExercises: draft.plannedExercises, referenceDate: draft.referenceDate)
         let saved = mutate {
             $0.logs.insert(log, at: 0)
@@ -648,10 +648,17 @@ final class FitnessStore: ObservableObject {
         }
     }
 
+    func remainingMeals(at date: Date) -> [Meal] {
+        let current = Meal.current(at: date)
+        return Meal.allCases.drop(while: { $0 != current }).filter { eatenMeal($0, date: date) == nil }
+    }
+
     func trainingBeforeMeal(_ meal: Meal, on date: Date) -> WorkoutLog? {
         data.logs.first { log in
             guard let finish = log.finishedAt else { return false }
-            return Calendar.current.isDate(finish, inSameDayAs: date) && Meal.current(at: finish) == meal
+            guard Calendar.current.isDate(finish, inSameDayAs: date) else { return false }
+            if let remaining = log.remainingMeals { return remaining.first == meal }
+            return Meal.current(at: finish) == meal
         }
     }
 

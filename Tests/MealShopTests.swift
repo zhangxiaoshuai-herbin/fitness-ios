@@ -27,6 +27,33 @@ final class MealShopTests: XCTestCase {
         XCTAssertNil(MealShops.deliveryPage.query)
     }
     @MainActor
+    func testMealAfterWorkoutSkipsRecordedLunchAndKeepsItsOriginalSlot() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "state.json")
+        let store = FitnessStore(stateURL: url)
+        let noon = try XCTUnwrap(Calendar.current.date(bySettingHour: 12, minute: 30, second: 0, of: .now))
+        XCTAssertEqual(store.remainingMeals(at: noon), [.lunch, .dinner])
+        XCTAssertTrue(store.recordMeal(.lunch, date: noon, description: "牛肉面"))
+        XCTAssertEqual(store.remainingMeals(at: noon), [.dinner])
+        let draft = try XCTUnwrap(store.openWorkout(TrainingSession(name: "背部训练"), withinPlan: false))
+        XCTAssertTrue(store.addSet(SetRecord(exercise: "划船", reps: 8, kilograms: 20), to: draft.id, exerciseIndex: 0))
+        let finished = try XCTUnwrap(store.finishWorkout(draft.id, now: noon))
+        XCTAssertNil(store.trainingBeforeMeal(.lunch, on: noon))
+        XCTAssertTrue(store.recordMeal(.dinner, date: noon, description: "鸡腿饭"))
+        let restored = FitnessStore(stateURL: url)
+        XCTAssertTrue(restored.remainingMeals(at: noon).isEmpty)
+        XCTAssertEqual(restored.trainingBeforeMeal(.dinner, on: noon)?.id, finished.id)
+        let late = try XCTUnwrap(restored.openWorkout(TrainingSession(name: "拉伸"), withinPlan: false))
+        XCTAssertTrue(restored.addSet(SetRecord(exercise: "拉伸", reps: 1, kilograms: nil), to: late.id, exerciseIndex: 0))
+        XCTAssertEqual(restored.finishWorkout(late.id, now: noon)?.remainingMeals, [])
+        XCTAssertEqual(restored.trainingBeforeMeal(.dinner, on: noon)?.id, finished.id)
+        let nextDay = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: noon))
+        XCTAssertEqual(restored.remainingMeals(at: Calendar.current.startOfDay(for: nextDay)), Meal.allCases)
+        XCTAssertNil(restored.trainingBeforeMeal(.dinner, on: nextDay))
+    }
+
+    @MainActor
     func testEatenMealsAreExplicitAndSurviveChangedRecommendationsAndRelaunch() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

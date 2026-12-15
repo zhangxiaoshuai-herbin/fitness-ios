@@ -4,6 +4,7 @@ struct TodayView: View {
     @EnvironmentObject private var store: FitnessStore
     @Environment(\.scenePhase) private var scenePhase
     @Binding var selection: MainTab
+    @Binding var mealFocus: Meal?
     @State private var selectedDay = Date.now
     @State private var today = Date.now
     @State private var showCapture = false
@@ -31,7 +32,9 @@ struct TodayView: View {
             } label: {
                 Label("选择拍摄方式", systemImage: "viewfinder")
             }.buttonStyle(ActionButton(prominent: false))
-            mealCard
+            TimelineView(.everyMinute) { context in
+                mealCard(at: context.date)
+            }
             if let log = store.data.logs.first, !calendar.isDate(log.date, inSameDayAs: selectedDay) {
                 NavigationLink {
                     ReportView(log: log)
@@ -157,14 +160,24 @@ struct TodayView: View {
         showWorkout = true
     }
 
-    private var mealCard: some View {
-        let meal = Meal.current(at: today)
+    private func mealCard(at date: Date) -> some View {
+        let next = store.remainingMeals(at: date).first
         return Panel {
-            Label("这一餐 · " + meal.rawValue, systemImage: meal.icon).font(.subheadline).foregroundStyle(Ink.muted)
-            Text(store.selectedMeal(meal, date: today)?.name ?? "当前偏好下暂无示例餐品")
-                .font(.title3.bold())
-            Button("打开饮食") { selection = .food }
-                .buttonStyle(ActionButton(prominent: false))
+            if let meal = next {
+                let afterTraining = store.trainingBeforeMeal(meal, on: date) != nil
+                Label((afterTraining ? "练后这餐 · " : "下一餐 · ") + meal.rawValue, systemImage: meal.icon)
+                    .font(.subheadline).foregroundStyle(Ink.muted)
+                Text(store.selectedMeal(meal, date: date)?.name ?? "当前偏好下暂无示例餐品")
+                    .font(.title3.bold())
+            } else {
+                Label("今天的晚餐已记录", systemImage: "checkmark.circle")
+                    .font(.headline)
+                Text(store.eatenMeal(.dinner, date: date) ?? "").foregroundStyle(Ink.muted)
+            }
+            Button(next == nil ? "查看用餐记录" : "打开饮食") {
+                mealFocus = next ?? .dinner
+                selection = .food
+            }.buttonStyle(ActionButton(prominent: false))
         }
     }
 

@@ -722,6 +722,8 @@ struct WorkoutLog: Codable, Equatable, Identifiable {
     let withinPlan: Bool
     var capturedClips: Int?
     var finishedAt: Date?
+    // nil is a legacy workout. An empty list means no meals remained when it ended.
+    var remainingMeals: [Meal]?
     var plannedExercises: [Exercise]?
     var referenceDate: Date?
 

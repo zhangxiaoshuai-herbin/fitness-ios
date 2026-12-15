@@ -34,6 +34,7 @@ struct RootView: View {
     @EnvironmentObject private var store: FitnessStore
     @Environment(\.scenePhase) private var scenePhase
     @State private var selectedTab = MainTab.today
+    @State private var mealFocus: Meal?
 
     var body: some View {
         ZStack {
@@ -46,11 +47,11 @@ struct RootView: View {
                 }
             } else {
                 TabView(selection: $selectedTab) {
-                    NavigationStack { TodayView(selection: $selectedTab) }
+                    NavigationStack { TodayView(selection: $selectedTab, mealFocus: $mealFocus) }
                         .tabItem { Label("今天", systemImage: "calendar") }.tag(MainTab.today)
                     NavigationStack { TrainingView() }
                         .tabItem { Label("训练", systemImage: "dumbbell") }.tag(MainTab.training)
-                    NavigationStack { MealsView() }
+                    NavigationStack { MealsView(mealFocus: $mealFocus) }
                         .tabItem { Label("饮食", systemImage: "fork.knife") }.tag(MainTab.food)
                     NavigationStack { CommunityView() }
                         .tabItem { Label("社区", systemImage: "person.2") }.tag(MainTab.community)

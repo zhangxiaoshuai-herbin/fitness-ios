@@ -3,6 +3,25 @@ import PhotosUI
 import UIKit
 
 struct MealsView: View {
+    @Binding var mealFocus: Meal?
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var previousToday = Date.now
+    @State private var firstMeal: Meal?
+
+    private var orderedMeals: [Meal] {
+        guard let firstMeal, Calendar.current.isDateInToday(day) else { return Meal.allCases }
+        return [firstMeal] + Meal.allCases.filter { $0 != firstMeal }
+    }
+
+    private func refreshDate() {
+        let now = Date.now
+        if diaryMeal == nil && Calendar.current.isDate(day, inSameDayAs: previousToday) {
+            day = now
+        }
+        if !Calendar.current.isDate(previousToday, inSameDayAs: now) { firstMeal = nil }
+        if diaryMeal == nil { previousToday = now }
+    }
+
     @EnvironmentObject private var store: FitnessStore
     @State private var showSettings = false
     @State private var day = Date.now
@@ -30,7 +49,7 @@ struct MealsView: View {
             Text("分量和蛋白质按示例食材估算。实际配料、过敏原和价格请向门店确认。")
                 .font(.footnote).foregroundStyle(Ink.muted)
             Link("营养数据来源 · USDA FoodData Central", destination: Menu.nutritionReference).font(.footnote)
-            ForEach(Meal.allCases) { meal in
+            ForEach(orderedMeals) { meal in
                 Panel {
                     Label(meal.rawValue, systemImage: meal.icon).font(.subheadline).foregroundStyle(Ink.muted)
                     if let item = store.selectedMeal(meal, date: day) {
@@ -85,6 +104,19 @@ struct MealsView: View {
                 }
             }
         }
+        .id(firstMeal)
+        .onAppear {
+            refreshDate()
+            if let meal = mealFocus {
+                day = .now
+                firstMeal = meal
+                mealFocus = nil
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { refreshDate() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in refreshDate() }
         .navigationTitle("今天吃什么")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -92,7 +124,7 @@ struct MealsView: View {
             }
         }
         .sheet(isPresented: $showSettings) { NavigationStack { DietSettings(profile: store.profile) } }
-        .sheet(item: $diaryMeal) { meal in
+        .sheet(item: $diaryMeal, onDismiss: refreshDate) { meal in
             NavigationStack {
                 EatenMealEditor(meal: meal, day: day, saved: store.eatenMeal(meal, date: day),
                                 suggestion: store.selectedMeal(meal, date: day)?.name)
