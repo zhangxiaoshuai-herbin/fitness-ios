@@ -82,7 +82,54 @@ def check(browser, origin):
     page.locator('.marker-list>div').nth(1).locator('button').first.click()
     page.wait_for_function("!document.querySelector('dialog video').seeking")
     assert abs(v.evaluate('v=>v.currentTime')-6.25)<0.03
-    click('关闭')
+    def seek(t):
+        v.evaluate('(v,t)=>{v.pause();v.currentTime=t}',t)
+        page.wait_for_function("!document.querySelector('dialog video').seeking")
+    page.locator('.review-window summary').click()
+    seek(5.5)
+    click('设为起点')
+    seek(5.6)
+    click('设为终点')
+    expect(page.locator('.review-window small')).to_contain_text('至少晚 0.5 秒')
+    seek(6.75)
+    click('设为终点')
+    expect(page.locator('.outside-range')).to_have_count(2)
+    expect(page.locator('dialog [name=reps]')).to_have_value('3')
+    expect(page.locator('#use-marks')).to_have_text('填入 1 次')
+    v.evaluate("""v=>{v.muted=true;window.rangeLoops=0;
+        v.addEventListener('seeked',()=>{if(Math.abs(v.currentTime-5.5)<0.15)window.rangeLoops++})}""")
+    click('循环回看')
+    page.wait_for_function('window.rangeLoops>=2')
+    assert 5.45<=v.evaluate('v=>v.currentTime')<6.85
+    click('停止循环')
+    assert v.evaluate('v=>v.paused')
+    seek(6.25)
+    page.locator('dialog').evaluate('d=>d.scrollTop=0')
+    if os.getenv('FITNESS_WINDOW_SCREENSHOT'):
+        page.screenshot(path=os.environ['FITNESS_WINDOW_SCREENSHOT'])
+    for width in (320,375,402):
+        page.set_viewport_size({'width':width,'height':874})
+        assert page.locator('dialog').evaluate('d=>d.scrollWidth<=d.clientWidth+1')
+    click('填入 1 次')
+    click('更新已关联的一组')
+    expect(page.locator('.clip-linked')).to_contain_text('杠铃背蹲 1 次')
+    assert state()['entries'][0]['reviewRangeMs']==[5500,6750]
+    assert state()['entries'][0]['returnMarksMs']==[3250,6250,9250]
+    assert state()['sets']==1 and state()['total']==1
+    page.reload()
+    click('回看')
+    page.wait_for_function("document.querySelector('dialog video')?.readyState>=2")
+    expect(page.locator('.review-window summary')).to_have_text('0:05.50 – 0:06.75')
+    expect(page.locator('.outside-range')).to_have_count(2)
+    page.locator('.review-window summary').click()
+    click('恢复整段')
+    expect(page.locator('dialog [name=reps]')).to_have_value('1')
+    expect(page.locator('#use-marks')).to_have_text('填入 3 次')
+    click('填入 3 次')
+    click('更新已关联的一组')
+    expect(page.locator('.clip-linked')).to_contain_text('杠铃背蹲 3 次')
+    assert state()['entries'][0]['reviewRangeMs'] is None
+    assert state()['sets']==1 and state()['total']==3
     assert not errors,errors
     assert not outbound,outbound
     context.close()
@@ -99,4 +146,4 @@ if __name__ == '__main__':
                 browser.close()
         finally:
             server.shutdown()
-    print('PASS local MP4 preview, cancel, unsupported media, video-only report and three saved marks')
+    print('PASS local MP4 preview, cancel, unsupported media, video-only report, repeated range playback, scoped marks and full restoration')

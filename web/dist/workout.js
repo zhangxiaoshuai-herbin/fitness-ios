@@ -962,6 +962,86 @@ const FitnessWorkout = (() => {
   // The association lives on the confirmed set. Reopening a video edits that
   // same set, and deleting a video never removes the user's training history.
   // Markers are a local playback aid. They never silently replace a confirmed count.
+  // Playback bounds are offsets in the original movie. Never cut or replace the blob.
+  function reviewWindow(video,bar,old,clock,changed){
+    const panel=document.createElement('details');
+    panel.className='review-window';
+    panel.innerHTML='<summary>选段回看</summary><div class="range-track" aria-hidden="true"><i></i></div>'+
+      '<div class="range-fields"><button type="button" data-at="start">设为起点</button>'+
+      '<button type="button" data-at="end">设为终点</button><button type="button" data-reset>恢复整段</button></div>'+
+      '<small role="status"></small>';
+    const summary=panel.querySelector('summary'),note=panel.querySelector('small');
+    const track=panel.querySelector('i'),reset=panel.querySelector('[data-reset]');
+    const repeat=document.createElement('button');
+    repeat.type='button';repeat.className='range-play';repeat.textContent='循环回看';
+    repeat.setAttribute('aria-pressed','false');
+    bar.prepend(repeat,panel);
+    const saved=old?.reviewRangeMs;
+    let bounds=Array.isArray(saved)&&saved.length===2&&saved.every(Number.isSafeInteger)&&
+      saved[0]>=0&&saved[1]-saved[0]>=500?saved.slice():null;
+    let total=0,looping=false,frame=0;
+    const inside=ms=>!bounds||(ms>=bounds[0] && ms<=bounds[1]);
+    function draw(){
+      const start=bounds?.[0]??0,end=bounds?.[1]??total;
+      summary.textContent=bounds?clock(start)+' – '+clock(end):'选段回看';
+      track.style.marginLeft=(total?100*start/total:0)+'%';
+      track.style.width=(total?100*(end-start)/total:100)+'%';
+      reset.disabled=!bounds;
+      repeat.hidden=!bounds;
+      repeat.disabled=!total;
+      for(const button of panel.querySelectorAll('[data-at]'))button.disabled=!total;
+      note.textContent=total?'暂停到目标画面再设起止点。保存这组时保留选段和原片。':'读取时长后可选段，未知时长仍可逐次标记。';
+    }
+    function stop(){
+      looping=false;cancelAnimationFrame(frame);
+      repeat.textContent='循环回看';repeat.setAttribute('aria-pressed','false');
+    }
+    function ready(){
+      const ms=Math.round(video.duration*1000);
+      total=Number.isSafeInteger(ms)&&ms>=500&&!video.error?ms:0;
+      if(total&&bounds&&bounds[1]>total){stop();bounds=null;queueMicrotask(changed);}
+      draw();
+    }
+    function playback(){
+      video.play().catch(()=>{stop();note.textContent='请先用播放器播放，再尝试循环回看。';});
+    }
+    function follow(){
+      if(!looping||!bounds||!dialog.open||!video.isConnected){stop();return;}
+      if(!video.seeking){
+        const ms=video.currentTime*1000;
+        if(ms>=bounds[1]||ms<bounds[0]-5){
+          video.currentTime=bounds[0]/1000;
+          if(video.paused)playback();
+        }
+      }
+      frame=requestAnimationFrame(follow);
+    }
+    repeat.onclick=()=>{
+      if(looping){stop();video.pause();return;}
+      if(!bounds||!total)return;
+      looping=true;repeat.textContent='停止循环';repeat.setAttribute('aria-pressed','true');
+      video.currentTime=bounds[0]/1000;
+      playback();follow();
+    };
+    video.addEventListener('pause',()=>{if(!video.ended)stop();});
+    video.addEventListener('error',stop);
+    dialog.addEventListener('close',stop,{once:true});
+    for(const event of ['loadedmetadata','durationchange','error'])video.addEventListener(event,ready);
+    for(const button of panel.querySelectorAll('[data-at]'))button.onclick=()=>{
+      if(!total||video.seeking){note.textContent='请等画面停稳后再设置。';return;}
+      stop();video.pause();
+      const next=bounds?bounds.slice():[0,total];
+      next[button.dataset.at==='start'?0:1]=Math.round(video.currentTime*1000);
+      if(next.some(ms=>!Number.isSafeInteger(ms)||ms<0||ms>total)){note.textContent='请换到录像范围内的画面再设置。';return;}
+      if(next[1]-next[0]<500){note.textContent='终点应比起点至少晚 0.5 秒，调整画面后再试。';return;}
+      bounds=next[0]===0&&next[1]===total?null:next;
+      draw();changed();
+    };
+    reset.onclick=()=>{stop();video.pause();bounds=null;draw();changed();};
+    ready();
+    return {inside,read:()=>bounds?.slice()??null,stop};
+  }
+
   function returnMarkers(video,form,old){
     const marks=(Array.isArray(old?.returnMarksMs)?old.returnMarksMs:[])
       .filter(v=>Number.isSafeInteger(v)&&v>=0).slice(0,999);
@@ -977,13 +1057,17 @@ const FitnessWorkout = (() => {
       const seconds=Math.floor(ms/1000);
       return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')+'.'+String(Math.floor(ms%1000/10)).padStart(2,'0');
     }
+    const range=reviewWindow(video,bar,old,clock,()=>draw());
+    const included=()=>marks.filter(range.inside);
     function ready(){add.disabled=video.readyState<2 || video.seeking || !!video.error || marks.length>=999;}
     for(const event of ['loadeddata','seeking','seeked','canplay','error'])video.addEventListener(event,ready);
     function draw(){
       ready();marks.sort((a,b)=>a-b);
-      use.disabled=!marks.length;
-      use.textContent=marks.length?'填入 '+marks.length+' 次':'按标记填次数';
+      const count=included().length;
+      use.disabled=!count;
+      use.textContent=count?'填入 '+count+' 次':'按标记填次数';
       hint.textContent=marks.length?'点时间回看。保存这组后，标记会留在本机。':'每次动作回位时点一下，也可以直接填写次数。';
+      if(range.read())hint.textContent='选段内 '+count+' 次 · 段外 '+(marks.length-count)+' 次。只填入段内标记，原标记全部保留。';
       list.replaceChildren();
       marks.forEach((ms,i)=>{
         const sample=document.createElement('div');
@@ -991,7 +1075,11 @@ const FitnessWorkout = (() => {
         seek.type=remove.type='button';
         seek.textContent=(i+1)+' · '+clock(ms);
         seek.setAttribute('aria-label','回看第 '+(i+1)+' 个标记，'+clock(ms));
-        seek.onclick=()=>{video.pause();video.currentTime=ms/1000;};
+        if(!range.inside(ms)){
+          sample.className='outside-range';
+          seek.setAttribute('aria-label',seek.getAttribute('aria-label')+'，选段外');
+        }
+        seek.onclick=()=>{range.stop();video.pause();video.currentTime=ms/1000;};
         remove.textContent='×';remove.setAttribute('aria-label','删除第 '+(i+1)+' 个标记');
         remove.onclick=()=>{
           marks.splice(i,1);draw();
@@ -1009,12 +1097,14 @@ const FitnessWorkout = (() => {
       list.scrollTop=chip.offsetTop+chip.offsetHeight-list.clientHeight;
     };
     use.onclick=()=>{
-      form.elements.reps.value=String(marks.length);
+      const count=included().length;
+      if(!count)return;
+      form.elements.reps.value=String(count);
       form.elements.reps.dispatchEvent(new Event('input'));
-      hint.textContent='已填入 '+marks.length+' 次。核对动作和组别后保存。';
+      hint.textContent='已填入 '+count+' 次。核对动作和组别后保存。';
     };
     draw();
-    return ()=>marks.slice();
+    return ()=>({returnMarksMs:marks.slice(),reviewRangeMs:range.read()});
   }
 
   function videoReview(log) {
@@ -1077,7 +1167,7 @@ const FitnessWorkout = (() => {
         event.preventDefault();
         if(submit.disabled || !form.reportValidity())return;
         const name=movement.value, key=target.value, amount=Number(reps.value);
-        const returnMarksMs=readMarks();
+        const reviewData=readMarks();
         const weight=kg.value===''?null:Number(kg.value);
         const selected=options.get(key);
         if(!movements.includes(name)||(!selected && (old||key!=='new')) ||
@@ -1098,9 +1188,9 @@ const FitnessWorkout = (() => {
             const {entry,index,offset}=selected;
             updatedEntries.splice(index,1,
               ...(offset?[{...entry,sets:offset}]:[]),
-              {...entry,sets:1,amount,kg:weight,videoClipID:row.id,returnMarksMs},
+              {...entry,sets:1,amount,kg:weight,videoClipID:row.id,...reviewData},
               ...(entry.sets>offset+1?[{...entry,sets:entry.sets-offset-1}]:[]));
-          }else updatedEntries.push({name,sets:1,amount,kg:weight,unit:'次',videoClipID:row.id,returnMarksMs});
+          }else updatedEntries.push({name,sets:1,amount,kg:weight,unit:'次',videoClipID:row.id,...reviewData});
           const next={...saved,entries:updatedEntries,...workoutTotals(updatedEntries),
             exercise:[...new Set(updatedEntries.map(e=>e.name))].join('、')};
           if(!persist({...latest,logs:latest.logs.map(item=>item.id===log.id?next:item)})){

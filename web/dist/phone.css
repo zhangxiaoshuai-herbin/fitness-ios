@@ -162,3 +162,16 @@ html[data-fitness-community] #main{padding-bottom:24px}
 .marker-list button{border:none;background:none;padding-inline:6px;font-size:.875rem}.marker-list button:first-child{flex:1;overflow-wrap:anywhere}
 .marker-list button:last-child{font-size:1.2rem;color:var(--muted);min-width:44px}
 .return-markers small{display:block;color:var(--muted);font-size:.86rem;line-height:1.55;margin-top:6px}
+
+.review-window{border-top:1px solid var(--line);margin:6px 0;font-variant-numeric:tabular-nums}
+.review-window summary{cursor:pointer;min-height:44px;align-content:center;font-size:.9rem;color:#e1e5dc;list-style-position:inside}
+.review-window[open]{padding-bottom:6px}
+.range-track{height:5px;background:#45483f;border-radius:5px;margin:2px 0 12px;overflow:hidden}
+.range-track i{display:block;height:100%;background:var(--lime);border-radius:5px}
+.range-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.range-fields button{font-size:.85rem}
+.return-markers .range-play{float:right;margin:1px 0 2px 4px;min-width:82px;background:transparent;border:none;color:var(--lime);font-size:.85rem}
+.range-play[aria-pressed=true]{background:#28351a}
+.marker-list .outside-range{background:none;outline:1px dashed #51534b;outline-offset:-1px}
+.marker-list .outside-range button{color:#b8bbae}
+@container(max-width:340px){.review-window summary{font-size:.78rem}.return-markers .range-play{min-width:68px;font-size:.78rem}}
