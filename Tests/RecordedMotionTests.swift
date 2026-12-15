@@ -218,6 +218,18 @@ final class RecordedMotionTests: XCTestCase {
         #if os(macOS)
         if station.supportsAutomaticCounting {
             XCTAssertGreaterThan(reader.batchSize, 1, "对比测试必须实际使用批量读帧")
+            XCTAssertTrue(reader.streamFrames)
+            let buffered = ClipPoseReader(asset: asset, station: station.rawValue, streamFrames: false)
+            var bufferedSteps = [String]()
+            var fullBatch = try await buffered.analyze(seed: seed, index: chosen.index, duration: duration,
+                                                       trace: { bufferedSteps.append($0) }) { _ in }
+            var streamed = review
+            let bufferedTime = fullBatch.processingSeconds ?? 0, streamTime = streamed.processingSeconds ?? 0
+            streamed.processingSeconds = nil
+            fullBatch.processingSeconds = nil
+            XCTAssertEqual(fullBatch, streamed, "逐帧交付不得改变动作报告、遮挡和断帧位置")
+            XCTAssertEqual(bufferedSteps, steps, "逐帧交付不得改变选定训练者或画面时间")
+            print("FITNESS_STREAM_COMPARISON \(name) buffered=\(bufferedTime) streaming=\(streamTime)")
             let sequential = ClipPoseReader(asset: asset, station: station.rawValue, batchSize: 1)
             var trace = [String]()
             var baseline = try await sequential.analyze(seed: seed, index: chosen.index, duration: duration,

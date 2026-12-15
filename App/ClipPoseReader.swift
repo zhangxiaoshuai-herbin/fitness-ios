@@ -62,18 +62,31 @@ struct ClipSelectionLost: Error {}
 struct ClipPoseReader {
     let generator: AVAssetImageGenerator
     let batchSize: Int
+    let streamFrames: Bool
     let usesKnee: Bool
     let usesBench: Bool
     let usesPulldown: Bool
     let usesPushup: Bool
     let usesLegPress: Bool
 
-    init(asset: AVAsset, station: String, batchSize: Int? = nil) {
-        generator = AVAssetImageGenerator(asset: asset)
+    private static func imageGenerator(for asset: AVAsset) -> AVAssetImageGenerator {
+        let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 720, height: 720)
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = CMTime(seconds: 0.08, preferredTimescale: 600)
+        return generator
+    }
+
+    // Prone-pose retries and stills use a separate generator so an extra seek
+    // cannot interrupt the outstanding requests for the current video batch.
+    func frameBatch() -> ClipFrameBatch {
+        ClipFrameBatch(generator: Self.imageGenerator(for: generator.asset), size: batchSize, streaming: streamFrames)
+    }
+
+    init(asset: AVAsset, station: String, batchSize: Int? = nil, streamFrames: Bool = true) {
+        generator = Self.imageGenerator(for: asset)
+        self.streamFrames = streamFrames
         // One second at 8 Hz. The ordered buffer is shared by the fixed crop and
         // full-frame trackers. Leg press still uses its experimental single-frame path.
         let batchDecode = GymStation(rawValue: station)?.supportsAutomaticCounting == true
@@ -226,7 +239,8 @@ struct ClipPoseReader {
         var samples = 1, end = seed.time
         var stopReason: TrackingStop?
         let interval = ClipFrameBatch.interval
-        var frames = ClipFrameBatch(generator: generator, size: batchSize)
+        var frames = frameBatch()
+        defer { frames.cancel() }
         var requested = seed.time + interval
         while requested < duration - 0.05 {
             guard let decoded = try await frames.image(at: requested, before: duration - 0.05) else {
@@ -317,12 +331,21 @@ struct ClipFrameBatch {
     static let interval = 0.125
     let generator: AVAssetImageGenerator
     let size: Int
+    private let streaming: Bool
+    private var iterator: AVAssetImageGenerator.Images?
     private var results: [CMTimeValue: Frame] = [:]
     private var lastRequestedTick: CMTimeValue?
 
-    init(generator: AVAssetImageGenerator, size: Int) {
+    init(generator: AVAssetImageGenerator, size: Int, streaming: Bool) {
         self.generator = generator
         self.size = size
+        self.streaming = streaming
+    }
+
+    mutating func cancel() {
+        if iterator != nil { generator.cancelAllCGImageGeneration() }
+        iterator = nil
+        results.removeAll()
     }
 
     mutating func image(at seconds: Double, before end: Double) async throws -> Frame? {
@@ -334,16 +357,20 @@ struct ClipFrameBatch {
                 .map { CMTime(seconds: $0, preferredTimescale: 600) }
             lastRequestedTick = times.last?.value
             results.removeAll(keepingCapacity: true)
-            for await result in generator.images(for: times) {
-                if Task.isCancelled {
-                    generator.cancelAllCGImageGeneration()
-                    throw CancellationError()
-                }
-                if case let .success(at, image, actual) = result {
-                    results[CMTimeConvertScale(at, timescale: 600, method: .default).value] = (image, actual)
-                }
+            iterator = generator.images(for: times).makeAsyncIterator()
+        }
+        if let cached = results.removeValue(forKey: requested.value) { return cached }
+        // AVFoundation can finish out of order. Hand off only the requested
+        // timestamp and keep any later responses in this bounded batch.
+        while let result = await iterator?.next() {
+            try Task.checkCancellation()
+            if case let .success(at, image, actual) = result {
+                let key = CMTimeConvertScale(at, timescale: 600, method: .default).value
+                if streaming && key == requested.value { return (image, actual) }
+                results[key] = (image, actual)
             }
         }
+        iterator = nil
         try Task.checkCancellation()
         if let cached = results.removeValue(forKey: requested.value) { return cached }
         // Some sparse or unusual timelines fail to decode a frame in a batch.

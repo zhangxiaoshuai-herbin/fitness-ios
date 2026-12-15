@@ -318,7 +318,8 @@ extension ClipPoseReader {
         var previousPose: StationPose?
         trace?("station crop in source pixels=\(crop.rect), dimensions=\(seed.image.width)x\(seed.image.height)")
         var requested = seed.time
-        var frames = ClipFrameBatch(generator: generator, size: batchSize)
+        var frames = frameBatch()
+        defer { frames.cancel() }
         var input = seed.image, time = seed.time
         while requested < duration - 0.05 {
             try Task.checkCancellation()
