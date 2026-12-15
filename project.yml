@@ -16,6 +16,7 @@ targets:
     platform: macOS
     sources:
       - App/Domain.swift
+      - App/WeeklyPlanner.swift
       - App/GymStation.swift
       - App/ClipPoseReader.swift
       - App/BenchPoseReader.swift

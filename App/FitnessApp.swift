@@ -103,6 +103,7 @@ struct OnboardingView: View {
     @State private var path: Flow?
     @State private var profile = Athlete()
     @State private var days: Set<Weekday> = [.monday, .wednesday, .friday]
+    @State private var split: WeekSplit = .balanced
     @State private var height = ""
     @State private var weight = ""
     let onSkip: () -> Void
@@ -124,11 +125,7 @@ struct OnboardingView: View {
                     }
                     Stepper("每次约 \(profile.minutes) 分钟", value: $profile.minutes, in: 15...90, step: 5)
                 }
-                Panel {
-                    Text("每周可训练的日期").font(.headline)
-                    WeekPicker(days: $days)
-                    Text("已选 \(days.count) 天").font(.subheadline).foregroundStyle(Ink.muted)
-                }
+                TrainingAvailability(profile: profile, days: $days, split: $split, guided: path == .guided)
                 Panel {
                     Text("身体资料").font(.headline)
                     TextField("身高（cm，选填）", text: $height).keyboardType(.decimalPad)
@@ -148,7 +145,7 @@ struct OnboardingView: View {
                 }
                 if path == .guided {
                     NavigationLink {
-                        SuggestedWeek(profile: withMeasurements(), days: days, onboarding: true)
+                        SuggestedWeek(profile: withMeasurements(), days: days, split: split, onboarding: true)
                     } label: { Text("预览我的训练周") }
                     .buttonStyle(ActionButton())
                     .disabled(days.isEmpty || invalidBodyData)

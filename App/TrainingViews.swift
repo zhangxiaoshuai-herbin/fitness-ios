@@ -316,21 +316,68 @@ private struct WeeklyTrainingReviewView: View {
     }
 }
 
+struct TrainingAvailability: View {
+    let profile: Athlete
+    @Binding var days: Set<Weekday>
+    @Binding var split: WeekSplit
+    var guided = true
+
+    private var options: [WeekSplit] {
+        WeekSplit.allCases.filter { WeekSplit.validated($0, for: profile, days: days) == $0 }
+    }
+
+    var body: some View {
+        Panel {
+            Picker("每周可练", selection: Binding(get: { days.count }, set: { count in
+                if count != days.count { days = WeekSplit.preset(count) }
+            })) {
+                if days.isEmpty { Text("请选择").tag(0) }
+                ForEach(1...7, id: \.self) { count in Text("\(count) 天").tag(count) }
+            }.accessibilityIdentifier("plan.frequency")
+            WeekPicker(days: $days)
+            if days.isEmpty {
+                Text("至少选择一天，再预览安排。").font(.footnote).foregroundStyle(Ink.warning)
+            } else if guided {
+                let effective = WeekSplit.validated(split, for: profile, days: days)
+                if options.count > 1 {
+                    Picker("训练分化", selection: Binding(get: { effective }, set: { split = $0 })) {
+                        ForEach(options) { style in Text(style.rawValue).tag(style) }
+                    }.accessibilityIdentifier("plan.split")
+                }
+                Text(Plan.suggested(profile: profile, days: days, split: effective).loadSummary)
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Ink.accent)
+                    .accessibilityIdentifier("plan.loadSummary")
+                if effective == .pushPullLegs {
+                    Text(days.count == 5 ? "两天上下肢，三天分练推、拉、腿。" : "推、拉、腿各练两次。")
+                        .font(.footnote).foregroundStyle(Ink.muted)
+                } else if days.count >= 5 {
+                    Text("有训练经验且使用哑铃或健身房器械时，可选择五天或六天的推拉腿分化。")
+                        .font(.footnote).foregroundStyle(Ink.muted)
+                } else {
+                    Text("点星期可换日期，轻松活动也占用可练日。")
+                        .font(.footnote).foregroundStyle(Ink.muted)
+                }
+            } else {
+                Text("这些日期会在固定计划里标注，也可用于轮转。").font(.footnote).foregroundStyle(Ink.muted)
+            }
+        }.onChange(of: options) { _, available in
+            if !available.contains(split) { split = .balanced }
+        }
+    }
+}
+
 private struct WeeklyPreferences: View {
     @State var profile: Athlete
     @State private var days: Set<Weekday>
+    @State private var split: WeekSplit
     init(profile: Athlete, plan: Plan) {
         _profile = State(initialValue: profile)
         let current = plan.mode == .fixed && !plan.fixed.isEmpty ? Set(plan.fixed.keys) : plan.rotationDays
         _days = State(initialValue: current)
+        _split = State(initialValue: WeekSplit.validated(plan.suggestedSplit ?? .balanced, for: profile, days: current))
     }
     var body: some View {
         Screen {
-            Panel {
-                Text("每周哪几天可以练？").font(.headline)
-                WeekPicker(days: $days)
-                Text("已选 \(days.count) 天，包含轻松活动日。").foregroundStyle(Ink.muted)
-            }
             Panel {
                 Picker("训练目标", selection: $profile.goal) {
                     ForEach(Goal.allCases) { Text($0.rawValue).tag($0) }
@@ -343,8 +390,9 @@ private struct WeeklyPreferences: View {
                 }
                 Stepper("每次约 \(profile.minutes) 分钟", value: $profile.minutes, in: 15...90, step: 5)
             }
+            TrainingAvailability(profile: profile, days: $days, split: $split)
             NavigationLink {
-                SuggestedWeek(profile: profile, days: days, onboarding: false)
+                SuggestedWeek(profile: profile, days: days, split: split, onboarding: false)
             } label: { Text("预览一周安排") }
             .buttonStyle(ActionButton()).disabled(days.isEmpty)
             .accessibilityIdentifier("training.preview")
@@ -357,22 +405,37 @@ struct SuggestedWeek: View {
     let profile: Athlete
     let onboarding: Bool
     @State private var week: Plan
-    init(profile: Athlete, days: Set<Weekday>, onboarding: Bool) {
+    init(profile: Athlete, days: Set<Weekday>, split: WeekSplit, onboarding: Bool) {
         self.profile = profile
         self.onboarding = onboarding
-        _week = State(initialValue: .suggested(profile: profile, days: days))
+        _week = State(initialValue: .suggested(profile: profile, days: days, split: split))
     }
     var body: some View {
         Screen {
-            Text("力量训练间穿插休息或轻松活动。点训练日可以修改动作、组数和重量。")
-                .foregroundStyle(Ink.muted)
+            Panel {
+                Text(week.loadSummary).font(.headline).foregroundStyle(Ink.accent)
+                Text("\(profile.equipment.rawValue) · \(profile.goal.rawValue) · 每次可用 \(profile.minutes) 分钟")
+                    .font(.subheadline)
+                Text("适合健康成人的起始模板。点训练日调整动作和组次，强度按实际恢复情况调整。")
+                    .font(.footnote).foregroundStyle(Ink.muted)
+                if let url = URL(string: "https://acsm.org/resistance-training-guidelines-update-2026/") {
+                    Link("参考依据 · ACSM 抗阻训练建议", destination: url).font(.footnote)
+                }
+            }
             ForEach(Weekday.allCases) { day in
                 if let session = week.fixed[day] {
                     NavigationLink {
                         SessionEditor(session: session) { week.fixed[day] = $0 }
                     } label: {
                         Panel {
-                            Text(day.label + " · " + session.name).font(.headline)
+                            HStack {
+                                Text(day.label + " · " + session.name).font(.headline)
+                                if profile.highCarbDays.contains(day) {
+                                    Text("高碳日").font(.caption.bold()).foregroundStyle(Ink.warning)
+                                }
+                                Spacer()
+                                Image(systemName: "pencil").foregroundStyle(Ink.accent)
+                            }
                             ForEach(session.exercises) { item in
                                 Text("\(item.name) · \(item.sets) 组 × \(item.reps) \(item.unit)").font(.subheadline)
                             }
@@ -419,7 +482,7 @@ struct PlanEditor: View {
                                 draft.fixed[day] = $0
                             }
                         } label: {
-                            ChoiceRow(title: day.label, subtitle: current?.name ?? "休息 · 点击添加", icon: "calendar")
+                            ChoiceRow(title: day.label, subtitle: current?.name ?? (initialProfile != nil && draft.rotationDays.contains(day) ? "已选可练日 · 添加训练" : "休息 · 点击添加"), icon: "calendar")
                         }.buttonStyle(.plain)
                         if current != nil {
                             SwiftUI.Menu("调整训练日") {

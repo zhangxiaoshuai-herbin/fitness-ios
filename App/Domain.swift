@@ -91,6 +91,7 @@ struct Plan: Codable, Equatable {
 
     var isEmpty: Bool { mode == .fixed ? fixed.isEmpty : rotation.isEmpty }
     var moved: [Date: Date] = [:]
+    var suggestedSplit: WeekSplit?
 
     mutating func moveTrainingDay(from source: Weekday, to destination: Weekday) {
         guard source != destination, let session = fixed[source] else { return }
@@ -128,67 +129,6 @@ struct Plan: Codable, Equatable {
                 break
             }
         }
-    }
-
-    static func suggested(profile: Athlete, days: Set<Weekday>) -> Plan {
-        let squat = profile.equipment == .dumbbell ? "哑铃杯式深蹲" : "徒手深蹲"
-        let push = profile.equipment == .gym ? "器械推胸" : "斜面俯卧撑"
-        let pull = profile.equipment == .gym ? "高位下拉" :
-            (profile.equipment == .dumbbell ? "单臂哑铃划船" : "俯卧Y提拉")
-        let hinge = profile.equipment == .bodyweight ? "臀桥" : "哑铃罗马尼亚硬拉"
-        let count = profile.minutes <= 20 || profile.experience == .beginner ? 2 : 3
-        let full = [squat, push, pull, hinge]
-        let upper = [push, pull, "上举练习"]
-        let lower = [squat, hinge, "站姿提踵"]
-        let week = Weekday.allCases
-        let available = week.indices.filter { days.contains(week[$0]) }
-        func distance(_ a: Int, _ b: Int) -> Int { min(abs(a-b), 7-abs(a-b)) }
-        // Rank feasible schedules by session count, then how evenly repeat sessions are spaced.
-        func separated(_ count: Int) -> [[Int]] {
-            (0..<(1 << available.count)).compactMap { mask -> [Int]? in
-                guard mask.nonzeroBitCount == count else { return nil }
-                let group = available.enumerated().compactMap { mask & (1 << $0.offset) == 0 ? nil : $0.element }
-                return group.indices.allSatisfy { i in group.dropFirst(i+1).allSatisfy { distance(group[i], $0) >= 2 } } ? group : nil
-            }
-        }
-        let pairs = separated(2)
-        var labels: [Int: String] = [:]
-        if profile.experience != .beginner && available.count >= 4 {
-            var bestSpacing = 0
-            for a in pairs {
-                for b in pairs where Set(a).isDisjoint(with: b) {
-                    let spacing = distance(a[0], a[1]) + distance(b[0], b[1])
-                    if spacing > bestSpacing {
-                        bestSpacing = spacing
-                        labels = [a[0]: "上肢训练", a[1]: "上肢训练", b[0]: "下肢训练", b[1]: "下肢训练"]
-                    }
-                }
-            }
-        }
-        if labels.isEmpty {
-            let triples = profile.experience == .beginner ? [] : separated(3)
-            if let triple = triples.first {
-                for day in triple { labels[day] = "全身训练" }
-            } else if let pair = pairs.max(by: { distance($0[0], $0[1]) < distance($1[0], $1[1]) }) {
-                for day in pair { labels[day] = "全身训练" }
-            } else if available.count == 2 {
-                labels = [available[0]: "上肢训练", available[1]: "下肢训练"]
-            } else if let day = available.first { labels[day] = "全身训练" }
-        }
-        let entries = available.map { index -> (Weekday, TrainingSession) in
-            let day = week[index]
-            guard let label = labels[index] else {
-                let walk = Exercise(name: "轻松步行", sets: 1, reps: min(15, profile.minutes), timed: true)
-                return (day, TrainingSession(name: "轻松活动", exercises: [walk]))
-            }
-            let names = label == "全身训练" ? full : (label == "上肢训练" ? upper : lower)
-            let strengthFocus = profile.goal == .strength && profile.experience != .beginner
-            let exercises = names.prefix(profile.minutes <= 20 ? 3 : 4).enumerated().map { index, name in
-                Exercise(name: name, sets: count, reps: strengthFocus && index == 0 ? 6 : 8)
-            }
-            return (day, TrainingSession(name: label, exercises: exercises))
-        }
-        return Plan(fixed: Dictionary(uniqueKeysWithValues: entries), rotationDays: days)
     }
 
     func session(
