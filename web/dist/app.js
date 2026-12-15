@@ -263,12 +263,13 @@ function homeMeal(){
 function showToday() {
   const plan = actualPlan(dayIndex), log = data.logs.find(item=>item.date===todayKey);
   const active = FitnessWorkout.isActive();
-  const title = active ? FitnessWorkout.name() : log?.name || plan;
-  const status = active?'训练进行中':log?'今日已完成':'今日安排';
-  const action = !active && log ? button('查看训练报告','report','primary',reportTarget(log,data.logs.indexOf(log))) :
+  const setup=!active&&!data.logs.length&&!data.scheduleConfigured&&!data.plannerPrefs&&!Object.keys(data.overrides||{}).length&&data.mode==='fixed'&&JSON.stringify(data.plan)===JSON.stringify(defaultPlan);
+  const title = setup?'每周练几天？':active ? FitnessWorkout.name() : log?.name || plan;
+  const status = setup?'第一周':active?'训练进行中':log?'今日已完成':'今日安排';
+  const action = setup?button('帮我排课','suggest-week','primary')+button('开始训练','workout','quiet compact'):!active && log ? button('查看训练报告','report','primary',reportTarget(log,data.logs.indexOf(log))) :
     button(active?'继续训练':plan==='休息'?'开始自由训练':'开始训练','workout','primary');
   const previous=data.logs[0];
-  const detail=active?'刚才记下的动作都在，接着练。':log?log.sets+' 组已记入今天的训练报告。':plan==='休息'?'今天安排了休息。想活动一下，也可以记一场自由训练。':
+  const detail=setup?'按时间和器械安排，也可以<button type="button" class="custom-link" data-action="plan">自己排课</button>。':active?'刚才记下的动作都在，接着练。':log?log.sets+' 组已记入今天的训练报告。':plan==='休息'?'今天安排了休息。想活动一下，也可以记一场自由训练。':
     previous?'上次完成了 '+previous.sets+' 组，今天按自己的节奏来。':'从第一个动作开始，把练过的每一组记下来。';
   const summary=weekSummary();
   return '<div class="home"><div class="home-heading"><h1>今天</h1><div class="weekly-count"><small>本周已练</small><strong>'+summary.days+' 天</strong></div></div>'+week(false)+
@@ -437,7 +438,7 @@ function showProfile() {
     button('改昵称','nickname','quiet compact edit-name')+'</div><div class="profile-week"><small>训练周历</small><h2>本周已练 '+summary.days+' 天</h2><p>计划 '+summary.planned+' 天 · '+(latest?'最近一次 '+escape(latest.name):'完成训练后会在日历上点亮当天')+'</p></div>'+week(false)+'</section>'+snippet+
     '<section class="panel vspace"><h2>训练记录</h2><div class="stats"><div class="stat"><b>'+data.logs.length+'</b><small>次训练</small></div><div class="stat"><b>'+totalSets+'</b><small>累计完成组数</small></div></div>'+
     (data.logs.length?'<div class="training-list">'+data.logs.map((log,i)=>'<button class="training-item" type="button" data-action="report" '+reportTarget(log,i)+'><span class="shortcut-copy"><strong>'+escape(log.name)+'</strong><small>'+escape(log.date)+' · '+log.sets+' 组</small></span><span class="menu-chevron" aria-hidden="true">›</span></button>').join('')+'</div>':'<p class="muted">完成第一场训练后，在这里回看报告。</p>')+'</section>'+
-    '<div id="all-local-clips"></div><div class="section-heading"><h2>饮食设置</h2></div><button type="button" class="home-shortcut" data-action="merchant"><span class="shortcut-icon">'+icon('meals')+'</span><span class="shortcut-copy"><strong>关联点餐商家</strong><small>为常吃的餐品添加店铺链接</small></span><span class="menu-chevron" aria-hidden="true">›</span></button>';
+    '<div id="all-local-clips"></div><div class="section-heading"><h2>个人设置</h2></div><button type="button" class="home-shortcut" data-action="body-profile"><span class="shortcut-copy"><strong>身体资料与高碳日</strong><small>管理身高、体重和饮食安排</small></span><span class="menu-chevron" aria-hidden="true">›</span></button><button type="button" class="home-shortcut" data-action="merchant"><span class="shortcut-icon">'+icon('meals')+'</span><span class="shortcut-copy"><strong>关联点餐商家</strong><small>为常吃的餐品添加店铺链接</small></span><span class="menu-chevron" aria-hidden="true">›</span></button>';
 }
 
 nav.station='工位摄像头';
@@ -491,6 +492,22 @@ function openDialog(title,content){
 }
 const select=(name,options,selected)=>'<select name="'+name+'">'+options.map(value=>'<option '+(value===selected?'selected':'')+'>'+escape(value)+'</option>').join('')+'</select>';
 const form=(type,body,label)=>'<form class="form" data-form="'+type+'">'+body+'<button class="button primary" type="submit">'+label+'</button></form>';
+function profileFields(profile={},carbDays=[],expanded=false){
+  const metric=(label,key,min,max)=>'<label>'+label+'<input type="number" inputmode="decimal" name="'+key+'" step="0.1" min="'+min+'" max="'+max+'" value="'+escape(profile?.[key]??'')+'" placeholder="选填"></label>';
+  const fields='<div class="plan-pair">'+metric('身高（厘米）','heightCM',80,250)+metric('体重（公斤）','weightKG',20,400)+'</div>'+
+    '<fieldset class="week-choice"><legend>每周高碳日（选填）</legend><div class="planner-days">'+weekdays.map((d,i)=>'<label><input name="planCarb" aria-label="高碳日 周'+d+'" type="checkbox" value="'+i+'" '+(carbDays?.includes(i)?'checked':'')+'><span>'+d+'</span></label>').join('')+'</div></fieldset>'+
+    '<small>身高和体重只保存在当前浏览器，留空可清除。高碳日同步到饮食偏好。</small>';
+  return expanded?fields:'<details class="profile-fields"><summary>身体资料与高碳日（选填）</summary>'+fields+'</details>';
+}
+function readProfile(source){
+  const bodyProfile={};
+  for(const key of ['heightCM','weightKG'])if(source.get(key))bodyProfile[key]=Number(source.get(key));
+  const carbDays=source.getAll('planCarb').map(Number).filter(i=>Number.isInteger(i)&&i>=0&&i<7);
+  return {bodyProfile,carbDays};
+}
+function withProfile(state,{bodyProfile,carbDays}){
+  return {...state,bodyProfile,dietPrefs:{budget:35,avoid:[],...state.dietPrefs,carbDays}};
+}
 function planDialog() {
   const fixedOptions=['休息','全身力量','上肢训练','下肢训练','胸部训练','肩部训练','背部训练','腿部训练','推训练','拉训练'];
   const days=weekdays.map((day,i)=>{
@@ -500,7 +517,7 @@ function planDialog() {
   }).join('');
   openDialog('编辑本周计划',form('plan','<label>安排方式'+
     select('mode',['固定星期','推拉腿轮转'],data.mode==='fixed'?'固定星期':'推拉腿轮转')+
-    '</label><datalist id="plan-types">'+[...fixedOptions,'轻松活动'].map(x=>'<option value="'+x+'"></option>').join('')+'</datalist><p data-plan-cycle class="muted">选出训练日，按推、拉、腿的顺序安排训练。</p><div class="two">'+days+'</div>','保存计划'));
+    '</label><datalist id="plan-types">'+[...fixedOptions,'轻松活动'].map(x=>'<option value="'+x+'"></option>').join('')+'</datalist><p data-plan-cycle class="muted">选出训练日，按推、拉、腿的顺序安排训练。</p><div class="two">'+days+'</div>'+profileFields(data.bodyProfile,data.dietPrefs?.carbDays),'保存计划'));
   updatePlanFields();
 }
 function updatePlanFields() {
@@ -605,6 +622,7 @@ document.addEventListener('click',event=>{
   if(action==='note'){noteDialog(trigger.dataset.id);return;}
   if(action==='close'){dialog.close();return;}
   if(action==='day'){activeDay=Number(trigger.dataset.day);render();return;}
+  if(action==='body-profile'){openDialog('身体资料与高碳日',form('body-profile',profileFields(data.bodyProfile,data.dietPrefs?.carbDays,true),'保存资料'));return;}
   if(action==='suggest-week'){WeekPlanner.show();return;}
   if(action==='revise-week'){WeekPlanner.show(true);return;}
   if(action==='adopt-week'){WeekPlanner.adopt();return;}
@@ -694,6 +712,7 @@ document.addEventListener('submit',async event=>{
     if(!persist(next)) return false;
     dialog.close();render();alertText(message);return true;
   };
+  if(kind==='body-profile'){commit(withProfile(data,readProfile(source)),'资料已保存');return;}
   if(kind==='diet'){
     const budget=Number(source.get('budget'));
     if(!Number.isInteger(budget)||budget<10||budget>150)return;
@@ -709,7 +728,7 @@ document.addEventListener('submit',async event=>{
       return fixed==='休息'?'全身力量':fixed;
     });
     const weekDetails=Object.fromEntries(Object.entries(data.weekDetails||{}).filter(([i,item])=>item?.title===plan[i] && mode==='fixed'));
-    commit({...data,plan,mode,weekDetails,dateDetails:{},overrides:{},rotation:mode===data.mode?data.rotation:0},'已保存训练计划');
+    commit({...withProfile(data,readProfile(source)),plan,mode,weekDetails,dateDetails:{},overrides:{},rotation:mode===data.mode?data.rotation:0},'已保存训练计划');
   }
   if(kind==='nickname'){
     const nickname=String(source.get('nickname')||'').trim();
