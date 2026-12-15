@@ -945,6 +945,62 @@ const FitnessWorkout = (() => {
 
   // The association lives on the confirmed set. Reopening a video edits that
   // same set, and deleting a video never removes the user's training history.
+  // Markers are a local playback aid. They never silently replace a confirmed count.
+  function returnMarkers(video,form,old){
+    const marks=(Array.isArray(old?.returnMarksMs)?old.returnMarksMs:[])
+      .filter(v=>Number.isSafeInteger(v)&&v>=0).slice(0,999);
+    const bar=document.createElement('section');
+    bar.className='return-markers';
+    bar.innerHTML='<div class="marker-actions"><button type="button" id="add-mark">标一次回位</button>'+
+      '<button type="button" id="use-marks" disabled>按标记填次数</button></div>'+
+      '<div class="marker-list" aria-label="回位时间点"></div><small role="status"></small>';
+    form.before(bar);
+    const add=bar.querySelector('#add-mark'),use=bar.querySelector('#use-marks');
+    const list=bar.querySelector('.marker-list'),hint=bar.querySelector('[role=status]');
+    function clock(ms){
+      const seconds=Math.floor(ms/1000);
+      return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')+'.'+String(Math.floor(ms%1000/10)).padStart(2,'0');
+    }
+    function ready(){add.disabled=video.readyState<2 || video.seeking || !!video.error || marks.length>=999;}
+    for(const event of ['loadeddata','seeking','seeked','canplay','error'])video.addEventListener(event,ready);
+    function draw(){
+      ready();marks.sort((a,b)=>a-b);
+      use.disabled=!marks.length;
+      use.textContent=marks.length?'填入 '+marks.length+' 次':'按标记填次数';
+      hint.textContent=marks.length?'点时间回看。保存这组后，标记会留在本机。':'每次动作回位时点一下，也可以直接填写次数。';
+      list.replaceChildren();
+      marks.forEach((ms,i)=>{
+        const sample=document.createElement('div');
+        const seek=document.createElement('button'),remove=document.createElement('button');
+        seek.type=remove.type='button';
+        seek.textContent=(i+1)+' · '+clock(ms);
+        seek.setAttribute('aria-label','回看第 '+(i+1)+' 个标记，'+clock(ms));
+        seek.onclick=()=>{video.pause();video.currentTime=ms/1000;};
+        remove.textContent='×';remove.setAttribute('aria-label','删除第 '+(i+1)+' 个标记');
+        remove.onclick=()=>{
+          marks.splice(i,1);draw();
+          hint.textContent='已移除标记，核对次数未自动更改。';
+        };
+        sample.append(seek,remove);list.append(sample);
+      });
+    }
+    add.onclick=()=>{
+      const ms=Math.round(video.currentTime*1000);
+      if(!Number.isSafeInteger(ms)||ms<0||video.seeking)return;
+      if(marks.includes(ms)){hint.textContent='这个时间点已标过，请继续播放。';return;}
+      marks.push(ms);draw();
+      const chip=list.children[marks.indexOf(ms)];
+      list.scrollLeft=chip.offsetLeft+chip.offsetWidth-list.clientWidth;
+    };
+    use.onclick=()=>{
+      form.elements.reps.value=String(marks.length);
+      form.elements.reps.dispatchEvent(new Event('input'));
+      hint.textContent='已填入 '+marks.length+' 次。核对动作和组别后保存。';
+    };
+    draw();
+    return ()=>marks.slice();
+  }
+
   function videoReview(log) {
     const entries=Array.isArray(log.entries)?log.entries:[];
     const linked=id=>entries.find(e=>e.videoClipID===id);
@@ -968,11 +1024,14 @@ const FitnessWorkout = (() => {
       video.style.maxHeight='32vh';
       dialog.append(form);
       const {movement,target,reps,kg}=form.elements;
+      const readMarks=returnMarkers(video,form,old);
       const submit=form.querySelector('[type=submit]'), notice=form.querySelector('[role=status]');
       const options=new Map();
+      let countEdited=false;
+      reps.oninput=()=>{countEdited=reps.value!=='';};
       function fill(){
         const selected=options.get(target.value);
-        reps.value=selected?.entry.amount??'';
+        if(!countEdited)reps.value=selected?.entry.amount??'';
         kg.value=selected?.entry.kg??'';
       }
       function refresh(){
@@ -1002,6 +1061,7 @@ const FitnessWorkout = (() => {
         event.preventDefault();
         if(submit.disabled || !form.reportValidity())return;
         const name=movement.value, key=target.value, amount=Number(reps.value);
+        const returnMarksMs=readMarks();
         const weight=kg.value===''?null:Number(kg.value);
         const selected=options.get(key);
         if(!movements.includes(name)||(!selected && (old||key!=='new')) ||
@@ -1022,9 +1082,9 @@ const FitnessWorkout = (() => {
             const {entry,index,offset}=selected;
             updatedEntries.splice(index,1,
               ...(offset?[{...entry,sets:offset}]:[]),
-              {...entry,sets:1,amount,kg:weight,videoClipID:row.id},
+              {...entry,sets:1,amount,kg:weight,videoClipID:row.id,returnMarksMs},
               ...(entry.sets>offset+1?[{...entry,sets:entry.sets-offset-1}]:[]));
-          }else updatedEntries.push({name,sets:1,amount,kg:weight,unit:'次',videoClipID:row.id});
+          }else updatedEntries.push({name,sets:1,amount,kg:weight,unit:'次',videoClipID:row.id,returnMarksMs});
           const next={...saved,entries:updatedEntries,...workoutTotals(updatedEntries),
             exercise:[...new Set(updatedEntries.map(e=>e.name))].join('、')};
           if(!persist({...latest,logs:latest.logs.map(item=>item.id===log.id?next:item)})){
