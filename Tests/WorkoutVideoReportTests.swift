@@ -2,6 +2,48 @@ import XCTest
 @testable import Fitness
 
 final class WorkoutVideoReportTests: XCTestCase {
+    func testRangeEdgesAndLegacyQueuePreserveFractionalFileEnd() throws {
+        var range = ClipWindow(start: 2)
+        XCTAssertEqual(range.lastTick(duration: 7.08), 7.25)
+        XCTAssertEqual(range.lastStart(duration: 7.08), 5.75)
+        range.setEnd(2, duration: 7.08)
+        XCTAssertEqual(range.end, 3.25)
+        XCTAssertEqual(range.lastStart(duration: 7.08), 2)
+        XCTAssertEqual(range.limit(duration: 7.08, frameTime: 2.06), 3.25)
+        XCTAssertNil(range.limit(duration: 3, frameTime: 2.06))
+        XCTAssertNil(range.limit(duration: 7.08, frameTime: 2.5))
+        range.setEnd(7, duration: 7.08)
+        XCTAssertEqual(range.end, 7)
+        range.setEnd(7.25, duration: 7.08)
+        XCTAssertNil(range.end)
+        XCTAssertEqual(range.limit(duration: 7.08, frameTime: 2.06), 7.08)
+        XCTAssertNil(ClipWindow(start: 1, end: 1.5).limit(duration: 6, frameTime: 1))
+        XCTAssertNil(ClipWindow(start: 1, end: .nan).limit(duration: 6, frameTime: 1))
+        XCTAssertNil(ClipWindow(start: 1, end: 4).limit(duration: .infinity, frameTime: 1))
+        let legacy = ClipAnalysisSelection(requestedTime: 1.75, frameTime: 1.77,
+            torso: TorsoLocation(center: .zero, span: 0.1))
+        let data = try JSONEncoder().encode(legacy)
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("requestedEnd"))
+        let restored = try JSONDecoder().decode(ClipAnalysisSelection.self, from: data)
+        XCTAssertEqual(restored.window.limit(duration: 2.25, frameTime: 1.77), 2.25)
+    }
+
+    func testTrimmedTailNeedsConfirmationAndTrackingProblemsComeFirst() throws {
+        var clip = TrainingClip(station: GymStation.rack.rawValue, workoutID: UUID())
+        let review = MotionReview(start: 0, end: 3.9, completions: [3], visibleSamples: 32,
+                                  samples: 32, interrupted: false, requestedStart: 0, requestedEnd: 4)
+        clip.review = try JSONDecoder().decode(MotionReview.self, from: JSONEncoder().encode(review))
+        XCTAssertEqual(WorkoutVideoReport.phase(for: clip, running: nil, queued: false, failed: false), .check)
+        let item = WorkoutVideoReport.Item(clip: clip, number: 1, phase: .check)
+        XCTAssertEqual(item.reviewTarget?.time, 3)
+        XCTAssertEqual(item.reviewTarget?.label, "回看未分析的片尾")
+        clip.review?.longestJointGap = 0.5
+        clip.review?.longestJointGapStart = 1.5
+        XCTAssertEqual(WorkoutVideoReport.Item(clip: clip, number: 1, phase: .check).reviewTarget?.time, 0.5)
+        clip.confirmedRepetitions = 2
+        XCTAssertEqual(WorkoutVideoReport.phase(for: clip, running: nil, queued: false, failed: false), .complete)
+    }
+
     func testTimeEstimateIgnoresWarmupInvalidProgressAndLongPauses() {
         var pace = AnalysisPace()
         pace.record(0.1, at: 200)

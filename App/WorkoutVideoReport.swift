@@ -78,6 +78,7 @@ struct WorkoutVideoReport {
                 return motion.reviewLink
             }
             if motion.startsMidClip { return ("从片头核对次数", 0) }
+            if let cutoff = motion.requestedEnd { return ("回看未分析的片尾", max(0, cutoff - 1)) }
             return ("回看整组核对次数", 0)
         }
     }
@@ -119,7 +120,7 @@ struct WorkoutVideoReport {
 extension MotionReview {
     var needsCountCheck: Bool {
         interrupted || stopReason != nil || !hasUsableCoverage || needsCoverageReview ||
-            startsMidClip || completions.isEmpty
+            startsMidClip || requestedEnd != nil || completions.isEmpty
     }
 }
 

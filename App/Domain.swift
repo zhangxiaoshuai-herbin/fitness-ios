@@ -227,11 +227,41 @@ enum ClipAnalysisFailure: Codable, Equatable {
     }
 }
 
+/// A nil upper bound means the actual end of the file, including fractional seconds.
+/// A new range leaves at least one second of usable samples after decoder rounding.
+struct ClipWindow: Equatable {
+    static let minimum = 1.25
+    var start = 0.0
+    var end: Double?
+
+    func limit(duration: Double, frameTime: Double) -> Double? {
+        guard duration.isFinite, start.isFinite, start >= 0, start < duration,
+              frameTime.isFinite, frameTime >= 0, frameTime < duration else { return nil }
+        guard let end else { return duration } // Also accept starts saved by older versions.
+        guard end.isFinite, end <= duration, end - start >= Self.minimum, end - frameTime >= 1 else { return nil }
+        return end
+    }
+
+    func lastStart(duration: Double) -> Double {
+        max(0, floor(((end ?? duration) - Self.minimum) * 4) / 4)
+    }
+
+    func lastTick(duration: Double) -> Double { ceil(duration * 4) / 4 }
+
+    mutating func setEnd(_ seconds: Double, duration: Double) {
+        let value = max(start + Self.minimum, (seconds * 4).rounded() / 4)
+        end = value < duration ? value : nil
+    }
+}
+
 struct ClipAnalysisSelection: Codable, Equatable {
     let requestedTime: Double
     let frameTime: Double
     let torso: TorsoLocation
     var queuedAt = Date.now
+    var requestedEnd: Double?
+
+    var window: ClipWindow { ClipWindow(start: requestedTime, end: requestedEnd) }
 
     func selectedPerson(at time: Double, in association: PoseAssociation) -> Int? {
         guard abs(time - frameTime) <= 1.0 / 600 else { return nil }
@@ -286,6 +316,9 @@ struct MotionReview: Codable, Equatable {
     var stopReason: TrackingStop?
     var longestJointGap: Double?
     var longestJointGapStart: Double?
+
+    var requestedStart: Double?
+    var requestedEnd: Double?
 
     var startsMidClip: Bool { start > 0.25 }
 
@@ -356,6 +389,9 @@ struct MotionReview: Codable, Equatable {
         guard hasUsableCoverage else { return "有效画面不足，建议回看录像" }
         if needsCoverageReview {
             return completions.isEmpty ? "关节画面有缺失，本组次数待核对" : "可见片段确认 \(completions.count) 次，整组待核对"
+        }
+        if requestedEnd != nil {
+            return completions.isEmpty ? "选段内未识别到完整往返，整组待核对" : "选段内识别到 \(completions.count) 次，整组待核对"
         }
         if startsMidClip {
             return completions.isEmpty ? "选定起点之后未识别到完整往返" : "选定起点之后识别到 \(completions.count) 次，片头待核对"

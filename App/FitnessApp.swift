@@ -24,6 +24,18 @@ struct FitnessApp: App {
                 try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try? JSONEncoder().encode(data).write(to: file, options: .atomic)
             }
+            if ProcessInfo.processInfo.environment["FITNESS_UI_TEST_WINDOW"] == "1",
+               !FileManager.default.fileExists(atPath: file.path),
+               let source = Bundle.main.url(forResource: "squat-observed", withExtension: "mp4") {
+                let log = WorkoutLog(id: UUID(), date: .now, name: "录像选段测试", sets: [],
+                                     withinPlan: false, capturedClips: 1)
+                let clip = TrainingClip(station: GymStation.rack.rawValue, workoutID: log.id)
+                let data = AppData(didDismissOnboarding: true, logs: [log], clips: [clip])
+                let folder = file.deletingLastPathComponent().appending(path: "Clips")
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try? FileManager.default.copyItem(at: source, to: folder.appending(path: clip.id.uuidString + ".mov"))
+                try? JSONEncoder().encode(data).write(to: file, options: .atomic)
+            }
             _store = StateObject(wrappedValue: FitnessStore(stateURL: file))
             return
         }

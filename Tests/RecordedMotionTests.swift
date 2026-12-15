@@ -6,6 +6,41 @@ import XCTest
 #endif
 
 final class RecordedMotionTests: XCTestCase {
+    func testSelectedWindowBoundsBothTrackersWithoutRewritingTheMovie() async throws {
+        let cases: [(String, GymStation, CGPoint, Double, Double, ClosedRange<Double>)] = [
+            ("squat-observed", .rack, CGPoint(x: 0.55, y: 0.57), 0.5, 4.75, 2.75...3.75),
+            ("bench-observed", .bench, CGPoint(x: 0.53, y: 0.45), 0, 3.25, 2.1...2.6)
+        ]
+        for (name, station, target, start, end, expected) in cases {
+            let url = try XCTUnwrap(Bundle(for: RecordedMotionTests.self).url(forResource: name, withExtension: "mp4"))
+            let original = try Data(contentsOf: url)
+            let asset = AVURLAsset(url: url)
+            let duration = try await asset.load(.duration).seconds
+            XCTAssertGreaterThan(duration, end)
+            let reader = ClipPoseReader(asset: asset, station: station.rawValue)
+            let initial = try await seedFrame(reader)
+            let seed: PoseFrame
+            if start > 0 { seed = try await reader.frame(start) } else { seed = initial }
+            let torso = try XCTUnwrap(seed.people.map(\.torso).min { a, b in
+                hypot(a.center.x - target.x, a.center.y - target.y) < hypot(b.center.x - target.x, b.center.y - target.y)
+            })
+            let job = ClipAnalysisSelection(requestedTime: start, frameTime: seed.time, torso: torso, requestedEnd: end)
+            let restored = try JSONDecoder().decode(ClipAnalysisSelection.self, from: JSONEncoder().encode(job))
+            let report = try await reader.analyze(selection: restored, duration: duration) { _ in }
+            print("FITNESS_WINDOW \(name) start=\(report.start) end=\(report.end) samples=\(report.samples) returns=\(report.completions) seconds=\(report.processingSeconds ?? -1)")
+            XCTAssertEqual(report.requestedStart, start)
+            XCTAssertEqual(report.requestedEnd, end)
+            XCTAssertEqual(report.start, seed.time)
+            XCTAssertFalse(report.interrupted)
+            XCTAssertLessThan(report.end, end)
+            XCTAssertGreaterThan(report.end, end - 0.3)
+            XCTAssertEqual(report.completions.count, 1)
+            XCTAssertTrue(expected.contains(try XCTUnwrap(report.completions.first)))
+            XCTAssertTrue(report.headline.contains("整组待核对"))
+            XCTAssertEqual(try Data(contentsOf: url), original)
+        }
+    }
+
     func testSameVideoCountsOnlyTheExplicitlySelectedLane() async throws {
         let url = try XCTUnwrap(Bundle(for: RecordedMotionTests.self).url(forResource: "squat-two-lanes", withExtension: "mp4"))
         let asset = AVURLAsset(url: url)

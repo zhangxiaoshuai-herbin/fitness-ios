@@ -3,6 +3,50 @@ import XCTest
 
 final class TrainingFlowTests: XCTestCase {
     @MainActor
+    func testEndPreviewCanCancelConfirmAndRestoreOriginalRange() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
+        app.launchEnvironment["FITNESS_UI_TEST_WINDOW"] = "1"
+        app.launch()
+        let report = app.buttons["today.sessionReport"]
+        XCTAssertTrue(report.waitForExistence(timeout: 20))
+        if !report.isHittable { app.swipeUp() }
+        report.tap()
+        let clip = app.buttons["report.clip.1"]
+        XCTAssertTrue(clip.waitForExistence(timeout: 12))
+        if !clip.isHittable { app.swipeUp() }
+        clip.tap()
+        let edit = app.buttons["clip.editEnd"]
+        let range = app.staticTexts["clip.range"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 15))
+        let fullRange = range.label
+        XCTAssertFalse(fullRange.isEmpty)
+        func openPicker() {
+            if !edit.isHittable { app.swipeUp() }
+            edit.tap()
+            XCTAssertTrue(app.navigationBars["调整终点"].waitForExistence(timeout: 8))
+        }
+        openPicker()
+        app.buttons["终点提前一格"].tap()
+        app.buttons["取消"].tap()
+        XCTAssertTrue(edit.waitForExistence(timeout: 8))
+        XCTAssertEqual(range.label, fullRange)
+        openPicker()
+        app.sliders["分析终点"].adjust(toNormalizedSliderPosition: 0.45)
+        XCTAssertTrue(app.descendants(matching: .any)["clip.endPreview"].waitForExistence(timeout: 10))
+        attachPreview("选段与片尾预览", in: app)
+        app.buttons["确定"].tap()
+        XCTAssertTrue(edit.waitForExistence(timeout: 8))
+        XCTAssertNotEqual(range.label, fullRange)
+        openPicker()
+        app.buttons["恢复到片尾"].tap()
+        app.buttons["确定"].tap()
+        XCTAssertTrue(edit.waitForExistence(timeout: 8))
+        XCTAssertEqual(range.label, fullRange)
+    }
+
+    @MainActor
     func testWorkoutReportCanVerifyHiddenClipAndKeepSelectionAfterFiltering() {
         continueAfterFailure = false
         let app = XCUIApplication()

@@ -34,6 +34,13 @@ targets:
   Fitness:
     type: application
     platform: iOS
+    postBuildScripts:
+      - name: Stage the range picker fixture only for debug simulators
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ "$CONFIGURATION" = Debug ] && [ "$PLATFORM_NAME" = iphonesimulator ]; then
+            cp "$SRCROOT/Tests/Fixtures/squat-observed.mp4" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/squat-observed.mp4"
+          fi
     sources:
       - path: App
         excludes:

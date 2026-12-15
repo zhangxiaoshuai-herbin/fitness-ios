@@ -159,13 +159,18 @@ struct ClipPoseReader {
     func analyze(selection: ClipAnalysisSelection, duration: Double,
                  trace: ((String) -> Void)? = nil,
                  progress: @escaping @Sendable (Double) async -> Void) async throws -> MotionReview {
-        guard duration.isFinite, selection.requestedTime >= 0,
-              selection.requestedTime < duration else { throw ClipSelectionLost() }
+        guard let limit = selection.window.limit(duration: duration, frameTime: selection.frameTime)
+        else { throw ClipSelectionLost() }
         let seed = try await frame(selection.requestedTime)
         guard let index = selection.selectedPerson(at: seed.time, in: seed.association) else {
             throw ClipSelectionLost()
         }
-        return try await analyze(seed: seed, index: index, duration: duration, trace: trace, progress: progress)
+        var review = try await analyze(seed: seed, index: index, duration: limit, trace: trace, progress: progress)
+        if selection.requestedEnd != nil || selection.requestedTime > 0 {
+            review.requestedStart = selection.requestedTime
+            review.requestedEnd = selection.requestedEnd
+        }
+        return review
     }
 
     private func detectPose(image: CGImage, time: Double) throws -> PoseFrame {
@@ -301,6 +306,8 @@ struct ClipPoseReader {
             }
             let continuity = FrameContinuity.check(previous: previous.time, requested: requested, actual: decoded.actualTime.seconds)
             if continuity == .gap { stopReason = .frameGap; break }
+            // A tolerance on the decoder may return a later presentation timestamp.
+            guard decoded.actualTime.seconds < duration else { break }
             if continuity == .repeated { requested += interval; continue }
             try await activity?.checkpoint()
             var frameRequest = requested
@@ -322,6 +329,7 @@ struct ClipPoseReader {
                     stopReason = .frameGap
                     break
                 }
+                guard next.time < duration else { break }
                 follow = try match(from: previous, index: previousIndex, to: next)
             }
             requested += interval

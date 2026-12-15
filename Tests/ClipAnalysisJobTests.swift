@@ -18,7 +18,7 @@ final class ClipAnalysisJobTests: XCTestCase {
         XCTAssertTrue(store.confirmRepetitions(3, for: clip.id))
         let target = ClipAnalysisSelection(requestedTime: 1.25, frameTime: 1.27,
                                            torso: TorsoLocation(center: CGPoint(x: 0.6, y: 0.4), span: 0.2),
-                                           queuedAt: Date(timeIntervalSince1970: 42))
+                                           queuedAt: Date(timeIntervalSince1970: 42), requestedEnd: 5.75)
         XCTAssertTrue(store.enqueueAnalysis(for: clip.id, selection: target))
         store.suspendPendingAnalyses()
         let failed = try XCTUnwrap(store.startAnalysis(for: clip.id) { _ in throw CocoaError(.fileReadUnknown) })
@@ -39,6 +39,7 @@ final class ClipAnalysisJobTests: XCTestCase {
         XCTAssertEqual(retry.torso, target.torso)
         XCTAssertEqual(retry.frameTime, target.frameTime)
         XCTAssertEqual(retry.requestedTime, target.requestedTime)
+        XCTAssertEqual(retry.requestedEnd, 5.75)
         XCTAssertGreaterThan(retry.queuedAt, target.queuedAt)
 
         reopened.suspendPendingAnalyses()

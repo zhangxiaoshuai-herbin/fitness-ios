@@ -334,6 +334,7 @@ extension ClipPoseReader {
                 time = frame.actualTime.seconds
                 let continuity = FrameContinuity.check(previous: end, requested: requested, actual: time)
                 if continuity == .gap { stop = .frameGap; break }
+                guard time < duration else { break }
                 if continuity == .repeated { requested += ClipFrameBatch.interval; continue }
             }
             let frameRequest = requested

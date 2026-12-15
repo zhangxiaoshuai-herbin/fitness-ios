@@ -5,7 +5,9 @@ struct ClipAnalysisView: View {
     @EnvironmentObject private var store: FitnessStore
     let clip: TrainingClip
     @State private var duration = 0.0
-    @State private var timestamp = 0.0
+    @State private var window = ClipWindow()
+    @State private var editingEnd = false
+    private var timestamp: Double { window.start }
     @State private var seedTime = 0.0
     @State private var seed: PoseFrame?
     @State private var selection: Int?
@@ -35,6 +37,13 @@ struct ClipAnalysisView: View {
                     Text(review.stopReason?.guidance ?? (review.interrupted ? "跟踪到最后一次确认的位置。可回看中断处核对次数。" : "已分析至片段结尾。可回看录像核对次数。"))
                     if review.startsMidClip {
                         Text("片头至 \(stamp(review.start)) 未参与分析，核对整组次数时可从片头回看。")
+                            .font(.footnote).foregroundStyle(Ink.muted)
+                    }
+                    if let cutoff = review.requestedEnd {
+                        NavigationLink("从 \(stamp(cutoff)) 附近回看片尾") {
+                            ClipPlayer(url: store.clipURL(clip), startTime: max(0, cutoff - 1))
+                        }
+                        Text("所选终点之后未参与分析。原片和已核对的训练记录都保留。")
                             .font(.footnote).foregroundStyle(Ink.muted)
                     }
                     if let gap = review.jointGapRange {
@@ -127,25 +136,38 @@ struct ClipAnalysisView: View {
             } else if failure?.retrySelection != nil && !reselecting {
                 Button("从上次选定的画面重试") { store.retryAnalysis(for: clip.id) }
                     .buttonStyle(ActionButton())
-                Button("重新选择起点和训练者") { reselecting = true }.buttonStyle(ActionButton(prominent: false))
+                Button("重选范围和训练者") { selectAgain() }.buttonStyle(ActionButton(prominent: false))
             } else if choosing {
-                Text("找到准备动作的画面，再点选自己的编号。换帧后请重新确认。")
+                Text("把起点调到准备姿势，点选自己的编号。最后一次回位后还有休息画面，可以调整终点。")
                     .font(.subheadline)
                 if duration > 0.4 {
-                    let last = max(0, floor((duration - 0.26) * 4) / 4)
+                    let last = window.lastStart(duration: duration)
                     if last > 0 {
                         HStack {
-                            Button { timestamp = max(0, timestamp - 0.25) } label: {
+                            Button { window.start = max(0, timestamp - 0.25) } label: {
                                 Image(systemName: "chevron.backward").frame(width: 44, height: 44)
                             }.accessibilityLabel("往前 0.25 秒").disabled(timestamp <= 0)
-                            Slider(value: $timestamp, in: 0...last, step: 0.25)
+                            Slider(value: $window.start, in: 0...last, step: 0.25)
                                 .accessibilityLabel("分析起点")
                                 .accessibilityValue(stamp(timestamp))
-                            Button { timestamp = min(last, timestamp + 0.25) } label: {
+                            Button { window.start = min(last, timestamp + 0.25) } label: {
                                 Image(systemName: "chevron.forward").frame(width: 44, height: 44)
                             }.accessibilityLabel("往后 0.25 秒").disabled(timestamp >= last)
                         }
-                        Text("从 \(stamp(timestamp)) 开始").font(.footnote.monospacedDigit())
+                    }
+                    if duration > ClipWindow.minimum {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("\(stamp(timestamp)) – \(stamp(window.end ?? duration))")
+                                    .font(.subheadline.monospacedDigit())
+                                    .accessibilityIdentifier("clip.range")
+                                Text("分析 " + secondsLabel((window.end ?? duration) - timestamp) + " · 保留原片")
+                                    .font(.footnote).foregroundStyle(Ink.muted)
+                            }
+                            Spacer()
+                            Button("调整终点") { editingEnd = true }
+                                .frame(minHeight: 44).accessibilityIdentifier("clip.editEnd")
+                        }
                     }
                 }
                 if let seed, seedTime == timestamp {
@@ -176,9 +198,14 @@ struct ClipAnalysisView: View {
                     }.buttonStyle(ActionButton())
                 }
             } else if clip.canAnalyze {
-                Button("重新选择训练者") { reselecting = true }.buttonStyle(ActionButton(prominent: false))
+                Button("重选范围和训练者") { selectAgain() }.buttonStyle(ActionButton(prominent: false))
             }
         }.navigationTitle(clip.canAnalyze ? "训练录像分析" : "训练录像")
+        .sheet(isPresented: $editingEnd) {
+            NavigationStack {
+                ClipEndPicker(url: store.clipURL(clip), duration: duration, window: $window)
+            }
+        }
         .sheet(isPresented: $editingCount) {
             NavigationStack {
                 Form {
@@ -227,6 +254,14 @@ struct ClipAnalysisView: View {
     private func stamp(_ t: Double) -> String { String(format: "%d:%05.2f", Int(t)/60, t.truncatingRemainder(dividingBy: 60)) }
     private func secondsLabel(_ t: Double) -> String { t.formatted(.number.precision(.fractionLength(1))) + " 秒" }
 
+    private func selectAgain() {
+        window = failure?.retrySelection?.window
+            ?? ClipWindow(start: review?.requestedStart ?? 0, end: review?.requestedEnd)
+        seed = nil
+        selection = nil
+        reselecting = true
+    }
+
     private func analyze(_ frame: PoseFrame, _ index: Int) {
         let reader = ClipPoseReader(asset: AVURLAsset(url: store.clipURL(clip)), station: clip.station)
         guard seedTime == timestamp, frame.association.isDistinct(index) else {
@@ -238,12 +273,98 @@ struct ClipAnalysisView: View {
             message = "当前侧面的动作关节不清晰，请换一帧。"; return
         }
         let target = ClipAnalysisSelection(requestedTime: seedTime, frameTime: frame.time,
-                                           torso: frame.people[index].torso)
+                                           torso: frame.people[index].torso, requestedEnd: window.end)
         guard store.enqueueAnalysis(for: clip.id, selection: target) else { return }
         message = nil
         reselecting = false
         seed = nil
         selection = nil
+    }
+}
+
+private struct ClipEndPicker: View {
+    let url: URL
+    let duration: Double
+    @Binding var window: ClipWindow
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: ClipWindow
+    @State private var still: CGImage?
+    @State private var failed = false
+
+    init(url: URL, duration: Double, window: Binding<ClipWindow>) {
+        self.url = url
+        self.duration = duration
+        _window = window
+        _draft = State(initialValue: window.wrappedValue)
+    }
+
+    private var end: Double { draft.end ?? duration }
+    private var last: Double { draft.lastTick(duration: duration) }
+    private var first: Double { draft.start + ClipWindow.minimum }
+    private var tick: Double { draft.end ?? last }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("停在最后一次回位之后，给动作留出一点余量。").font(.subheadline)
+                ZStack {
+                    Color.black
+                    if let still {
+                        Image(decorative: still, scale: 1).resizable().scaledToFit()
+                            .accessibilityElement().accessibilityLabel("终点前的录像画面")
+                            .accessibilityIdentifier("clip.endPreview")
+                    } else if failed {
+                        Text("无法预览，请换一个时间点。").foregroundStyle(.white)
+                    } else { ProgressView().tint(.white) }
+                }
+                .frame(height: 300).clipShape(RoundedRectangle(cornerRadius: 14))
+                Text(String(format: "终点 %d:%05.2f", Int(end) / 60, end.truncatingRemainder(dividingBy: 60)))
+                    .font(.title3.bold().monospacedDigit())
+                if last > first {
+                    HStack {
+                        Button { draft.setEnd(tick - 0.25, duration: duration) } label: {
+                            Image(systemName: "chevron.backward").frame(width: 44, height: 44)
+                        }.disabled(tick <= first).accessibilityLabel("终点提前一格")
+                        Slider(value: Binding(get: { tick }, set: { draft.setEnd($0, duration: duration) }),
+                               in: first...last, step: 0.25)
+                            .accessibilityLabel("分析终点")
+                            .accessibilityValue(end.formatted() + " 秒")
+                        Button { draft.setEnd(tick + 0.25, duration: duration) } label: {
+                            Image(systemName: "chevron.forward").frame(width: 44, height: 44)
+                        }.disabled(tick >= last).accessibilityLabel("终点延后一格")
+                    }
+                }
+                Text(String(format: "选中 %.2f 秒 · 跳过片尾 %.2f 秒", end - draft.start, duration - end))
+                    .font(.subheadline.monospacedDigit())
+                Button("恢复到片尾") { draft.end = nil }.disabled(draft.end == nil)
+                Text("只调整分析范围，原片和已选中的训练者保持不变。").font(.footnote).foregroundStyle(.secondary)
+            }.padding()
+        }
+        .navigationTitle("调整终点").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("确定") { window.end = draft.end; dismiss() }
+            }
+        }
+        .task(id: end) {
+            let cutoff = end
+            still = nil
+            failed = false
+            do {
+                try await Task.sleep(for: .milliseconds(130))
+                let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+                generator.appliesPreferredTrackTransform = true
+                generator.maximumSize = CGSize(width: 720, height: 720)
+                generator.requestedTimeToleranceBefore = CMTime(seconds: 0.15, preferredTimescale: 600)
+                generator.requestedTimeToleranceAfter = .zero
+                let sample = try await generator.image(at: CMTime(seconds: cutoff - 0.01, preferredTimescale: 600))
+                try Task.checkCancellation()
+                if end == cutoff { still = sample.image }
+            } catch {
+                if !Task.isCancelled, end == cutoff { failed = true }
+            }
+        }
     }
 }
 
