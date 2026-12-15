@@ -8,7 +8,7 @@ SwiftUI 原生工程，最低 iOS 17。使用哑光黑、石墨灰和荧光黄�
 - [网页版源码](web/)包含手机界面、社区和扫码工位服务。打开 `web/dist/index.html` 可预览本地界面。服务端构建与部署说明见 [Web README](web/README.md)。
 - [原生 iOS 源码](App/)使用仓库根目录的 [project.yml](project.yml) 生成 Xcode 工程，测试工作流见 [codemagic.yaml](codemagic.yaml)。
 
-网页版第 52 版对应仓库提交 [28ca8bd](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commit/28ca8bd)，原生 iOS 更新见 [App 提交记录](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commits/main/App)。用手机浏览器打开上方体验链接即可试用网页版。
+网页版第 53 版对应仓库提交 [2542ca1](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commit/2542ca1)，原生 iOS 更新见 [App 提交记录](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commits/main/App)。用手机浏览器打开上方体验链接即可试用网页版。
 
 首次使用网页版时，在「今天」点「帮我排课」，选每周可练日期、器械、时长和目标，再逐日预览和修改动作。已有安排可点「自己排课」。跳过设置也能直接开练。已有记录的用户从「计划 → 生成计划」进入。选填的身高和体重仅保存在当前浏览器，可在「我的 → 身体资料与高碳日」清除。
 
@@ -24,7 +24,7 @@ SwiftUI 原生工程，最低 iOS 17。使用哑光黑、石墨灰和荧光黄�
 - 在历史报告点「按这次再练」可以沿用动作、组次、重量和时长作为本次参考。每一组仍由本次记录计入报告。已有未完成的训练时会先继续当前训练。
 - 动作历史可从训练报告和记组页打开，展示最近八次的总次数或时长。填写过负重的动作可切换到单组最高负重趋势，缺少重量的记录会留空。
 - iOS 训练结束后可先看报告。首页和报告分别显示该场训练的录像状态。报告中可筛选待处理的片段，直接回看中断处、关节不清处或未分析的片头。当前片段连续取得进度后才估算剩余时间，不含后续排队录像。切到后台会暂停，回到前台后从该段选定的起点重新分析。
-- 网页版在「训练报告 → 本次训练录像 → 回看」里可选半速或四分之一速播放，前后微调 0.25 秒。每次回位时点一下「标一次回位」，点时间可定位复看。点「填入」才会用标记数替换次数，也可直接手填。核对后保存，标记和组次一同保留在本机。可选择更正同一动作的已有组，或新增一组。每段原片只关联一组。原片保存在当前浏览器，删除录像后保留已确认的训练数据。自动姿态分析需使用原生 iOS 版。
+- 网页版在训练中可点「从相册导入」，预览并确认后把浏览器能播放的 MP4、MOV、M4V 或 WebM 保存到本机。外部录像标注为未校准机位，也可以仅用录像结束训练。在「训练报告 → 本次训练录像 → 回看」里可选半速或四分之一速播放，前后微调 0.25 秒。每次回位时点一下「标一次回位」，点时间可定位复看。点「填入」才会用标记数替换次数，也可直接手填。核对后保存，标记和组次一同保留在本机。可选择更正同一动作的已有组，或新增一组。每段原片只关联一组。原片保存在当前浏览器，删除录像后保留已确认的训练数据。自动姿态分析需使用原生 iOS 版。
 - iOS 回看录像并核对次数后，可把这段录像计入一组训练记录。可明确选择新增一组或更新同一动作的已有组。已关联的录像可以更新原组，同一段只计入一组。斜轨腿举也可以在回看后手动核对并记组。
 - 「饮食」独立展示三餐示例。可设置单餐预算、排除示例食材和高碳日，也可以更换餐品。用户可以按日期记录、修改或删除自己实际吃的早餐、午餐和晚餐。菜单与价格均为样例。
 - 在饮食页选择哈尔滨或北京，可按城市和餐品添加、替换或移除个人的门店点餐链接。合作门店目录在 `App/MealPartners.json`，城市下使用餐品 ID 映射到包含 `name` 和 `url` 的对象。两个城市的目录目前均为空。点餐链接打开外部商家页面，是否配送以商家显示为准。
@@ -38,7 +38,7 @@ SwiftUI 原生工程，最低 iOS 17。使用哑光黑、石墨灰和荧光黄�
 
 ## 在 Windows 上用 Codemagic 构建
 
-在 GitHub 查看测试时，进入仓库的 Actions，打开「iOS 编译与录像测试」。先核对运行对应的分支和提交，再点开失败的任务。Fitness 负责编译应用并运行 iPhone 模拟器测试，FitnessMotionMac 使用实拍录像核对计数、遮挡与断帧。仓库维护者可以用 Run workflow 选择分支和测试范围，运行详情中的 Artifacts 提供 Xcode 测试结果。选择「发布包」可在没有签名凭据时构建真机 Release 归档，在运行日志中核对包内隐私清单、权限说明、编译后的计数模型、模型许可、动作库和饮食数据。检查也会拦截误打包的测试录像。TestFlight 工作流会在上传前再次检查导出 IPA 中的隐私声明和已配置的发布链接。
+在 GitHub 查看测试时，进入仓库的 Actions，打开「iOS 编译与录像测试」。先核对运行对应的分支和提交，再点开失败的任务。Fitness 负责编译应用并运行 iPhone 模拟器测试，FitnessMotionMac 使用实拍录像核对计数、遮挡与断帧。仓库维护者可以用 Run workflow 选择分支和测试范围。iPhone 模拟器和免签归档默认使用 macos-26，若日志确认云端 Arm 机器不足，可改选 macos-26-intel。录像对照测试仍使用 Apple 芯片。运行详情中的 Artifacts 提供 Xcode 测试结果。选择「发布包」可在没有签名凭据时构建真机 Release 归档，在运行日志中核对包内隐私清单、权限说明、编译后的计数模型、模型许可、动作库和饮食数据。检查也会拦截误打包的测试录像。TestFlight 工作流会在上传前再次检查导出 IPA 中的隐私声明和已配置的发布链接。
 
 1. 解压到一个工作目录，将解压后的项目根目录放进自己的 Git 仓库。根目录应直接包含 project.yml 和 codemagic.yaml。
 2. 在 Codemagic 添加这个仓库，选择「iOS 编译与测试（无需签名）」工作流并运行。这个工作流无须 Apple 签名凭据。
@@ -66,7 +66,7 @@ SwiftUI 原生工程，最低 iOS 17。使用哑光黑、石墨灰和荧光黄�
 
 ## 网页版回归测试
 
-进入仓库的 `web/` 目录。准备好 Node.js、Python、Playwright 和 Chromium 后运行以下命令。扫码测试使用模拟摄像头，需要先构建本地服务。也可以将环境变量 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指向本机 Edge 或 Chrome 的可执行文件。
+进入仓库的 `web/` 目录。准备好 Node.js、Python、Playwright 和 Chromium 后运行以下命令。扫码测试使用模拟摄像头，需要先构建本地服务。导入测试读取 Tests/Fixtures/squat-observed.mp4，使用单独的网页源码时可以用 FITNESS_TEST_SQUAT 指向同一文件。也可以将环境变量 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指向本机 Edge 或 Chrome 的可执行文件。
 
 ```sh
 node worker/build.mjs
@@ -76,6 +76,7 @@ python tests/meal_diary.py
 python tests/workout_sets.py
 python tests/workout_rest.py
 python tests/video_sets.py
+python tests/import_clip.py
 python tests/report_navigation.py
 python tests/station_handoff.py
 ```
