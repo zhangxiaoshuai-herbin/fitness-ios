@@ -692,7 +692,8 @@ function postDialog(seed=null,local=null){
   if(!local){
     if(!seed)return;
     editor.elements.body.value=seed.body||'';
-    editor.elements.title.value=(seed.body||seed.workout||'训练日常').split('\n')[0].slice(0,46);
+    // A photo-only note must not put the optional training card in its public title.
+    editor.elements.title.value=(seed.body?.trim()||'训练日常').split(/\r?\n/)[0].slice(0,46);
     editor.journalWorkout=seed.workout||'';
     if(!seed.jpeg)return;
   }

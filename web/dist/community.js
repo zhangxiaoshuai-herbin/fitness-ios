@@ -122,7 +122,8 @@ const CommunityHub = (() => {
     if(status==='ready')return '<div class="actions">'+button(mineOnly?'返回全部动态':'我的发布','community-scope','compact quiet')+(mineOnly?button('收到的评论','community-inbox','compact quiet'):'')+button('刷新','community-refresh','compact quiet')+
       button('屏蔽管理','community-blocks','compact quiet')+'<a class="button compact quiet" href="#community-data">社区数据</a>'+
       (canModerate?button('社区审核','community-moderation','compact quiet'):'')+
-      (supportEmail?'<a class="button compact quiet" href="mailto:'+escape(supportEmail)+'">联系社区</a>':'')+'</div>';
+      (supportEmail&&!nativeCommunity()?'<a class="button compact quiet" href="mailto:'+escape(supportEmail)+'">联系社区</a>':'')+'</div>'+
+      (supportEmail&&nativeCommunity()?'<details class="community-contact"><summary>联系社区</summary><p>长按复制邮箱，写信时请遮住截图里的个人信息。</p><strong>'+escape(supportEmail)+'</strong></details>':'');
     if(status==='login')return '<p class="muted">登录后可查看和发布社区笔记。</p><a class="button quiet" target="_top" href="/signin-with-chatgpt?return_to=%2F%23feed">登录</a>';
     if(status==='offline')return '<p class="muted">'+(nativeCommunity()?'暂时无法读取社区动态。':'当前可保存和查看本机手记。')+'</p>'+
       (location.protocol==='file:'?'':button('重新连接社区','community-refresh','compact quiet'));

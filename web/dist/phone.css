@@ -441,3 +441,8 @@ body[data-screen=meals] [data-diary]{padding:5px 0 0;border:0;background:none}
 .journal-leaf strong,.journal-leaf span{grid-column:1;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;-webkit-line-clamp:2}
 .journal-leaf span{font-weight:400;color:#e2dfd5;line-height:1.85;white-space:pre-line;background:repeating-linear-gradient(transparent 0 calc(1.85em - 1px),#d2c69a35 calc(1.85em - 1px) 1.85em)}
 .journal-leaf span:empty{display:none}
+
+.community-contact {margin:8px 0 14px;overflow-wrap:anywhere}
+.community-contact summary {cursor:pointer;padding:12px 0;font-weight:600;min-height:44px}
+.community-contact p {margin:0 0 6px;font-size:14px;line-height:1.55}
+.community-contact strong {-webkit-user-select:all;user-select:all;-webkit-touch-callout:default}
