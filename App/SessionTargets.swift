@@ -70,7 +70,7 @@ struct UnrecordedPreview: View {
             Screen {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("这几组还没记").font(.title2.bold())
-                    Text("练过的组可以先回报告核对录像。想另找时间练的话，这里可以把目标单独带到一场新训练里。")
+                    Text("已经练过了？先回报告核对一下。想改天练，可以只带上这几组。")
                         .foregroundStyle(Ink.muted).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
                 }
                 Panel {
@@ -92,11 +92,12 @@ struct UnrecordedPreview: View {
                 } else if changed {
                     Text("记录刚刚改过。请回到报告，重新核对未记组。").foregroundStyle(Ink.warning)
                 } else {
-                    Button("用这些目标开始新训练") {
+                    let count = selection.exercises.reduce(0) { $0 + $1.sets }
+                    Button("另开一场练这 \(count) 组") {
                         started = store.startUnrecorded(source, expecting: selection)
                         changed = started == nil
                     }.buttonStyle(ActionButton()).accessibilityIdentifier("remaining.start")
-                    Text("从 0 组开始，保留原报告，不推进轮转计划。")
+                    Text("从零开始记，原报告和排课不变。")
                         .font(.footnote).foregroundStyle(Ink.muted)
                 }
             }

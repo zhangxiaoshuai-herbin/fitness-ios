@@ -91,7 +91,14 @@ struct TrainingReview {
         fileprivate var firstMissingWeight: Int?
         fileprivate var firstShortfall: String?
 
-        var label: String { "\(met) / \(planned) 组达到目标" }
+        var label: String {
+            var notes: [String] = []
+            if met > 0 { notes.append("\(met) 组达标") }
+            if belowTarget > 0 { notes.append("\(belowTarget) 组低于目标") }
+            if missingWeight > 0 { notes.append("\(missingWeight) 组未填重量") }
+            if unrecorded > 0 { notes.append("\(unrecorded) 组没记") }
+            return notes.joined(separator: " · ")
+        }
     }
 
     let rows: [Row]
@@ -183,9 +190,9 @@ struct TrainingReview {
                 let source = log.referenceDate == nil ? "原定" : "参考"
                 next = "\(row.id.name)\(source) \(target.label(unit: row.id.unit))，本次没有记组。"
             } else if let index = progress.firstMissingWeight {
-                next = "\(row.id.name)第 \(index) 组未填目标要求的重量。记得实际负重的话，可以在这组旁点铅笔补上。"
+                next = "\(row.id.name)第 \(index) 组未填目标要求的重量。还记得的话，点这组旁的铅笔补上。"
             } else if let shortfall = progress.firstShortfall {
-                next = "\(row.id.name)\(shortfall)下次可以对照这一组，按当天状态调整。"
+                next = "\(row.id.name)\(shortfall)"
             } else {
                 next = "\(row.id.name)记了 \(progress.recorded) 组，还有 \(progress.unrecorded) 组没记。可以先核对记录。"
             }

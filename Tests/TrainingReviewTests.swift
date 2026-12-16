@@ -334,5 +334,8 @@ final class TrainingReviewTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(report([records[0], records[2]]).next).contains("第 2 组记录了 30 kg"))
         XCTAssertTrue(try XCTUnwrap(report([records[0]]).next).contains("还有 4 组没记"))
         XCTAssertEqual(report([]).planProgress.unrecorded, 5)
+        XCTAssertEqual(report([]).planProgress.label, "5 组没记")
+        XCTAssertEqual(p.label, "1 组达标 · 2 组低于目标 · 1 组未填重量 · 1 组没记")
+        XCTAssertEqual(report([records[3]]).rows.first?.progress?.label, "1 组未填重量 · 4 组没记")
     }
 }

@@ -85,7 +85,7 @@ struct SessionRecapCard: View {
                 }
             }
             if let duration = recap.duration {
-                Text((recap.isOvernight ? "跨日记录 " : "记录跨度 ") + duration + "，含休息和离开时间")
+                Text((recap.isOvernight ? "跨日 " : "从开始到结束 ") + duration + "（含中途休息）")
                     .font(.footnote).foregroundStyle(pencil)
                     .accessibilityIdentifier("report.duration")
             } else if recap.isOvernight, let end = log.finishedAt {
@@ -93,14 +93,19 @@ struct SessionRecapCard: View {
                     .font(.footnote).foregroundStyle(pencil)
             }
             if !log.sets.isEmpty {
-                let grid = [GridItem(.adaptive(minimum: textSize.isAccessibilitySize ? 170 : 86),
-                                     spacing: 8, alignment: .leading)]
-                LazyVGrid(columns: grid, alignment: .leading, spacing: 12) {
-                    figure("\(log.sets.count)", "已记组数")
-                    if log.repetitions > 0 { figure("\(log.repetitions)", "总次数") }
-                    if let timed = recap.timed { figure(timed, "计时动作") }
-                    if log.weightedVolume > 0 {
-                        figure(log.weightedVolume.formatted(.number.precision(.fractionLength(0...2))), "容量 kg")
+                let facts = figures(recap)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 12) {
+                        ForEach(facts.indices, id: \.self) { index in
+                            figure(facts[index].0, facts[index].1).fixedSize()
+                            if index < facts.count - 1 { Spacer(minLength: 0) }
+                        }
+                    }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: textSize.isAccessibilitySize ? 170 : 120),
+                                                spacing: 8, alignment: .leading)], alignment: .leading, spacing: 12) {
+                        ForEach(facts.indices, id: \.self) { index in
+                            figure(facts[index].0, facts[index].1)
+                        }
                     }
                 }
                 Rectangle().fill(pen.opacity(0.2)).frame(height: 1)
@@ -113,6 +118,16 @@ struct SessionRecapCard: View {
         .padding(18).frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(pen)
         .background(paper, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
+    }
+
+    private func figures(_ recap: SessionRecap) -> [(String, String)] {
+        var items = [("\(log.sets.count)", "已记组数")]
+        if log.repetitions > 0 { items.append(("\(log.repetitions)", "总次数")) }
+        if let timed = recap.timed { items.append((timed, "计时动作")) }
+        if log.weightedVolume > 0 {
+            items.append((log.weightedVolume.formatted(.number.precision(.fractionLength(0...2))), "容量 kg"))
+        }
+        return items
     }
 
     private func sourceLine(_ recap: SessionRecap) -> String {
