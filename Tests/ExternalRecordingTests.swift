@@ -15,8 +15,15 @@ final class ExternalRecordingTests: XCTestCase {
         let legPress = try XCTUnwrap(ImportedExercise(rawValue: "腿举"))
         XCTAssertEqual(legPress.captureURL(ticket).absoluteString, ticket.absoluteString + "/legpress")
         XCTAssertEqual(legPress.cameraStation, .legPress)
-        XCTAssertFalse(TrainingClip(station: legPress.station, workoutID: nil, source: .gym).canAnalyze)
-        XCTAssertNil(ImportedExercise(rawValue: "水平腿举"))
+        let press = TrainingClip(station: legPress.station, workoutID: nil, source: .gym)
+        XCTAssertTrue(press.canAnalyze)
+        XCTAssertTrue(press.isLegPress)
+        XCTAssertEqual(press.station, "斜轨腿举机")
+        XCTAssertNil(press.pendingAnalysis)
+        for other in ["水平腿举", "单腿水平腿举", "单腿腿举", "腿举机提踵"] {
+            XCTAssertNil(ImportedExercise(rawValue: other))
+            XCTAssertFalse(TrainingClip(station: other, workoutID: nil, source: .owned).canAnalyze)
+        }
         XCTAssertEqual(ImportedExercise.other.captureURL(ticket), ticket)
         XCTAssertNil(StationInvitation.exercise(in: ticket))
         for action in ImportedExercise.allCases where action != .other {

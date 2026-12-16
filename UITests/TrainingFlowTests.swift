@@ -237,6 +237,45 @@ final class TrainingFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testLegPressRequiresSideConfirmationAndCanStillBeCheckedManually() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
+        app.launchEnvironment["FITNESS_UI_TEST_LEG_PRESS"] = "1"
+        app.launch()
+        let report = app.buttons["today.sessionReport"]
+        XCTAssertTrue(report.waitForExistence(timeout: 20))
+        if !report.isHittable { app.swipeUp() }
+        report.tap()
+        let clip = app.buttons["report.clip.1"]
+        XCTAssertTrue(clip.waitForExistence(timeout: 12))
+        if !clip.isHittable { app.swipeUp() }
+        clip.tap()
+        let side = app.buttons["clip.tryLegPress"]
+        let range = app.staticTexts["clip.range"]
+        XCTAssertTrue(side.waitForExistence(timeout: 12))
+        XCTAssertFalse(range.exists)
+        if !side.isHittable { app.swipeUp() }
+        side.tap()
+        let confirm = app.buttons["legPress.confirmSide"]
+        waitForVisibleAction(confirm)
+        XCTAssertTrue(app.buttons["legPress.play"].exists)
+        XCTAssertFalse(range.exists)
+        XCTAssertFalse(app.buttons["clip.analyzeSelected"].exists)
+        attachPreview("腿举侧拍确认", in: app)
+        confirm.tap()
+        XCTAssertTrue(range.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["clip.analyzeSelected"].exists)
+        app.buttons["clip.cancelSelection"].tap()
+        let manual = app.buttons["手动核对本段次数"]
+        waitForVisibleAction(manual)
+        manual.tap()
+        XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: 10))
+        app.buttons["取消"].tap()
+        XCTAssertTrue(side.waitForExistence(timeout: 10))
+    }
+
+    @MainActor
     func testEndPreviewCanCancelConfirmAndRestoreOriginalRange() {
         continueAfterFailure = false
         let app = XCUIApplication()

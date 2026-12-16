@@ -81,6 +81,7 @@ struct ClipSelectionPanel: View {
     @State private var usable = Set<Int>()
     @State private var selection: Int?
     @State private var warning: String?
+    @State private var sideConfirmed = false
 
     init(clip: TrainingClip, draft: ClipSelectionDraft, onQueued: @escaping () -> Void) {
         self.clip = clip
@@ -95,6 +96,14 @@ struct ClipSelectionPanel: View {
     private var tooShort: Bool { duration > 0 && !draft.canOpen(duration: duration) }
 
     var body: some View {
+        if clip.isLegPress && !sideConfirmed {
+            LegPressSideGuide(url: store.clipURL(clip)) { sideConfirmed = true }
+        } else {
+            selector
+        }
+    }
+
+    @ViewBuilder private var selector: some View {
         let pending = request
         VStack(alignment: .leading, spacing: 14) {
             if let earlier = draft.earlier {
@@ -213,6 +222,9 @@ struct ClipSelectionPanel: View {
             case .cable:
                 Text("建议从拉杆在高位、手臂伸展的画面开始。一次完整下拉并回到高位记为一次。")
                     .font(.footnote).foregroundStyle(Ink.muted)
+            case .legPress:
+                Text("从第一次收腿前、踏板还在高处的画面开始。收回再推回算一次，记组前请回看核对。")
+                    .font(.footnote).foregroundStyle(Ink.muted)
             case .pushup:
                 Text("从侧面拍到完整身体，在手臂伸展的准备画面点选自己。一次可见的下放和撑回记为一次。")
                     .font(.footnote).foregroundStyle(Ink.muted)
@@ -221,6 +233,9 @@ struct ClipSelectionPanel: View {
             if usable.contains(selection) {
                 Button(startTitle) { enqueue(frame, index: selection) }
                     .buttonStyle(ActionButton()).accessibilityIdentifier("clip.analyzeSelected")
+            } else if clip.isLegPress {
+                Text("这帧看不清准备姿势。找一帧靠背在左、踏板在右上方，肩膀到脚踝都露出来的画面。")
+                    .foregroundStyle(Ink.warning)
             } else {
                 Text("看不清动作关节。请换到身体和关节都清楚的画面。").foregroundStyle(Ink.warning)
             }

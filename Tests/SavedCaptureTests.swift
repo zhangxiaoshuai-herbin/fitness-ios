@@ -6,7 +6,7 @@ final class SavedCaptureTests: XCTestCase {
         for source in CaptureSource.allCases {
             for station in GymStation.allCases {
                 let clip = TrainingClip(station: station.rawValue, workoutID: UUID(), source: source)
-                XCTAssertEqual(CaptureReceipt(clip).reviewing, station != .legPress)
+                XCTAssertTrue(CaptureReceipt(clip).reviewing, "\(source) · \(station)")
                 XCTAssertFalse(CaptureReceipt(clip, offerSelection: false).reviewing)
             }
             let generic = TrainingClip(station: ImportedExercise.other.station, workoutID: nil, source: source)
@@ -25,6 +25,25 @@ final class SavedCaptureTests: XCTestCase {
         known.pendingAnalysis = nil
         known.review = MotionReview(start: 0, end: 1, completions: [], visibleSamples: 8, samples: 8, interrupted: false)
         XCTAssertFalse(CaptureReceipt(known).reviewing)
+    }
+
+    func testLegPressReceiptCanBeSkippedWithoutStartingOrChangingAnExistingReview() {
+        for source in CaptureSource.allCases {
+            var clip = TrainingClip(station: GymStation.legPress.rawValue, workoutID: nil, source: source)
+            var receipt = CaptureReceipt(clip)
+            XCTAssertTrue(receipt.reviewing)
+            receipt.continueCapturing()
+            XCTAssertFalse(receipt.reviewing)
+            XCTAssertEqual(receipt.recording(in: [clip]), clip)
+            XCTAssertNil(clip.pendingAnalysis)
+            clip.confirmedRepetitions = 7
+            XCTAssertFalse(CaptureReceipt(clip).reviewing)
+            clip.confirmedRepetitions = nil
+            clip.review = MotionReview(start: 0, end: 4, completions: [3.5], visibleSamples: 32,
+                                       samples: 32, interrupted: false)
+            XCTAssertFalse(CaptureReceipt(clip).reviewing)
+            XCTAssertNil(clip.suggestedCount)
+        }
     }
 
     @MainActor

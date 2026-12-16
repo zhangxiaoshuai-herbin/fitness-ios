@@ -20,7 +20,7 @@ struct ClipAnalysisView: View {
                     if analyzing || queuePosition != nil || failure != nil {
                         Text("上次完成的分析").font(.footnote).foregroundStyle(Ink.muted)
                     }
-                    Text(review.headline).font(.title2.bold())
+                    Text(current.countingHeadline ?? review.headline).font(.title2.bold())
                     Text("片段 \(stamp(review.start))–\(stamp(review.end)) · 关节可见 \(review.visibleSamples)/\(review.samples) 帧")
                         .font(.footnote).foregroundStyle(Ink.muted)
                     trackingStatus(review)
@@ -138,14 +138,22 @@ struct ClipAnalysisView: View {
                         .buttonStyle(ActionButton(prominent: false))
                 }
             } else if clip.canAnalyze && review == nil {
-                ClipSelectionPanel(clip: current, draft: ClipSelectionDraft()) {}
+                if clip.isLegPress {
+                    Button("尝试侧拍计次") { selectionDraft = ClipSelectionDraft() }
+                        .buttonStyle(ActionButton(prominent: false))
+                        .accessibilityIdentifier("clip.tryLegPress")
+                    Text("仅适用于正侧面拍摄的斜轨腿举。核对次数和已记的组不会被改写。")
+                        .font(.footnote).foregroundStyle(Ink.muted)
+                } else {
+                    ClipSelectionPanel(clip: current, draft: ClipSelectionDraft()) {}
+                }
             } else if clip.canAnalyze, let review {
                 Button("重新选段分析") {
                     selectionDraft = ClipSelectionDraft(window: ClipWindow(start: review.requestedStart ?? 0,
                                                                             end: review.requestedEnd))
                 }.buttonStyle(ActionButton(prominent: false))
             }
-        }.navigationTitle(clip.canAnalyze ? "训练录像分析" : "训练录像")
+        }.navigationTitle(clip.canAnalyze && !clip.isLegPress ? "训练录像分析" : "训练录像")
         .sheet(item: $selectionDraft) { draft in
             NavigationStack {
                 Screen {
@@ -155,7 +163,7 @@ struct ClipAnalysisView: View {
                             .font(.footnote).foregroundStyle(Ink.muted)
                     }
                 }
-                .navigationTitle(draft.earlier == nil ? "重新选段分析" : "中断后继续")
+                .navigationTitle(draft.earlier != nil ? "中断后继续" : (clip.isLegPress ? "腿举侧拍计次" : "重新选段分析"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {

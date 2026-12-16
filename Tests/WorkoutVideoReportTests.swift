@@ -65,6 +65,48 @@ final class WorkoutVideoReportTests: XCTestCase {
         XCTAssertNil(pace.remaining(at: 251))
     }
 
+    func testLegacyLegPressRetainsManualReviewAndNeverPrefillsAPartialOrFullCount() throws {
+        // Older files had only the station name, with no camera angle or source.
+        let id = UUID(), workout = UUID()
+        let bytes = Data("""
+            {"id":"\(id)","date":0,"station":"斜轨腿举机","workoutID":"\(workout)"}
+            """.utf8)
+        var clip = try JSONDecoder().decode(TrainingClip.self, from: bytes)
+        func item() -> WorkoutVideoReport.Item {
+            let phase = WorkoutVideoReport.phase(for: clip, running: nil, queued: false, failed: false)
+            return .init(clip: clip, number: 1, phase: phase, sets: [])
+        }
+        XCTAssertEqual(clip.id, id)
+        XCTAssertEqual(clip.workoutID, workout)
+        XCTAssertNil(clip.source)
+        XCTAssertEqual(clip.recordedExerciseName, "腿举")
+        XCTAssertEqual(item().phase, .check)
+        XCTAssertNil(item().reviewTarget)
+        XCTAssertTrue(item().needsAction)
+        XCTAssertNil(clip.pendingAnalysis)
+        let review = MotionReview(start: 0, end: 5, completions: [4.6], visibleSamples: 40,
+                                  samples: 40, interrupted: false)
+        XCTAssertFalse(review.needsCountCheck)
+        clip.review = review
+        XCTAssertEqual(item().phase, .check)
+        XCTAssertEqual(item().reviewTarget?.time, 0)
+        XCTAssertEqual(clip.countingHeadline, "侧拍识别 1 次，待核对")
+        XCTAssertNil(clip.suggestedCount)
+        XCTAssertNil(item().suggestedCount)
+        clip.review?.stopReason = .inconsistentLegs
+        XCTAssertEqual(clip.countingHeadline, clip.review?.headline)
+        XCTAssertEqual(item().phase, .check)
+        XCTAssertNil(clip.suggestedCount)
+        clip.review = review
+        clip.confirmedRepetitions = 3
+        XCTAssertEqual(item().phase, .complete)
+        XCTAssertEqual(item().accounting, .notRecorded(confirmed: 3))
+        XCTAssertEqual(clip.countingHeadline, review.headline)
+        XCTAssertNil(clip.suggestedCount)
+        let roundTrip = try JSONDecoder().decode(TrainingClip.self, from: JSONEncoder().encode(clip))
+        XCTAssertEqual(roundTrip, clip)
+    }
+
     func testPartialReviewsOfferTheRelevantReplayAndNeverCountAsComplete() {
         let workout = UUID()
         var clip = TrainingClip(station: GymStation.rack.rawValue, workoutID: workout)

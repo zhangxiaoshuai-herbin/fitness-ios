@@ -166,6 +166,9 @@ struct WorkoutVideoReport {
         if failed || clip.analysisFailure != nil { return .failed }
         if clip.pendingAnalysis != nil { return .paused }
         if clip.confirmedRepetitions != nil { return .complete }
+        // Leg-press clips from earlier versions carry no camera-angle evidence.
+        // A side-view count is useful for replay, but still needs a manual check.
+        if clip.isLegPress { return .check }
         if let review = clip.review {
             return review.needsCountCheck ? .check : .complete
         }
@@ -175,8 +178,18 @@ struct WorkoutVideoReport {
 }
 
 extension TrainingClip {
+    var isLegPress: Bool { station == GymStation.legPress.rawValue }
+
+    var countingHeadline: String? {
+        guard let review else { return nil }
+        if isLegPress, confirmedRepetitions == nil, !review.needsCountCheck {
+            return "侧拍识别 \(review.completions.count) 次，待核对"
+        }
+        return review.headline
+    }
+
     var suggestedCount: Int? {
-        guard canAnalyze, confirmedRepetitions == nil, pendingAnalysis == nil, analysisFailure == nil,
+        guard canAnalyze, !isLegPress, confirmedRepetitions == nil, pendingAnalysis == nil, analysisFailure == nil,
               let review, !review.needsCountCheck, (1...999).contains(review.completions.count) else { return nil }
         return review.completions.count
     }

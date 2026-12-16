@@ -67,9 +67,6 @@ struct SavedCaptureView: View {
                 ClipSelectionPanel(clip: clip, draft: ClipSelectionDraft()) {
                     submitted = true
                 }
-                Button { checking = true } label: {
-                    Label("回看并手动核对", systemImage: "play.circle").frame(minHeight: 44)
-                }.accessibilityIdentifier("capture.manual")
             } else {
                 Panel {
                     if store.analyzingClip == clip.id {
@@ -82,11 +79,16 @@ struct SavedCaptureView: View {
                     }.buttonStyle(.plain).accessibilityIdentifier("capture.review")
                 }
             }
+            if selecting || clip.isLegPress {
+                Button { checking = true } label: {
+                    Label("回看并手动核对", systemImage: "play.circle").frame(minHeight: 44)
+                }.accessibilityIdentifier("capture.manual")
+            }
         }
         .sheet(isPresented: $checking) {
             ClipCountEditor(clip: clip, suggestion: nil, showsPlayback: true)
         }
-        .navigationTitle(selecting ? "点选自己" : "刚才这组")
+        .navigationTitle(selecting ? (clip.isLegPress ? "腿举侧拍计次" : "点选自己") : "刚才这组")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {

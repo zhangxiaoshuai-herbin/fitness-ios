@@ -690,7 +690,9 @@ final class FitnessStore: ObservableObject {
         if clip.pendingAnalysis != nil && analysisFailures[clip.id] == nil { return "已保存分析起点 · 等待恢复" }
         if let failure = analysisFailures[clip.id] ?? clip.analysisFailure?.message { return failure }
         if let count = clip.confirmedRepetitions { return "本人核对 · \(count) 次" }
-        if clip.canAnalyze { return clip.review?.headline ?? "点选训练者，分析本段动作" }
+        if clip.canAnalyze {
+            return clip.countingHeadline ?? (clip.isLegPress ? "回看核对，或尝试侧拍计次" : "点选训练者，分析本段动作")
+        }
         return clip.recordedExerciseName == nil ? "回看整段录像" : "回看并核对次数"
     }
 

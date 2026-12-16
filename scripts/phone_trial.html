@@ -57,9 +57,10 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 </fieldset>
 <fieldset><legend>02　镜头里发生了什么</legend>
 <div class="row">
-<label>动作<select id="exercise"><option>深蹲</option><option>卧推</option><option>高位下拉</option><option>俯卧撑</option></select></label>
+<label>动作<select id="exercise"><option>深蹲</option><option>卧推</option><option>高位下拉</option><option>俯卧撑</option><option id="legPress">斜轨腿举（正侧面）</option></select></label>
 <label>拍摄方式<select id="source"><option>手机三脚架</option><option>健身房工位</option><option>自购设备</option><option>导入录像</option></select></label>
 </div>
+<p class="hint" id="legPressHint" hidden>对照侧拍图，靠背在左，踏板在右上方。同侧髋、膝、脚踝和踏板要全程入镜。「自动数了几次」填核对前的数字。</p>
 <details id="cameraCheck">
 <summary>也测一下相机（选填）</summary>
 <label>这次怎么拍<select id="cameraCase">
@@ -151,13 +152,17 @@ const paused = row => row.state === choice("state",2);
 const fmt = x => x === null ? "未测" : String(x);
 for (const model of ["iPhone 17","iPhone 17 Pro","iPhone 17 Pro Max","iPhone Air","iPhone 16 系列","iPhone 15 系列","iPhone 14 系列","iPhone 13 系列","iPhone 12 系列","iPhone SE","其他 iPhone"]) $("model").add(new Option(model));
 function update() {
+  const legPress = $("legPress").selected;
+  $("legPressHint").hidden = !legPress;
   const full = selected("state",1);
   $("actual").required = $("auto").required = full;
   const phone = selected("source",0);
   $("cameraCheck").hidden = $("cameraCase").disabled = !phone;
   if (!phone) $("cameraCase").value="";
   const testing = phone && !!$("cameraCase").value;
-  $("cameraHint").textContent=cameraInstructions[$("cameraCase").selectedIndex];
+  $("cameraHint").textContent=legPress && selected("cameraCase",6)
+    ? "保存后先看「腿举侧拍计次」。点「稍后再选」，从报告重新打开，原片还在，没自动计次或记组。"
+    : cameraInstructions[$("cameraCase").selectedIndex];
   $("cameraAnswer").hidden = $("cameraResult").disabled = !testing;
   $("cameraResult").required=testing;
   if (!testing) $("cameraResult").value="";
@@ -340,7 +345,7 @@ function feedback() {
 }
 $("cameraResult").addEventListener("invalid",()=>{ $("cameraCheck").open=true; });
 $("cameraCase").addEventListener("change",()=>{ $("cameraResult").value=""; update(); });
-for(const id of ["state","report","resume","source"]) $(id).addEventListener("change",update);
+for(const id of ["state","report","resume","source","exercise"]) $(id).addEventListener("change",update);
 $("trial").onsubmit = event => {
   event.preventDefault();
   const row = Object.fromEntries(fields.map(id => {
