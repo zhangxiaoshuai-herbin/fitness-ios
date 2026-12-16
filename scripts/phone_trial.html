@@ -63,11 +63,11 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 <details id="cameraCheck">
 <summary>也测一下相机（选填）</summary>
 <label>这次怎么拍<select id="cameraCase">
-<option value="">没有单独测试</option><option>切换器械再切回来</option><option>刚开录就点停</option><option>录制时锁屏再解锁</option><option>拍摄时相机被占用</option><option>连续拍两段</option>
+<option value="">没有单独测试</option><option>切换器械再切回来</option><option>刚开录就点停</option><option>录制时锁屏再解锁</option><option>拍摄时相机被占用</option><option>连续拍两段</option><option>保存后跳过选人</option><option>从选人页再拍一组</option>
 </select></label>
 <p class="hint" id="cameraHint">建议在空场地测试。只测相机时，跟踪结果可选「没有做分析」。</p>
 <label id="cameraAnswer" hidden>实际结果<select id="cameraResult" disabled>
-<option value="">选一个最接近的结果</option><option>符合预期</option><option>没对齐就能开始</option><option>一直停在保存中</option><option>录像丢失或打不开</option><option>重复保存或串片</option><option>无法重新开拍</option><option>没能验证</option>
+<option value="">选一个最接近的结果</option><option>符合预期</option><option>没对齐就能开始</option><option>一直停在保存中</option><option>录像丢失或打不开</option><option>重复保存或串片</option><option>无法重新开拍</option><option>没能验证</option><option>选人时镜头仍在工作</option><option>跳过后擅自计数或记组</option><option>下一段沿用上次选择</option><option>没有出现选人页</option>
 </select></label>
 </details>
 <label>画面<select id="scene"><option>单人完整入镜</option><option>旁人经过，没有遮挡</option><option>两人交叉或遮挡</option><option>器械挡住了部分身体</option><option>光线偏暗</option></select></label>
@@ -138,7 +138,9 @@ const cameraInstructions = [
   "开录后立刻点停。不能一直显示保存中。没有录到画面时应明确提示，不能凭空多出待恢复录像。",
   "先拍几秒再锁屏。解锁后看录像能否播放或恢复，回到相机应重新对齐。",
   "相机被系统占用时应停止录制。恢复后重新对齐，检查前段录像和下一段是否各自保存。",
-  "分别拍一根、两根手指。打开本机录像，应有两个独立片段，画面各对应一次拍摄。"
+  "分别拍一根、两根手指。打开本机录像，应有两个独立片段，画面各对应一次拍摄。",
+  "选深蹲架并正常录完一组。保存后应显示「点选自己」，确认相机已经停用。点「稍后再选」，从报告重新打开，原片还在，没自动计次或记组。",
+  "第一段点选本人，先不开始分析。点「再拍一组」应重新调平和确认对齐。第二段保存后检查画面是否正确，人物和起点不能沿用第一段。"
 ];
 const fields = ["model","os","build","exercise","source","scene","state","actual","auto","report","delay","video","saved",...followUp];
 const numeric = ["duration","processing","actual","auto","delay","video","before","after"];

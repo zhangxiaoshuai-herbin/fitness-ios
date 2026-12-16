@@ -121,6 +121,28 @@ def check(browser, width):
     expect(q("#timing")).to_be_hidden()
     expect(q("#duration")).to_have_value("")
     expect(q("#processing")).to_have_value("")
+    # Neither skipping selection nor opening the camera again should enter
+    # the automatic-count denominator. Preserve specific failures on export.
+    choose("model", "iPhone 17")
+    q("#os").fill("26.1")
+    q("#build").fill("124")
+    choose("source", "手机三脚架")
+    q("#cameraCheck summary").click()
+    for scenario, instruction, outcome in [
+        ("保存后跳过选人", "稍后再选", "跳过后擅自计数或记组"),
+        ("从选人页再拍一组", "重新调平", "下一段沿用上次选择"),
+    ]:
+        choose("cameraCase", scenario)
+        expect(q("#cameraHint")).to_contain_text(instruction)
+        choose("cameraResult", outcome)
+        choose("state", "没有做分析")
+        save()
+    page.reload()
+    expect(q("#result")).to_contain_text("相机检查 2 次 · 异常 2 次")
+    expect(q("#result")).to_contain_text("跟对本人且计数完成 5 段")
+    q("#export").click()
+    assert "保存后跳过选人 · 跳过后擅自计数或记组" in q("#feedback").input_value()
+    assert "从选人页再拍一组 · 下一段沿用上次选择" in q("#feedback").input_value()
     assert not errors, errors
     context.close()
 
