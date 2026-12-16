@@ -64,17 +64,21 @@ SwiftUI 原生工程，最低 iOS 17。采用暖黑背景、荧光绿重点操�
 
 录像处理速度见[同一帧的姿态与身份检查](#同一帧的姿态与身份检查)。训练结束即可先查看手工记录的组数、次数和重量，录像结果随后更新。iPhone 上的处理耗时、稳定性和遮挡表现仍待真机核对。
 
-[第 65 版 iPhone 模拟器测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49868471361)共 183 项单元测试，168 项通过、15 项依赖姿态模型的测试跳过。18 项界面测试首次运行全部通过。按位置找人的界面测试覆盖误选后取消、点空白区域不跳转、改标本人区域、手动选人、回到原处及退出。只在调试模拟器的隔离样本中预设人物框，发布包不含这段代码或样片。模拟器的姿态请求仍有 `usesCPUOnly` 弃用警告。
+[第 66 版 iPhone 模拟器测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49888381979)共 203 项单元测试，188 项通过、15 项依赖姿态模型的测试跳过。19 项界面测试最终通过。首次运行有 1 项点「逐次节奏与对照」后仍停在训练报告页，等待「两次对照」超时，重跑通过。模拟器仍有 `usesCPUOnly` 弃用警告。
+
+第一次启动时，「先逛逛」已独立于滚动区域。测试检查点击范围、单击进入首页、采纳周计划和重启后计划仍在。旧版曾在点过「先逛逛」后停留在引导页，见[调整前的测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49881467631)。首开和录像报告的实际响应还要在 iPhone 上复核。
+
+[第 66 版 Mac 录像和对照测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49878030092)通过 37 项，覆盖原有 22 项录像检查、12 项对照选择和 3 项取帧测试。测试时检查了同一段实拍深蹲的 6 个进度位置。两张定格中有一张偏移 17 毫秒且找不到对应原帧时，两张定格都不显示关节线。Mac 测试之后只改动了欢迎页面、iPhone 测试、试练单和文档，Mac 测试目标及所用样片相同。模拟器用实拍录像和 Mac 测得的动作时间与关节位置检查交互，不代表 iPhone 实机模型表现。
 
 早餐记录改用独立的多行输入框，保存按钮在键盘上方。自动化测试实际填写早餐，检查按钮位置、保存后重开、原文和删除。
 
 本次界面测试在模拟器用实拍样片代替相机输出，连续保存两段，再从自购设备入口导入一段。取消手工核对并跳过选人后，重启看到 3 段录像，结束训练后显示「3 段待选人」。模拟器未能启动人体姿态模型，截图保留了对应提示。真实相机停机、传感器重新对齐、扫码传输和现场跟踪仍待真机验证。
 
-[第 65 版 iPhoneOS 免签归档](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49868781432)通过了发布包检查，未见 Swift 编译警告，包内不含测试视频。尚未签名或上传 TestFlight。
+[第 66 版 iPhoneOS 免签归档](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49888382413)通过了发布包检查，未见 Swift 编译警告，包内不含测试视频。尚未签名或上传 TestFlight。
 
 ## 在 Windows 查看模拟器截图
 
-从 [第 65 版 iPhone 测试结果，含 25 个界面](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49868471361)的 Artifacts 下载 `Fitness-xcresult.zip`，放到仓库根目录。结果保留 7 天，过期后可在 [GitHub Actions](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/workflows/xcode-tests.yml) 选择 iPhone 范围重新运行。在 PowerShell 运行以下命令即可生成单文件预览。用 Python 3.14 可跳过安装依赖的一行。
+从 [第 66 版 iPhone 测试结果，含 27 个界面](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49888381979)的 Artifacts 下载 `Fitness-xcresult.zip`，放到仓库根目录。结果保留 7 天，过期后可在 [GitHub Actions](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/workflows/xcode-tests.yml) 选择 iPhone 范围重新运行。在 PowerShell 运行以下命令即可生成单文件预览。用 Python 3.14 可跳过安装依赖的一行。
 
 ```powershell
 python -m pip install zstandard
