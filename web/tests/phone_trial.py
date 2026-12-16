@@ -72,13 +72,55 @@ def check(browser, width):
     page.evaluate("""() => {
         const key = 'fitness.qa.trial.v1';
         const older = JSON.parse(localStorage.getItem(key))[1];
-        for (const field of ['resume','before','after','verdict','cameraCase','cameraResult'])
+        for (const field of ['resume','before','after','verdict','cameraCase','cameraResult','duration','processing'])
             delete older[field];
         localStorage.setItem(key, JSON.stringify([older]));
     }""")
     page.reload()
     expect(q("#result")).to_contain_text("未记录 1 段")
     expect(q("#result")).not_to_contain_text("相机检查")
+    expect(q("#timing")).to_be_hidden()
+    choose("model", "iPhone 17")
+    q("#os").fill("26.1")
+    q("#build").fill("123")
+
+    def add_timing(length, seconds):
+        choose("state", "始终是本人，计数完成")
+        q("#actual").fill("3")
+        q("#auto").fill("3")
+        choose("report", "正常打开")
+        q("#video").fill("0")
+        choose("saved", "没有测试")
+        q("#timing summary").click()
+        q("#duration").fill(length)
+        q("#processing").fill(seconds)
+        save()
+
+    add_timing("10", "6.5")
+    add_timing("20", "15")
+    add_timing("12", "")
+    add_timing("15", "0")
+    expect(q("#result")).to_contain_text("7 秒（2 段）")
+    expect(q("#result")).to_contain_text("录像等待中位数 0 秒（4 段）")
+    q("#build").fill("124")
+    add_timing("25", "2.5")
+    page.reload()
+    result = q("#result").inner_text()
+    assert "构建 123 · 深蹲\n7 秒（2 段）" in result, result
+    assert "构建 124 · 深蹲\n1 秒（1 段）" in result, result
+    q("#export").click()
+    feedback = q("#feedback").input_value()
+    assert "分析片长（秒）10 · 本机用时（秒）6.5" in feedback
+    assert "分析片长（秒）12 · 本机用时（秒）未测" in feedback
+    assert page.evaluate("document.body.scrollWidth <= innerWidth")
+    choose("state", "始终是本人，计数完成")
+    q("#timing summary").click()
+    q("#duration").fill("12")
+    q("#processing").fill("4.3")
+    choose("state", "跟错了人")
+    expect(q("#timing")).to_be_hidden()
+    expect(q("#duration")).to_have_value("")
+    expect(q("#processing")).to_have_value("")
     assert not errors, errors
     context.close()
 

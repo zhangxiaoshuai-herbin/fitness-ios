@@ -102,6 +102,14 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 <label>看到训练报告（秒）<input id="delay" type="number" inputmode="decimal" min="0" max="86400" step="any" placeholder="没测就留空" disabled></label>
 <label>看到录像结果（秒）<input id="video" type="number" inputmode="decimal" min="0" max="86400" step="any" placeholder="没测就留空" disabled></label>
 </div>
+<details id="timing" hidden>
+<summary>记录本机分析速度（选填）</summary>
+<p class="hint">在「训练录像分析」里看本机用时。只填实际分析的片段长度。片长和用时都大于 0 才比较速度。排队和后台暂停不计入本机用时。</p>
+<div class="row">
+<label>分析片长（秒）<input id="duration" type="number" inputmode="decimal" min="0.01" max="86400" step="any" placeholder="如 10" disabled></label>
+<label>本机用时（秒）<input id="processing" type="number" inputmode="decimal" min="0" max="86400" step="any" placeholder="如 6.5" disabled></label>
+</div>
+</details>
 <label>重开 App，检查同一组<select id="saved" required><option value="">选择复查结果</option><option>次数、重量和组数都正确</option><option>多记或重复记组</option><option>漏记或记录变化</option><option>没有测试</option></select></label>
 <button type="submit" class="primary">记下这一段</button>
 <p id="error" role="alert"></p>
@@ -123,7 +131,7 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 "use strict";
 const $ = id => document.getElementById(id);
 const key = "fitness.qa.trial.v1";
-const followUp = ["resume","before","after","verdict","cameraCase","cameraResult"];
+const followUp = ["duration","processing","resume","before","after","verdict","cameraCase","cameraResult"];
 const cameraInstructions = [
   "建议在空场地测试。只测相机时，跟踪结果可选「没有做分析」。",
   "先调平并对齐，切换器械再切回来。旧的对齐和确认应清空，重新对齐并确认后才可开拍。",
@@ -133,7 +141,7 @@ const cameraInstructions = [
   "分别拍一根、两根手指。打开本机录像，应有两个独立片段，画面各对应一次拍摄。"
 ];
 const fields = ["model","os","build","exercise","source","scene","state","actual","auto","report","delay","video","saved",...followUp];
-const numeric = ["actual","auto","delay","video","before","after"];
+const numeric = ["duration","processing","actual","auto","delay","video","before","after"];
 const choice = (name, i) => $(name).options[i].text;
 const selected = (name, i) => $(name).selectedIndex === i;
 const complete = row => row.state === choice("state",1);
@@ -163,6 +171,8 @@ function update() {
   $("report").disabled=$("saved").disabled=cameraOnly;
   $("actual").disabled = selected("state",5) || cameraOnly;
   $("auto").disabled = $("video").disabled = !full;
+  $("timing").hidden = $("duration").disabled = $("processing").disabled = !full;
+  if (!full) $("timing").open = false;
   $("delay").disabled = !selected("report",1);
   const stopped = selected("state",2);
   $("reselection").hidden = $("resume").disabled = $("before").disabled = !stopped;
@@ -175,12 +185,12 @@ function update() {
 const validRow = row => row && fields.every(id => {
   const value = row[id];
   const el = $(id);
-  // Earlier sheets did not ask about reselection. Missing answers stay unreported.
+  // Older sheets lack the optional timing and recovery fields.
   if (followUp.includes(id) && value == null) return true;
   if (el.options) return value && Array.from(el.options).some(opt => opt.value === value);
   if (el.pattern) return typeof value === "string" && new RegExp("^(?:"+el.pattern+")$").test(value);
   if (value === null) return !complete(row) || !["actual","auto"].includes(id);
-  return Number.isFinite(value) && value >= 0 && value <= Number(el.max) && (el.step === "any" || Number.isInteger(value));
+  return Number.isFinite(value) && value >= Number(el.min) && value <= Number(el.max) && (el.step === "any" || Number.isInteger(value));
 });
 let rows = [];
 function memoryWarning() {
@@ -214,6 +224,27 @@ function reselectionSummary() {
   if (back.length) lines.push("接回本人后核对可见次数",counts(back,"verdict"));
   return lines;
 }
+function median(values) {
+  values.sort((a,b)=>a-b);
+  const mid = Math.floor(values.length/2);
+  return Number(((values[mid]+values[values.length-1-mid])/2).toFixed(2));
+}
+function processingSummary(done) {
+  const groups = new Map();
+  for (const row of done) {
+    if (!(row.duration > 0 && row.processing > 0)) continue;
+    const label = row.model+" · iOS "+row.os+" · 构建 "+row.build+" · "+row.exercise;
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push(10 * row.processing / row.duration);
+  }
+  if (!groups.size) return [];
+  return ["","每 10 秒片段的本机用时（中位数）",
+    ...Array.from(groups, ([label,times])=>label+"\n"+median(times)+" 秒（"+times.length+" 段）")];
+}
+function processingDetail(r) {
+  if (!complete(r) || (r.duration == null && r.processing == null)) return "";
+  return "分析片长（秒）"+fmt(r.duration ?? null)+" · 本机用时（秒）"+fmt(r.processing ?? null);
+}
 function summary() {
   if (!rows.length) return "还没录入实测结果。";
   const camera = rows.filter(r=>r.cameraCase && r.cameraResult);
@@ -233,18 +264,16 @@ function summary() {
     return title+"异常 "+failures+"/"+tested+" 段"+(skipped ? " · 未测 "+skipped+" 段" : "");
   };
   const times = (id,title) => {
-    const values = rows.map(r=>r[id]).filter(Number.isFinite).sort((a,b)=>a-b);
+    const values = analyzed.map(r=>r[id]).filter(Number.isFinite);
     if (!values.length) return title+"未计时";
-    const mid = Math.floor(values.length/2);
-    const median = (values[mid]+values[values.length-1-mid])/2;
-    return title+"中位数 "+Number(median.toFixed(2))+" 秒（"+values.length+" 段）";
+    return title+"中位数 "+median(values)+" 秒（"+values.length+" 段）";
   };
   return ["实测 "+(rows.length-only)+" 段，跟对本人且计数完成 "+done.length+" 段"+(done.length ? "\n其中次数完全一致 "+exact+" 段" : ""),
     "中断 "+count("state",2)+" 段 · 跟错人 "+count("state",3)+" 段",
     "分析失败 "+count("state",4)+" 段 · 无法开拍或导入 "+count("state",5)+" 段",
     checks("报告",count("report",2),count("report",3)),
     checks("重启后记组",count("saved",2)+count("saved",3),count("saved",4)),
-    times("delay","报告等待"),times("video","录像等待"),...reselectionSummary(),...cameraLines].join("\n");
+    times("delay","报告等待"),times("video","录像等待"),...processingSummary(done),...reselectionSummary(),...cameraLines].join("\n");
 }
 function reselectionDetail(r) {
   if (!paused(r)) return "";
@@ -273,6 +302,11 @@ function render() {
     const li = document.createElement("li"), b=document.createElement("button"), text=document.createElement("span");
     text.textContent = label(r);
     if (r.state === choice("state",3)) text.className = "alert";
+    if (processingDetail(r)) {
+      const detail=document.createElement("small");
+      detail.textContent=processingDetail(r);
+      text.append(detail);
+    }
     if (paused(r)) {
       const detail=document.createElement("small");
       detail.textContent = reselectionDetail(r);
@@ -298,7 +332,7 @@ function feedback() {
   return ["健身日历 · iPhone 试练反馈",summary(),...rows.map((r,i)=>[
     (i+1)+". "+r.model+" · iOS "+r.os+" · 构建 "+r.build+" · "+r.source,
     label(r)+(complete(r) || r.actual===null ? "" : " · 实做 "+r.actual+" 次"),
-    cameraDetail(r),reselectionDetail(r),
+    cameraDetail(r),reselectionDetail(r),processingDetail(r),
     r.state===choice("state",6) ? "" : "报告 "+r.report+" · 报告等待（秒）"+fmt(r.delay)+" · 录像等待（秒）"+fmt(r.video),
     r.state===choice("state",6) ? "" : "重启复查 "+r.saved].filter(Boolean).join("\n"))].join("\n\n");
 }
