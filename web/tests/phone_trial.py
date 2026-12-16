@@ -72,13 +72,15 @@ def check(browser, width):
     page.evaluate("""() => {
         const key = 'fitness.qa.trial.v1';
         const older = JSON.parse(localStorage.getItem(key))[1];
-        for (const field of ['resume','before','after','verdict','cameraCase','cameraResult','duration','processing'])
+        for (const field of ['resume','before','after','verdict','cameraCase','cameraResult','duration','processing',
+                             'searchResult','searchAction'])
             delete older[field];
         localStorage.setItem(key, JSON.stringify([older]));
     }""")
     page.reload()
     expect(q("#result")).to_contain_text("未记录 1 段")
     expect(q("#result")).not_to_contain_text("相机检查")
+    expect(q("#result")).not_to_contain_text("按位置找人")
     expect(q("#timing")).to_be_hidden()
     choose("model", "iPhone 17")
     q("#os").fill("26.1")
@@ -158,6 +160,80 @@ def check(browser, width):
     q("#export").click()
     assert "保存后跳过选人 · 跳过后擅自计数或记组" in q("#feedback").input_value()
     assert "从选人页再拍一组 · 下一段沿用上次选择" in q("#feedback").input_value()
+
+    # Finding a frame, choosing a person and starting the analysis are separate.
+    # Only the last one can contribute to counts or latency statistics.
+    choose("model", "iPhone 17")
+    q("#os").fill("26.1")
+    q("#build").fill("125")
+    choose("source", "健身房工位")
+    choose("scene", "两人交叉或遮挡")
+    q("#searchCheck summary").click()
+    expect(q("#searchAction")).to_be_disabled()
+    choose("searchResult", "只找到旁人")
+    choose("state", "没有做分析")
+    expect(q("#actual")).to_be_disabled()
+    expect(q("#report")).to_be_disabled()
+    expect(q("#saved")).to_be_disabled()
+    choose("searchAction", "自动选人")
+    choose("searchResult", "没有找到")
+    expect(q("#searchAction")).to_have_value("")
+    q("#searchCheck summary").click()
+    save()
+    expect(q("#searchAction")).to_be_visible()
+    expect(q("#result")).not_to_contain_text("按位置找人")
+    choose("source", "导入录像")
+    expect(q("#searchResult")).to_have_value("")
+    expect(q("#state")).to_have_value("")
+    expect(q("#report")).to_be_enabled()
+    for outcome, action in [
+        ("找到本人所在画面", "没点选，也没入队"),
+        ("只找到旁人", "自动选人并入队"),
+        ("没有找到", "没能验证"),
+        ("取消或返回原处", "自动入队"),
+        ("找到本人所在画面", "点了自己却选中旁人"),
+    ]:
+        choose("searchResult", outcome)
+        choose("searchAction", action)
+        choose("state", "没有做分析")
+        save()
+        expect(q("#searchResult")).to_have_value("")
+    expect(q("#result")).to_contain_text("实测 7 段，跟对本人且计数完成 6 段")
+    expect(q("#result")).to_contain_text("录像等待中位数 0 秒（6 段）")
+    expect(q("#result")).to_contain_text("相机检查 2 次 · 异常 2 次")
+    choose("searchResult", "找到本人所在画面")
+    choose("searchAction", "我手动点选，未自动入队")
+    add_timing("10", "2")
+    page.reload()
+    summary = q("#result").inner_text()
+    assert "实测 8 段，跟对本人且计数完成 7 段" in summary
+    assert "按位置找人 6 次" in summary
+    assert "找到本人所在画面 3 次 · 只找到旁人 1 次" in summary
+    assert "点了自己却选中旁人 1 次" in summary
+    assert "手动点选 1 次 · 未点选未入队 1 次" in summary
+    assert "自动选人 1 次 · 自动入队 2 次" in summary
+    assert "没能验证选人或入队 1 次" in summary
+    q("#export").click()
+    feedback = q("#feedback").input_value()
+    assert "按位置找人 · 取消或返回原处 · 自动入队" in feedback
+    assert "按位置找人 · 找到本人所在画面 · 我手动点选，未自动入队" in feedback
+    assert "按位置找人 · 只找到旁人 · 自动选人并入队" in feedback
+    assert page.evaluate("document.body.scrollWidth <= innerWidth")
+    # A single trial sheet containing only a search should stand on its own.
+    page.evaluate("""() => {
+        const key = 'fitness.qa.trial.v1';
+        const row = JSON.parse(localStorage.getItem(key)).find(r => r.searchResult);
+        localStorage.setItem(key, JSON.stringify([row]));
+    }""")
+    page.reload()
+    expect(q("#result")).to_contain_text("按位置找人 1 次")
+    expect(q("#result")).not_to_contain_text("计数完成")
+    expect(q("#result")).not_to_contain_text("相机检查")
+    q("#export").click()
+    assert "报告等待" not in q("#feedback").input_value()
+    assert "重启复查" not in q("#feedback").input_value()
+    q("#list button").click()
+    expect(q("#result")).to_contain_text("还没录入实测结果")
     assert not errors, errors
     context.close()
 

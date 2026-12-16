@@ -72,8 +72,18 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 </select></label>
 </details>
 <label>画面<select id="scene"><option>单人完整入镜</option><option>旁人经过，没有遮挡</option><option>两人交叉或遮挡</option><option>器械挡住了部分身体</option><option>光线偏暗</option></select></label>
+<details id="searchCheck">
+<summary>按位置找人（选填）</summary>
+<p class="hint">点一下自己上半身所在的位置。先别点编号，看看画面停在哪儿。只试查找时，跟踪结果选「没有做分析」。</p>
+<label>查找结果<select id="searchResult">
+<option value="">没试这项</option><option>找到本人所在画面</option><option>只找到旁人</option><option>没有找到</option><option>取消或返回原处</option>
+</select></label>
+<label id="searchAnswer" hidden>点选与确认时发生了什么<select id="searchAction" disabled>
+<option value="">选择实际情况</option><option>我手动点选，未自动入队</option><option>没点选，也没入队</option><option>自动选人</option><option>自动入队</option><option>自动选人并入队</option><option>没能验证</option><option>点了自己却选中旁人</option>
+</select></label>
+</details>
 <label>跟踪结果<select id="state" required>
-<option value="">选择实际结果</option><option>始终是本人，计数完成</option><option>目标不清，暂停待核对</option><option>跟错了人</option><option>分析失败或没有结果</option><option>无法开拍或导入</option><option id="cameraOnly">没有做分析</option>
+<option value="">选择实际结果</option><option>始终是本人，计数完成</option><option>目标不清，暂停待核对</option><option>跟错了人</option><option>分析失败或没有结果</option><option>无法开拍或导入</option><option id="noAnalysis">没有做分析</option>
 </select></label>
 <div class="row">
 <label>自己数了几次<input type="number" id="actual" min="0" max="999" step="1" inputmode="numeric" placeholder="实际次数"></label>
@@ -132,7 +142,7 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 "use strict";
 const $ = id => document.getElementById(id);
 const key = "fitness.qa.trial.v1";
-const followUp = ["duration","processing","resume","before","after","verdict","cameraCase","cameraResult"];
+const followUp = ["duration","processing","resume","before","after","verdict","cameraCase","cameraResult","searchResult","searchAction"];
 const cameraInstructions = [
   "建议在空场地测试。只测相机时，跟踪结果可选「没有做分析」。",
   "先调平并对齐，切换器械再切回来。旧的对齐和确认应清空，重新对齐并确认后才可开拍。",
@@ -166,17 +176,21 @@ function update() {
   $("cameraAnswer").hidden = $("cameraResult").disabled = !testing;
   $("cameraResult").required=testing;
   if (!testing) $("cameraResult").value="";
-  $("cameraOnly").hidden = $("cameraOnly").disabled = !testing;
-  if (!testing && selected("state",6)) $("state").value="";
-  const cameraOnly = selected("state",6);
-  if (cameraOnly && !$("report").disabled) {
+  const searched = !!$("searchResult").value;
+  $("searchAnswer").hidden = $("searchAction").disabled = !searched;
+  $("searchAction").required = searched;
+  if (!searched) $("searchAction").value="";
+  $("noAnalysis").hidden = $("noAnalysis").disabled = !testing && !searched;
+  if ($("noAnalysis").disabled && selected("state",6)) $("state").value="";
+  const noAnalysis = selected("state",6);
+  if (noAnalysis && !$("report").disabled) {
     $("report").selectedIndex=3;
     $("saved").selectedIndex=4;
-  } else if (!cameraOnly && $("report").disabled) {
+  } else if (!noAnalysis && $("report").disabled) {
     $("report").value=$("saved").value="";
   }
-  $("report").disabled=$("saved").disabled=cameraOnly;
-  $("actual").disabled = selected("state",5) || cameraOnly;
+  $("report").disabled=$("saved").disabled=noAnalysis;
+  $("actual").disabled = selected("state",5) || noAnalysis;
   $("auto").disabled = $("video").disabled = !full;
   $("timing").hidden = $("duration").disabled = $("processing").disabled = !full;
   if (!full) $("timing").open = false;
@@ -252,6 +266,20 @@ function processingDetail(r) {
   if (!complete(r) || (r.duration == null && r.processing == null)) return "";
   return "分析片长（秒）"+fmt(r.duration ?? null)+" · 本机用时（秒）"+fmt(r.processing ?? null);
 }
+function searchSummary() {
+  const group = rows.filter(r => r.searchResult && r.searchAction);
+  if (!group.length) return [];
+  const count = (id,...indices) => group.filter(r=>indices.some(i=>r[id]===choice(id,i))).length;
+  const lines = ["","按位置找人 "+group.length+" 次（单独统计）",
+    "找到本人所在画面 "+count("searchResult",1)+" 次 · 只找到旁人 "+count("searchResult",2)+" 次",
+    "没有找到 "+count("searchResult",3)+" 次 · 取消或返回原处 "+count("searchResult",4)+" 次",
+    "手动点选 "+count("searchAction",1)+" 次 · 未点选未入队 "+count("searchAction",2)+" 次",
+    "自动选人 "+count("searchAction",3,5)+" 次 · 自动入队 "+count("searchAction",4,5)+" 次"];
+  const wrong = count("searchAction",7), unknown = count("searchAction",6);
+  if (wrong) lines.push("点了自己却选中旁人 "+wrong+" 次");
+  if (unknown) lines.push("没能验证选人或入队 "+unknown+" 次");
+  return lines;
+}
 function summary() {
   if (!rows.length) return "还没录入实测结果。";
   const camera = rows.filter(r=>r.cameraCase && r.cameraResult);
@@ -259,8 +287,9 @@ function summary() {
   const issues = checked.filter(r=>r.cameraResult!==choice("cameraResult",1));
   const cameraLines = camera.length ? ["", "相机检查 "+camera.length+" 次 · 异常 "+issues.length+" 次 · 没能验证 "+(camera.length-checked.length)+" 次"] : [];
   const only = rows.filter(r=>r.state===choice("state",6)).length;
-  if (only) cameraLines.push("其中只测相机 "+only+" 次，未做动作分析");
-  if (only===rows.length) return cameraLines.filter(Boolean).join("\n");
+  const extra = [...cameraLines,...searchSummary()];
+  if (only) extra.push("未做动作分析 "+only+" 次，不计入训练统计");
+  if (only===rows.length) return extra.join("\n").trim();
   const done = rows.filter(complete);
   const exact = done.filter(r => r.actual === r.auto).length;
   const analyzed = rows.filter(r=>r.state!==choice("state",6));
@@ -280,7 +309,7 @@ function summary() {
     "分析失败 "+count("state",4)+" 段 · 无法开拍或导入 "+count("state",5)+" 段",
     checks("报告",count("report",2),count("report",3)),
     checks("重启后记组",count("saved",2)+count("saved",3),count("saved",4)),
-    times("delay","报告等待"),times("video","录像等待"),...processingSummary(done),...reselectionSummary(),...cameraLines].join("\n");
+    times("delay","报告等待"),times("video","录像等待"),...processingSummary(done),...reselectionSummary(),...extra].join("\n");
 }
 function reselectionDetail(r) {
   if (!paused(r)) return "";
@@ -295,8 +324,11 @@ function reselectionDetail(r) {
 function cameraDetail(r) {
   return r.cameraCase ? "相机检查 · "+r.cameraCase+" · "+(r.cameraResult || "未记录") : "";
 }
+function searchDetail(r) {
+  return r.searchResult ? "按位置找人 · "+r.searchResult+" · "+(r.searchAction || "未记录") : "";
+}
 function label(r) {
-  if (r.state===choice("state",6)) return "只测相机";
+  if (r.state===choice("state",6)) return r.searchResult ? r.exercise+" · "+r.scene+" · 没有做分析" : "只测相机";
   return r.exercise+" · "+r.scene+" · "+r.state+(complete(r) ? "（实做 "+r.actual+" 次，识别 "+r.auto+" 次）" : "");
 }
 function render() {
@@ -326,6 +358,12 @@ function render() {
       if (r.cameraResult!==choice("cameraResult",1)) detail.className="alert";
       text.append(detail);
     }
+    if (r.searchResult) {
+      const detail=document.createElement("small");
+      detail.textContent=searchDetail(r);
+      if (r.searchResult===choice("searchResult",2) || [3,4,5,7].some(i=>r.searchAction===choice("searchAction",i))) detail.className="alert";
+      text.append(detail);
+    }
     const more=document.createElement("small");
     more.textContent = r.model+" · 构建 "+r.build+" · "+r.source;
     text.append(more);
@@ -339,12 +377,15 @@ function feedback() {
   return ["健身日历 · iPhone 试练反馈",summary(),...rows.map((r,i)=>[
     (i+1)+". "+r.model+" · iOS "+r.os+" · 构建 "+r.build+" · "+r.source,
     label(r)+(complete(r) || r.actual===null ? "" : " · 实做 "+r.actual+" 次"),
-    cameraDetail(r),reselectionDetail(r),processingDetail(r),
+    cameraDetail(r),searchDetail(r),reselectionDetail(r),processingDetail(r),
     r.state===choice("state",6) ? "" : "报告 "+r.report+" · 报告等待（秒）"+fmt(r.delay)+" · 录像等待（秒）"+fmt(r.video),
     r.state===choice("state",6) ? "" : "重启复查 "+r.saved].filter(Boolean).join("\n"))].join("\n\n");
 }
 $("cameraResult").addEventListener("invalid",()=>{ $("cameraCheck").open=true; });
 $("cameraCase").addEventListener("change",()=>{ $("cameraResult").value=""; update(); });
+$("searchAction").addEventListener("invalid",()=>{ $("searchCheck").open=true; });
+$("searchResult").addEventListener("change",()=>{ $("searchAction").value=""; update(); });
+for(const id of ["source","exercise"]) $(id).addEventListener("change",()=>{ $("searchResult").value=""; });
 for(const id of ["state","report","resume","source","exercise"]) $(id).addEventListener("change",update);
 $("trial").onsubmit = event => {
   event.preventDefault();
@@ -356,8 +397,8 @@ $("trial").onsubmit = event => {
   if (!validRow(row)) { $("error").textContent="请检查机型、系统版本和实际次数。"; return; }
   rows.push(row); keep();
   $("error").textContent="";
-  $("note").textContent=selected("state",6) ? "已记下相机检查结果。" : "已记下第 "+rows.length+" 段。下一段可沿用机型和动作。";
-  ["state","report","saved","cameraCase","cameraResult",...numeric].forEach(id => $(id).value="");
+  $("note").textContent=selected("state",6) ? "已记下检查结果，不计入训练统计。" : "已记下第 "+rows.length+" 段。下一段可沿用机型和动作。";
+  ["state","report","saved","cameraCase","cameraResult","searchResult","searchAction",...numeric].forEach(id => $(id).value="");
   update();
 };
 $("clear").onclick = () => {
