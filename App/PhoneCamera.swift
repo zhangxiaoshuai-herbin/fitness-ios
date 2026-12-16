@@ -137,14 +137,14 @@ final class PhoneCamera: ObservableObject {
             state = .saving
             Task { @MainActor [self] in
                 await save(reserved)
-                endSaveTime()
-                switch lifecycle.intent {
-                case .closed: state = .preparing
-                case .interrupted: state = .interrupted
-                case .needsRestart: state = .needsRestart
+                self.endSaveTime()
+                switch self.lifecycle.intent {
+                case .closed: self.state = .preparing
+                case .interrupted: self.state = .interrupted
+                case .needsRestart: self.state = .needsRestart
                 case .running:
-                    state = .preparing
-                    await open()
+                    self.state = .preparing
+                    await self.open()
                 }
             }
         }
