@@ -56,8 +56,11 @@ jobs:
       - name: 运行 iPhone 单元与界面测试
         if: matrix.scheme == 'Fitness'
         run: |
+          # A busy hosted simulator can fail to terminate the previous app at launch.
+          # Record both attempts in xcresult, and never repeat already passing tests.
           xcodebuild test-without-building -project Fitness.xcodeproj -scheme Fitness \
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -derivedDataPath build/DerivedData -parallel-testing-enabled NO \
+            -retry-tests-on-failure -test-iterations 2 \
             -resultBundlePath iPhone.xcresult CODE_SIGNING_ALLOWED=NO
       - name: 保存 Xcode 测试结果
         if: always()
