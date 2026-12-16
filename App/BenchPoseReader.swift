@@ -192,6 +192,19 @@ private struct StationPose {
     }
 }
 
+/// Keep Vision's requests and observations inside this frame's worker. Only
+/// the rectangles from the full image are needed to check the selected torso.
+private func stationHumanBoxes(in image: CGImage) throws -> [CGRect] {
+    try Task.checkCancellation()
+    return try autoreleasepool {
+        let request = VNDetectHumanRectanglesRequest()
+        request.upperBodyOnly = false
+        try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        try Task.checkCancellation()
+        return (request.results ?? []).filter { $0.confidence >= 0.5 }.map(\.boundingBox)
+    }
+}
+
 private final class StationPoseModel {
     let model: MLModel
     let rgb: MLMultiArray
@@ -203,6 +216,14 @@ private final class StationPoseModel {
         config.computeUnits = .all
         model = try MLModel(contentsOf: url, configuration: config)
         rgb = try MLMultiArray(shape: [1,3,256,192], dataType: .float32)
+    }
+
+    func measure(_ image: CGImage, crop: StationCrop) throws -> (pixels: [UInt8], pose: StationPose) {
+        try autoreleasepool {
+            let pixels = try crop.pixels(image)
+            try Task.checkCancellation()
+            return (pixels, try pose(pixels))
+        }
     }
 
     func pose(_ rgba: [UInt8]) throws -> StationPose {
@@ -339,9 +360,26 @@ extension ClipPoseReader {
             }
             let frameRequest = requested
             requested += ClipFrameBatch.interval
+            let rgba: [UInt8]
+            let fixedPose: StationPose
+            let fullFrame: Result<[CGRect], Error>?
+            if time == seed.time {
+                (rgba, fixedPose) = (seedPixels, seedPose)
+                fullFrame = nil
+            } else if parallelStationChecks {
+                // One immutable image per child. Join before advancing to the
+                // next frame, and keep the model's mutable RGB buffer here.
+                let image = input
+                async let people = Result<[CGRect], Error> { try stationHumanBoxes(in: image) }
+                (rgba, fixedPose) = try model.measure(image, crop: crop)
+                fullFrame = await people
+            } else {
+                (rgba, fixedPose) = try model.measure(input, crop: crop)
+                fullFrame = nil
+            }
+            try Task.checkCancellation()
             let issue: TrackingStop? = try autoreleasepool {
-                let rgba = time == seed.time ? seedPixels : try crop.pixels(input)
-                var pose = time == seed.time ? seedPose : try model.pose(rgba)
+                var pose = fixedPose
                 var limbPose = pose
                 var center = pose.torso(lockedTo: samples == 0 ? nil : seedPose, previous: previousPose, legPress: usesLegPress)
                 if usesLegPress && time != seed.time && (pose.strongestLeg < 0.45 || center == nil) {
@@ -410,11 +448,10 @@ extension ClipPoseReader {
                 }
                 // Reject people overlapping the selected torso, including a spotter
                 // entering from outside the fixed crop.
-                let request = VNDetectHumanRectanglesRequest()
-                request.upperBodyOnly = false
-                try VNImageRequestHandler(cgImage:input,options:[:]).perform([request])
+                // Surface Vision errors at the same point as the serial path.
+                // A failed crop identity check must still stop tracking first.
+                let boxes = try fullFrame?.get() ?? stationHumanBoxes(in: input)
                 let owner = crop.normalized(torso,image:input)
-                let boxes = (request.results ?? []).filter { $0.confidence >= 0.5 }.map(\.boundingBox)
                 let overOwner = boxes.filter { $0.contains(owner) }
                 if overOwner.count > 1 { return .uncertainMatch }
                 if usesBench, let box = overOwner.first, box.maxY > owner.y + crop.rect.height/CGFloat(input.height)*0.45,

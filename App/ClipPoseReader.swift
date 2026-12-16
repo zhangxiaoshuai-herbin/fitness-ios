@@ -107,6 +107,8 @@ struct ClipPoseReader {
     let batchSize: Int
     let streamFrames: Bool
     var activity: AnalysisActivity?
+    var parallelTracking = true
+    var parallelStationChecks = true
 
     func processingTime() async -> Double {
         if let activity { return await activity.activeTime }
@@ -144,6 +146,7 @@ struct ClipPoseReader {
         usesPulldown = station == GymStation.cable.rawValue
         let legPress = station == GymStation.legPress.rawValue
         usesLegPress = legPress
+        parallelStationChecks = !legPress
         usesKnee = station == GymStation.rack.rawValue || legPress
         usesPushup = station == GymStation.pushup.rawValue
     }
@@ -311,8 +314,8 @@ struct ClipPoseReader {
             if continuity == .repeated { requested += interval; continue }
             try await activity?.checkpoint()
             var frameRequest = requested
-            var next = try detectPose(image: decoded.image, time: decoded.actualTime.seconds)
-            var follow = try match(from: previous, index: previousIndex, to: next)
+            var (next, follow) = try await followPerson(from: previous, index: previousIndex,
+                                                        image: decoded.image, time: decoded.actualTime.seconds)
             if usesPushup, follow.index == nil, previous.people.count == 1,
                next.people.count <= 1, requested + 0.045 < duration - 0.05 {
                 // The prone torso can disappear or shrink to two shoulder points
@@ -330,7 +333,11 @@ struct ClipPoseReader {
                     break
                 }
                 guard next.time < duration else { break }
-                follow = try match(from: previous, index: previousIndex, to: next)
+                if next.time > previous.time {
+                    let optical = try Self.trackingObservation(previous.image, box: previous.people[previousIndex].box,
+                                                               current: next.image)
+                    follow = match(from: previous, index: previousIndex, to: next, optical: optical)
+                }
             }
             requested += interval
             try Task.checkCancellation()
@@ -360,28 +367,53 @@ struct ClipPoseReader {
                                processingSeconds: max(0, finished - started), usesKnee: usesKnee)
     }
 
-    private func match(from previous: PoseFrame, index: Int, to next: PoseFrame) throws
-        -> (index: Int?, optical: VNDetectedObjectObservation?) {
+    private struct OpticalMatch: Sendable {
+        let boundingBox: CGRect
+        let confidence: Float
+    }
+    private typealias Follow = (index: Int?, optical: OpticalMatch?)
+
+    // Both requests use immutable images. Join them before choosing a person or
+    // advancing to another timestamp. A retry still starts from the confirmed frame.
+    private func followPerson(from previous: PoseFrame, index: Int, image: CGImage, time: Double)
+        async throws -> (PoseFrame, Follow) {
+        let prior = previous.image, box = previous.people[index].box
+        let next: PoseFrame
+        let optical: OpticalMatch?
+        if parallelTracking {
+            async let prediction = Self.trackingObservation(prior, box: box, current: image)
+            next = try detectPose(image: image, time: time)
+            optical = try await prediction
+        } else {
+            next = try detectPose(image: image, time: time)
+            optical = try Self.trackingObservation(prior, box: box, current: image)
+        }
+        try Task.checkCancellation()
+        return (next, match(from: previous, index: index, to: next, optical: optical))
+    }
+
+    private func match(from previous: PoseFrame, index: Int, to next: PoseFrame, optical: OpticalMatch?) -> Follow {
         guard next.time > previous.time else { return (nil, nil) }
-        let optical = try trackingObservation(from: previous, index: index, to: next)
         guard let optical, optical.confidence >= 0.6 else { return (nil, optical) }
         return (previous.association.successor(of: index, in: next.association, tracked: optical.boundingBox), optical)
     }
 
     // Start each optical match on the last torso confirmed by both Vision requests.
     // Carrying the optical rectangle indefinitely lets it drift onto stationary equipment.
-    private func trackingObservation(from previous: PoseFrame, index: Int, to next: PoseFrame) throws -> VNDetectedObjectObservation? {
-        try autoreleasepool {
-            let box = previous.people[index].box
+    private static func trackingObservation(_ prior: CGImage, box: CGRect, current: CGImage) throws -> OpticalMatch? {
+        try Task.checkCancellation()
+        return try autoreleasepool {
             let seed = VNDetectedObjectObservation(boundingBox: box)
             let tracker = VNTrackObjectRequest(detectedObjectObservation: seed)
             tracker.trackingLevel = .accurate
             let sequence = VNSequenceRequestHandler()
-            try sequence.perform([tracker], on: previous.image)
+            try sequence.perform([tracker], on: prior)
             guard let initial = tracker.results?.first as? VNDetectedObjectObservation else { return nil }
+            try Task.checkCancellation()
             tracker.inputObservation = initial
-            try sequence.perform([tracker], on: next.image)
-            return tracker.results?.first as? VNDetectedObjectObservation
+            try sequence.perform([tracker], on: current)
+            guard let result = tracker.results?.first as? VNDetectedObjectObservation else { return nil }
+            return OpticalMatch(boundingBox: result.boundingBox, confidence: result.confidence)
         }
     }
 }

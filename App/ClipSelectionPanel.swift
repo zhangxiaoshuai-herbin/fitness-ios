@@ -7,6 +7,7 @@ actor ClipAnalysisWorker {
     func analyze(url: URL, station: String, selection: ClipAnalysisSelection, activity: AnalysisActivity,
                  progress: @escaping @Sendable (Double) async -> Void) async throws -> MotionReview {
         try Task.checkCancellation()
+        let started = await activity.activeTime
         let asset = AVURLAsset(url: url)
         let duration = try await asset.load(.duration).seconds
         try Task.checkCancellation()
@@ -18,7 +19,13 @@ actor ClipAnalysisWorker {
         }
         var reader = ClipPoseReader(asset: asset, station: station)
         reader.activity = activity
-        return try await reader.analyze(selection: selection, duration: duration, progress: progress)
+        var review = try await reader.analyze(selection: selection, duration: duration, progress: progress)
+        try Task.checkCancellation()
+        // Include movie startup and subject revalidation, excluding time waiting
+        // for a turn in the queue or suspended in the background.
+        let finished = await activity.activeTime
+        review.processingSeconds = max(0, finished - started)
+        return review
     }
 }
 

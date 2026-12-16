@@ -101,7 +101,7 @@ final class RecordedMotionTests: XCTestCase {
             let restored = try JSONDecoder().decode(ClipAnalysisSelection.self, from: JSONEncoder().encode(selection))
             let pause = await MidSetPause()
             var worker = ClipPoseReader(asset: AVURLAsset(url: url), station: GymStation.rack.rawValue)
-            worker.activity = await pause.activity
+            worker.activity = pause.activity
             let review = try await worker.analyze(selection: restored, duration: duration) { fraction in
                 await pause.observe(fraction)
             }
@@ -216,6 +216,27 @@ final class RecordedMotionTests: XCTestCase {
         }
     }
 
+    #if os(macOS)
+    // Alternate order to balance warm caches. Use a fresh movie and verify the
+    // subject each time, with tracing off. Keep timings out of pass/fail criteria.
+    private func compareFrameChecks(_ name: String, url: URL, station: GymStation,
+                                    selection: ClipAnalysisSelection, expected: MotionReview) async throws {
+        for (trial, concurrent) in [false, true, true, false].enumerated() {
+            let start = ProcessInfo.processInfo.systemUptime
+            let asset = AVURLAsset(url: url)
+            let duration = try await asset.load(.duration).seconds
+            var reader = ClipPoseReader(asset: asset, station: station.rawValue)
+            reader.parallelTracking = concurrent
+            reader.parallelStationChecks = concurrent
+            var result = try await reader.analyze(selection: selection, duration: duration) { _ in }
+            let elapsed = ProcessInfo.processInfo.systemUptime - start
+            result.processingSeconds = nil
+            XCTAssertEqual(result, expected, "同帧并行不能改变整段的回位、关节、选人或中断位置")
+            print("FITNESS_FRAME_CHECKS \(name) trial=\(trial) parallel=\(concurrent) seconds=\(elapsed) samples=\(result.samples)")
+        }
+    }
+    #endif
+
     private func check(_ name: String, station: GymStation, target: CGPoint,
                        completionWindows: [ClosedRange<Double>], interruptedAt: ClosedRange<Double>? = nil,
                        expectedStop: TrackingStop? = nil, allowExplicitReview: Bool = false) async throws {
@@ -248,6 +269,7 @@ final class RecordedMotionTests: XCTestCase {
             review = try await reader.analyze(seed: seed, index: chosen.index, duration: duration,
                                               trace: { steps.append($0) }) { _ in }
         }
+        let observedSteps = steps
         if review.interrupted != (interruptedAt != nil) || review.completions.count != completionWindows.count {
             // Inspect all detected people, including the remainder after an interruption,
             // without ever assigning these extra observations to the user's report.
@@ -308,7 +330,9 @@ final class RecordedMotionTests: XCTestCase {
         if station.supportsAutomaticCounting {
             XCTAssertGreaterThan(reader.batchSize, 1, "对比测试必须实际使用批量读帧")
             XCTAssertTrue(reader.streamFrames)
-            let buffered = ClipPoseReader(asset: asset, station: station.rawValue, streamFrames: false)
+            var buffered = ClipPoseReader(asset: asset, station: station.rawValue, streamFrames: false)
+            buffered.parallelStationChecks = false
+            buffered.parallelTracking = false
             var bufferedSteps = [String]()
             var fullBatch = try await buffered.analyze(seed: seed, index: chosen.index, duration: duration,
                                                        trace: { bufferedSteps.append($0) }) { _ in }
@@ -317,9 +341,11 @@ final class RecordedMotionTests: XCTestCase {
             streamed.processingSeconds = nil
             fullBatch.processingSeconds = nil
             XCTAssertEqual(fullBatch, streamed, "逐帧交付不得改变动作报告、遮挡和断帧位置")
-            XCTAssertEqual(bufferedSteps, steps, "逐帧交付不得改变选定训练者或画面时间")
+            XCTAssertEqual(bufferedSteps, observedSteps, "逐帧交付不得改变选定训练者或画面时间")
             print("FITNESS_STREAM_COMPARISON \(name) buffered=\(bufferedTime) streaming=\(streamTime)")
-            let sequential = ClipPoseReader(asset: asset, station: station.rawValue, batchSize: 1)
+            var sequential = ClipPoseReader(asset: asset, station: station.rawValue, batchSize: 1)
+            sequential.parallelStationChecks = false
+            sequential.parallelTracking = false
             var trace = [String]()
             var baseline = try await sequential.analyze(seed: seed, index: chosen.index, duration: duration,
                                                        trace: { trace.append($0) }) { _ in }
@@ -328,8 +354,13 @@ final class RecordedMotionTests: XCTestCase {
             batched.processingSeconds = nil
             baseline.processingSeconds = nil
             XCTAssertEqual(batched, baseline, "批量读帧须保留完整动作报告和跟踪中断位置")
-            XCTAssertEqual(trace, steps, "两种读帧方式须跟踪同一帧中的同一训练者")
+            XCTAssertEqual(trace, observedSteps, "两种读帧方式须跟踪同一帧中的同一训练者")
             print("FITNESS_DECODE_COMPARISON \(name) sequential=\(serialSeconds) batch=\(batchSeconds)")
+            if ["squat-observed", "pushup-observed", "bench-observed", "pulldown-observed"].contains(name) {
+                let selection = ClipAnalysisSelection(requestedTime: 0, frameTime: seed.time,
+                                                      torso: seed.people[chosen.index].torso)
+                try await compareFrameChecks(name, url: url, station: station, selection: selection, expected: batched)
+            }
         }
         #endif
         if allowExplicitReview {

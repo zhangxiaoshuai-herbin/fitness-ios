@@ -100,7 +100,7 @@ final class ExternalRecordingTests: XCTestCase {
             }
             try await Task.sleep(for: .milliseconds(200))
         }
-        try XCTUnwrap(ready, startupError ?? "WebKit did not load the simulated camera page")
+        _ = try XCTUnwrap(ready, startupError ?? "WebKit did not load the simulated camera page")
         XCTAssertNil(startupError)
         let delivery = expectation(description: "WebKit delivers the recording from the first-party blob")
         sent = delivery
