@@ -5,7 +5,8 @@ import VisionKit
 
 struct ExternalCaptureView: View {
     let source: CaptureSource
-    let workoutID: UUID?
+    private let initialWorkoutID: UUID?
+    private var workoutID: UUID? { initialWorkoutID ?? store.data.workoutDraft?.id }
     @EnvironmentObject private var store: FitnessStore
     @Environment(\.openURL) private var openURL
     @State private var scanning = false
@@ -20,7 +21,7 @@ struct ExternalCaptureView: View {
 
     init(source: CaptureSource, workoutID: UUID?, suggestedExercise: ImportedExercise?) {
         self.source = source
-        self.workoutID = workoutID
+        initialWorkoutID = workoutID
         _exercise = State(initialValue: suggestedExercise ?? .other)
     }
 
@@ -72,6 +73,7 @@ struct ExternalCaptureView: View {
                 } label: {
                     ChoiceRow(title: current.station, subtitle: store.analysisLabel(for: current), icon: "film")
                 }
+                ClipWorkoutLink(clip: current)
             }
         }
         .disabled(processing)

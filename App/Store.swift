@@ -84,6 +84,14 @@ final class FitnessStore: ObservableObject {
         return nil
     }
 
+    @discardableResult
+    func selectWorkoutExercise(at index: Int, in workoutID: UUID) -> Bool {
+        guard let draft = data.workoutDraft, draft.id == workoutID,
+              draft.session.exercises.indices.contains(index) else { return false }
+        if draft.exerciseIndex == index { return true }
+        return mutate { $0.workoutDraft?.exerciseIndex = index }
+    }
+
     func selectMovement(_ move: LibraryMovement, in workoutID: UUID) -> Int? {
         guard var draft = data.workoutDraft, draft.id == workoutID else { return nil }
         if let i = draft.session.exercises.firstIndex(where: { $0.name == move.name && $0.unit == move.unit }) {
@@ -147,6 +155,27 @@ final class FitnessStore: ObservableObject {
     func openWorkout(_ session: TrainingSession, withinPlan: Bool) -> WorkoutDraft? {
         if let current = data.workoutDraft { return current }
         return newWorkout(session, withinPlan: withinPlan, referenceDate: nil)
+    }
+
+    func canMoveEmptyWorkoutToToday(_ id: UUID, now: Date = .now) -> Bool {
+        guard let draft = data.workoutDraft, draft.id == id,
+              draft.startedAt < Calendar.current.startOfDay(for: now), draft.sets.isEmpty else { return false }
+        return !clips.contains { $0.workoutID == id } && pendingPhoneClips(for: id).isEmpty
+    }
+
+    func moveEmptyWorkoutToToday(_ id: UUID, now: Date = .now) -> WorkoutDraft? {
+        // Recheck the live draft: a queued camera save may have finished since the card appeared.
+        guard canMoveEmptyWorkoutToToday(id, now: now), let draft = data.workoutDraft else { return nil }
+        let planned = draft.withinPlan && draft.referenceDate == nil &&
+            plan.session(on: now, today: now)?.id == draft.session.id &&
+            !data.logs.contains { $0.withinPlan && Calendar.current.isDate($0.date, inSameDayAs: now) }
+        let updated = WorkoutDraft(id: id, startedAt: now, session: draft.session, withinPlan: planned,
+                                   exerciseIndex: draft.exerciseIndex, plannedExercises: draft.plannedExercises,
+                                   referenceDate: draft.referenceDate)
+        return mutate {
+            $0.workoutDraft = updated
+            $0.recordWeeklySchedule(on: now)
+        } ? updated : nil
     }
 
     func repeatWorkout(_ id: UUID) -> WorkoutDraft? {
@@ -378,6 +407,54 @@ final class FitnessStore: ObservableObject {
             }
         } catch {
             return false
+        }
+    }
+
+    enum ClipDestination: Equatable {
+        case existing(UUID)
+        case planned(UUID)
+        case free
+    }
+
+    func canAttachClip(_ clip: TrainingClip) -> Bool {
+        if let owner = clip.workoutID,
+           data.workoutDraft?.id == owner || data.logs.contains(where: { $0.id == owner }) { return false }
+        // A retained recording may outlive its discarded draft or deleted report.
+        // Never let the same video serve two independently recorded sets.
+        return data.workoutDraft?.sets.contains(where: { $0.videoClipID == clip.id }) != true
+            && !data.logs.contains { $0.sets.contains { $0.videoClipID == clip.id } }
+    }
+
+    func availableSessionForClip(on date: Date) -> TrainingSession? {
+        guard data.workoutDraft == nil,
+              !data.logs.contains(where: { $0.withinPlan && Calendar.current.isDate($0.date, inSameDayAs: date) })
+        else { return nil }
+        return plan.session(on: date, today: date)
+    }
+
+    /// Keep the existing clip ID, on-disk movie, selected person and review.
+    /// Persist its new owner and any newly created draft in a single write.
+    func attachClip(_ clipID: UUID, to destination: ClipDestination, now: Date = .now) -> Bool {
+        guard let index = clips.firstIndex(where: { $0.id == clipID }) else { return false }
+        let clip = clips[index]
+        guard canAttachClip(clip), FileManager.default.fileExists(atPath: clipURL(clip).path) else { return false }
+        let draft: WorkoutDraft
+        switch destination {
+        case .existing(let id):
+            guard let current = data.workoutDraft, current.id == id else { return false }
+            draft = current
+        case .planned(let id):
+            guard let session = availableSessionForClip(on: now), session.id == id else { return false }
+            draft = WorkoutDraft(id: UUID(), startedAt: now, session: session, withinPlan: true,
+                                 plannedExercises: session.exercises)
+        case .free:
+            guard data.workoutDraft == nil else { return false }
+            draft = WorkoutDraft(id: UUID(), startedAt: now, session: TrainingSession(name: "自由训练"), withinPlan: false)
+        }
+        return mutate { model in
+            if model.workoutDraft == nil { model.recordWeeklySchedule(on: now) }
+            model.workoutDraft = draft
+            model.clips?[index].workoutID = draft.id
         }
     }
 

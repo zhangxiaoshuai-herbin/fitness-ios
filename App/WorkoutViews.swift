@@ -28,7 +28,10 @@ private struct WorkoutRecorder: View {
         return current.session
     }
     private var records: [SetRecord] { store.data.workoutDraft?.id == draft.id ? (store.data.workoutDraft?.sets ?? []) : [] }
-    @State private var exerciseIndex = 0
+    private var exerciseIndex: Int {
+        guard let current = store.data.workoutDraft, current.id == workoutID else { return draft.exerciseIndex }
+        return current.exerciseIndex
+    }
     @State private var manualName = ""
     @State private var reps = 8
     @State private var manualUnit = "次"
@@ -40,8 +43,14 @@ private struct WorkoutRecorder: View {
     @State private var askToLeave = false
     @State private var showCapture = false
     private var recordedClips: Int { store.clips.filter { $0.workoutID == workoutID }.count }
+    private var hasPendingClips: Bool { !store.pendingPhoneClips(for: workoutID).isEmpty }
     private var isActive: Bool { store.data.workoutDraft?.id == workoutID }
     private var canFinish: Bool { isActive && (!records.isEmpty || recordedClips > 0) }
+    private var leaveMessage: String {
+        if hasPendingClips { return "录像还在等待保存。保留进度后，恢复的录像仍会关联这次训练。" }
+        if recordedClips > 0 { return "保留后可从首页继续。放弃会清除本次组数，已保存的录像仍在录像库。" }
+        return records.isEmpty ? "保留后可从当前动作接着练。" : "已记录的组数可以留到下次继续。"
+    }
 
     var body: some View {
         if let saved {
@@ -62,7 +71,7 @@ private struct WorkoutRecorder: View {
                     } label: {
                         Label("查看或分析本次录像 · \(recordedClips) 段", systemImage: "film")
                     }.foregroundStyle(Ink.accent)
-                } else if !store.pendingPhoneClips(for: workoutID).isEmpty {
+                } else if hasPendingClips {
                     NavigationLink("查看待保存录像") { ClipLibrary(workoutID: workoutID) }
                 } else {
                     Label("可手动记组，也可直接拍摄训练", systemImage: "dumbbell").foregroundStyle(Ink.muted)
@@ -83,7 +92,10 @@ private struct WorkoutRecorder: View {
                     Button("从动作库选择") { showMovements = true }
                     TextField("动作名称", text: $manualName)
                 } else {
-                    Picker("当前动作", selection: $exerciseIndex) {
+                    Picker("当前动作", selection: Binding(
+                        get: { exerciseIndex },
+                        set: { store.selectWorkoutExercise(at: $0, in: workoutID) }
+                    )) {
                         ForEach(session.exercises.indices, id: \.self) { index in
                             let option = session.exercises[index]
                             let dose = "\(option.sets) 组 × \(option.reps) \(option.unit)"
@@ -197,7 +209,7 @@ private struct WorkoutRecorder: View {
             ToolbarItem(placement: .topBarLeading) {
                 Button("返回") {
                     if !isActive { dismiss() }
-                    else if canFinish { askToLeave = true }
+                    else if canFinish || hasPendingClips || exerciseIndex != 0 { askToLeave = true }
                     else if store.discardWorkout(workoutID) { dismiss() }
                 }
             }
@@ -207,7 +219,7 @@ private struct WorkoutRecorder: View {
             Button("放弃本次训练", role: .destructive) { if store.discardWorkout(workoutID) { dismiss() } }
             Button("继续训练", role: .cancel) {}
         } message: {
-            Text(recordedClips > 0 ? "保留后可从首页继续。放弃会清除本次组数，已保存的录像仍在录像库。" : "已记录的组数可以留到下次继续。")
+            Text(leaveMessage)
         }
         .onChange(of: records) { before, after in
             // Refresh an unchanged input only when its source set was corrected.
@@ -229,10 +241,7 @@ private struct WorkoutRecorder: View {
         .sheet(isPresented: $showMovements) {
             MovementPicker(actionTitle: "记录这个动作") { move in
                 if !session.exercises.isEmpty {
-                    if let index = store.selectMovement(move, in: workoutID) {
-                        exerciseIndex = index
-                        loadExercise()
-                    }
+                    if store.selectMovement(move, in: workoutID) != nil { loadExercise() }
                     return
                 }
                 manualName = move.name
@@ -249,7 +258,6 @@ private struct WorkoutRecorder: View {
             }
             guard !initialized else { return }
             initialized = true
-            exerciseIndex = current.exerciseIndex
             loadExercise()
             if session.exercises.isEmpty, let last = current.sets.last {
                 manualName = last.exercise; manualUnit = last.unit
@@ -655,6 +663,11 @@ struct CaptureView: View {
 
     var body: some View {
         Screen {
+            if let active = store.data.workoutDraft, active.id == workoutID {
+                Text("录像会加入「" + active.session.name + "」").font(.subheadline).foregroundStyle(Ink.muted)
+            } else {
+                Text("录像先存到本机，拍完可以用它开始训练。").font(.subheadline).foregroundStyle(Ink.muted)
+            }
             ForEach(CaptureSource.allCases) { source in
                 NavigationLink {
                     if source == .phone {

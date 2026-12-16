@@ -200,7 +200,7 @@ struct TrainingClip: Codable, Equatable, Identifiable {
     var id = UUID()
     var date = Date.now
     let station: String
-    let workoutID: UUID?
+    var workoutID: UUID?
     var source: CaptureSource?
     var canAnalyze: Bool { GymStation(rawValue: station)?.supportsAutomaticCounting == true }
     var review: MotionReview?

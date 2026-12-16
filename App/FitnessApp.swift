@@ -36,13 +36,16 @@ struct FitnessApp: App {
                 try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try? JSONEncoder().encode(data).write(to: file, options: .atomic)
             }
-            if ProcessInfo.processInfo.environment["FITNESS_UI_TEST_WINDOW"] == "1",
+            let unassigned = ProcessInfo.processInfo.environment["FITNESS_UI_TEST_UNASSIGNED_CLIP"] == "1"
+            if unassigned || ProcessInfo.processInfo.environment["FITNESS_UI_TEST_WINDOW"] == "1",
                !FileManager.default.fileExists(atPath: file.path),
                let source = Bundle.main.url(forResource: "squat-observed", withExtension: "mp4") {
-                let log = WorkoutLog(id: UUID(), date: .now, name: "录像选段测试", sets: [],
-                                     withinPlan: false, capturedClips: 1)
-                var clip = TrainingClip(station: GymStation.rack.rawValue, workoutID: log.id)
-                if ProcessInfo.processInfo.environment["FITNESS_UI_TEST_TEMPO"] == "1" {
+                let logs: [WorkoutLog] = unassigned ? [] : [
+                    WorkoutLog(id: UUID(), date: .now, name: "录像选段测试", sets: [], withinPlan: false, capturedClips: 1)
+                ]
+                var clip = TrainingClip(station: GymStation.rack.rawValue, workoutID: logs.first?.id,
+                                        source: unassigned ? .phone : nil)
+                if !unassigned, ProcessInfo.processInfo.environment["FITNESS_UI_TEST_TEMPO"] == "1" {
                     // Rounded macOS Vision timestamps for this fixture, run 49540880165.
                     // The simulator tests playback separately from the native model.
                     let cycles = [
@@ -53,7 +56,7 @@ struct FitnessApp: App {
                     clip.review = MotionReview(start: 0.041, end: 9.8743, completions: cycles.map(\.end),
                                                visibleSamples: 80, samples: 80, interrupted: false, cycles: cycles)
                 }
-                let data = AppData(didDismissOnboarding: true, logs: [log], clips: [clip])
+                let data = AppData(didDismissOnboarding: true, logs: logs, clips: [clip])
                 let folder = file.deletingLastPathComponent().appending(path: "Clips")
                 try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 try? FileManager.default.copyItem(at: source, to: folder.appending(path: clip.id.uuidString + ".mov"))

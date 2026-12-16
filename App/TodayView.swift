@@ -166,9 +166,26 @@ struct TodayView: View {
                     if high { highCarb }
                 }.font(.subheadline)
                 Text(draft.session.name).font(.title.bold())
-                Text(draft.diaryProgress).font(.subheadline.weight(.medium)).accessibilityIdentifier("today.progress")
-                Button("继续上次训练") { openWorkout(draft.session, withinPlan: draft.withinPlan) }
-                    .buttonStyle(DiaryButton()).accessibilityIdentifier("workout.resume").padding(.top, 5)
+                let saved = store.clips.filter { $0.workoutID == draft.id }.count
+                let pending = store.pendingPhoneClips(for: draft.id).count
+                let status = saved > 0 ? "已存 \(saved) 段录像" : (pending > 0 ? "\(pending) 段录像待恢复" : "")
+                let prefix = draft.sets.isEmpty && !status.isEmpty ? "" : draft.diaryProgress
+                Text([prefix, status].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.subheadline.weight(.medium)).accessibilityIdentifier("today.progress")
+                actions {
+                    Button("继续上次训练") { openWorkout(draft.session, withinPlan: draft.withinPlan) }
+                        .buttonStyle(DiaryButton()).accessibilityIdentifier("workout.resume")
+                    if store.canMoveEmptyWorkoutToToday(draft.id, now: today) {
+                        Button("改为今天开练") {
+                            guard Calendar.current.isDateInToday(today) else { refreshDay(); return }
+                            guard let updated = store.moveEmptyWorkoutToToday(draft.id) else { return }
+                            openWorkout(updated.session, withinPlan: updated.withinPlan)
+                        }
+                        .font(.subheadline.weight(.medium)).buttonStyle(.plain).frame(minHeight: 44)
+                        .accessibilityHint("保留动作和目标，训练记到今天")
+                        .accessibilityIdentifier("today.moveEmptyWorkout")
+                    }
+                }
             }
         case .planned(let session):
             plannedCard(session, high: high)

@@ -3,6 +3,55 @@ import XCTest
 
 final class TrainingFlowTests: XCTestCase {
     @MainActor
+    func testLocalClipStartsFreeWorkoutSurvivesRelaunchAndAppearsInReport() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
+        app.launchEnvironment["FITNESS_UI_TEST_UNASSIGNED_CLIP"] = "1"
+        app.launch()
+        let camera = app.buttons["today.camera"]
+        XCTAssertTrue(camera.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["workout.resume"].exists)
+        XCTAssertFalse(app.buttons["today.sessionReport"].exists)
+        camera.tap()
+        let library = app.buttons["本机录像"]
+        XCTAssertTrue(library.waitForExistence(timeout: 12))
+        if !library.isHittable { app.swipeUp() }
+        waitForVisibleAction(library)
+        library.tap()
+        let attach = app.buttons["clip.attach"]
+        waitForVisibleAction(attach)
+        attach.tap()
+        let start = app.buttons["开始自由训练"]
+        waitForVisibleAction(start)
+        start.tap()
+        XCTAssertTrue(app.staticTexts["clip.attached"].waitForExistence(timeout: 12))
+        XCTAssertTrue(attach.waitForNonExistence(timeout: 10))
+        let back = app.navigationBars["本机录像"].buttons.firstMatch
+        waitForVisibleAction(back)
+        attachPreview("录像归入训练", in: app)
+        back.tap()
+        let close = app.navigationBars.buttons["关闭"]
+        waitForVisibleAction(close)
+        close.tap()
+        let resume = app.buttons["workout.resume"]
+        waitForVisibleAction(resume)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(resume.waitForExistence(timeout: 20))
+        let progress = app.staticTexts["today.progress"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 10))
+        XCTAssertTrue(progress.label.contains("1 段录像"), progress.label)
+        resume.tap()
+        let finish = app.navigationBars.buttons["workout.finish"]
+        waitForVisibleAction(finish)
+        finish.tap()
+        XCTAssertTrue(app.navigationBars["训练报告"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["report.clip.1"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["report.clip.2"].exists)
+    }
+
+    @MainActor
     func testDiaryOpensAnExampleThenRoutesToTodaysMeal() {
         continueAfterFailure = false
         let app = XCUIApplication()

@@ -9,10 +9,11 @@ struct PhoneCaptureView: View {
     @State private var station: GymStation
     @State private var confirmed = false
     @State private var savedClipID: UUID?
-    let workoutID: UUID?
+    private let initialWorkoutID: UUID?
+    private var workoutID: UUID? { initialWorkoutID ?? store.data.workoutDraft?.id }
 
     init(workoutID: UUID?, suggestedStation: GymStation?) {
-        self.workoutID = workoutID
+        initialWorkoutID = workoutID
         _station = State(initialValue: suggestedStation ?? .rack)
     }
 
@@ -95,6 +96,7 @@ struct PhoneCaptureView: View {
                     ChoiceRow(title: "刚拍的这组", subtitle: store.analysisLabel(for: clip),
                               icon: "figure.strengthtraining.traditional")
                 }.buttonStyle(.plain)
+                ClipWorkoutLink(clip: clip)
             }
         }.navigationTitle("三脚架取景")
         .navigationBarBackButtonHidden(busy)
@@ -168,6 +170,7 @@ struct ClipLibrary: View {
                         } label: { Text(store.analysisLabel(for: clip)) }
                     }
                     if let source = clip.source { Text(source.rawValue).font(.caption).foregroundStyle(Ink.muted) }
+                    ClipWorkoutLink(clip: clip)
                     Button("删除录像", role: .destructive) { deleting = clip }
                 }
             }
