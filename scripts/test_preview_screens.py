@@ -53,6 +53,20 @@ class PreviewTests(unittest.TestCase):
         self.assertNotIn("私人照片", html)
         self.assertNotIn("<!--SCREENS-->", html)
 
+    def test_only_successful_attempt_contributes_a_preview(self):
+        title, failed_only = PAGES[0][1], PAGES[1][1]
+        prefix = b"[T[K2:_nV17:ActionTestSummaryK2:"
+        with ZipFile(self.source, "w") as archive:
+            base = "iPhone.xcresult/Data/data."
+            archive.writestr(base + "retry", prefix + attachment(title, "passed01") +
+                             b"K10:testStatus[S6:StringK2:_vV7:Success]]")
+            archive.writestr(base + "first", prefix + attachment(title, "failed01") +
+                             attachment(failed_only, "failed02") + b"K10:testStatus[S6:StringK2:_vV7:Failure]]")
+            archive.writestr(base + "passed01", picture(404))
+            archive.writestr(base + "failed01", picture(333))
+            archive.writestr(base + "failed02", picture(345))
+        self.assertEqual(screenshots(self.source), {title: picture(404)})
+
     def test_rejects_two_different_screens_for_the_same_name(self):
         title = PAGES[0][1]
         self.write(attachment(title, "capture1") + attachment(title, "capture2"),

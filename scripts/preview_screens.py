@@ -76,7 +76,13 @@ def screenshots(path):
             blob = archive.read(info)
             if blob.startswith(PNG):
                 continue
-            for label, key in NAME_REF.findall(metadata(blob)):
+            record = metadata(blob)
+            # A retry can attach a second image under the same label. Use
+            # XCTest's result for that attempt, never the order in the zip.
+            if record.startswith(b"[T[K2:_nV17:ActionTestSummaryK") and not record.endswith(
+                    b"K10:testStatus[S6:StringK2:_vV7:Success]]"):
+                continue
+            for label, key in NAME_REF.findall(record):
                 name = label.decode("utf8", "replace")
                 if name in names:
                     source = filename.rsplit("data.", 1)[0] + "data." + key.decode("ascii")
