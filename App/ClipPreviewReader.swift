@@ -1,6 +1,47 @@
 import AVFoundation
 import CoreGraphics
 
+/// A location is only a search filter, never an identity or permission to
+/// submit an analysis. Coordinates use Vision's lower-left origin.
+struct ClipSearchArea: Equatable {
+    let center: CGPoint
+
+    init?(tap: CGPoint, size: CGSize) {
+        guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0,
+              tap.x.isFinite, tap.y.isFinite, (0...size.width).contains(tap.x),
+              (0...size.height).contains(tap.y) else { return nil }
+        center = CGPoint(x: tap.x / size.width, y: 1 - tap.y / size.height)
+    }
+
+    var bounds: CGRect {
+        CGRect(x: center.x - 0.14, y: center.y - 0.19, width: 0.28, height: 0.38)
+            .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+    }
+
+    func overlay(in size: CGSize) -> CGRect {
+        let box = bounds
+        return CGRect(x: box.minX * size.width, y: (1 - box.maxY) * size.height,
+                      width: box.width * size.width, height: box.height * size.height)
+    }
+
+    func accepts(_ people: PoseAssociation, usable: Set<Int>) -> Bool {
+        let box = bounds
+        let matching = people.torsos.indices.filter { index in
+            let point = people.torsos[index].center
+            return point.x >= box.minX && point.x <= box.maxX && point.y >= box.minY && point.y <= box.maxY
+        }
+        // A second torso is ambiguous even if only one has visible joints.
+        guard matching.count == 1, let index = matching.first else { return false }
+        return people.isDistinct(index) && usable.contains(index)
+    }
+}
+
+struct ClipPreviewMatch {
+    let requestedTime: Double
+    let frame: PoseFrame
+    let usable: Set<Int>
+}
+
 /// One preview request per reader. Publish the still before attempting Vision so
 /// an unavailable pose model cannot prevent selecting or reviewing a clip range.
 actor ClipPreviewReader {
@@ -48,10 +89,20 @@ actor ClipPreviewReader {
             reader.angle(person, side: .right, image: frame.image) != nil
     }
 
-    // A tripod often starts on an empty frame. Look ahead only on request,
-    // keeping no person or identity from the search. The user sees the frame
-    // again and must pick a distinct subject before a job can be submitted.
-    func nextStart(after start: Double, through last: Double) async throws -> Double? {
+    func usablePeople(in frame: PoseFrame) async throws -> Set<Int> {
+        var valid = Set<Int>()
+        for i in frame.people.indices {
+            try Task.checkCancellation()
+            if await canStart(frame, index: i) { valid.insert(i) }
+        }
+        try Task.checkCancellation()
+        return valid
+    }
+
+    // Reuse the exact still and its detections. There is no selected index:
+    // even a sole person found inside the box requires a separate, explicit tap.
+    func nextStart(after start: Double, through last: Double,
+                   area: ClipSearchArea? = nil) async throws -> ClipPreviewMatch? {
         for time in Self.searchTimes(after: start, through: last) {
             try Task.checkCancellation()
             let frame: PoseFrame
@@ -60,12 +111,11 @@ actor ClipPreviewReader {
             } catch let error as AVError where error.code == .noImageAtTime {
                 continue
             }
-            for i in frame.people.indices {
-                if await canStart(frame, index: i) {
-                    try Task.checkCancellation()
-                    return time
-                }
-            }
+            let usable = try await usablePeople(in: frame)
+            guard !usable.isEmpty else { continue }
+            if let area, !area.accepts(frame.association, usable: usable) { continue }
+            try Task.checkCancellation()
+            return ClipPreviewMatch(requestedTime: time, frame: frame, usable: usable)
         }
         try Task.checkCancellation()
         return nil
@@ -74,8 +124,11 @@ actor ClipPreviewReader {
     static func searchTimes(after start: Double, through last: Double) -> [Double] {
         guard start.isFinite, last.isFinite, start >= 0, last > start else { return [] }
         var times: [Double] = []
-        for step in 1...8 {
-            let time = min(last, start + Double(step))
+        // Search at the slider's resolution first. Jumping straight to one
+        // second can miss the entire setup before the first repetition.
+        for offset in [0.25, 0.5, 0.75, 1.0, 2, 3, 4, 5, 6, 7, 8] {
+            let time = min(last, start + offset)
+            guard time > (times.last ?? start) else { continue }
             times.append(time)
             if time == last { break }
         }

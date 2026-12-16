@@ -7,7 +7,12 @@ import XCTest
 
 final class RecordedMotionTests: XCTestCase {
     func testPreviewSearchHasNoAuthorityToPickAPersonOrCrossTheSelectedEnd() async throws {
-        XCTAssertEqual(ClipPreviewReader.searchTimes(after: 0.25, through: 2.5), [1.25, 2.25, 2.5])
+        XCTAssertEqual(ClipPreviewReader.searchTimes(after: 0.25, through: 2.5),
+                       [0.5, 0.75, 1, 1.25, 2.25, 2.5])
+        XCTAssertEqual(ClipPreviewReader.searchTimes(after: 0, through: 0.5), [0.25, 0.5])
+        XCTAssertEqual(ClipPreviewReader.searchTimes(after: 4, through: 4.1), [4.1])
+        XCTAssertEqual(ClipPreviewReader.searchTimes(after: 0, through: 30),
+                       [0.25, 0.5, 0.75, 1, 2, 3, 4, 5, 6, 7, 8])
         XCTAssertEqual(ClipPreviewReader.searchTimes(after: 1.25, through: 30).last, 9.25)
         XCTAssertEqual(ClipPreviewReader.searchTimes(after: 4.5, through: 4.5), [])
         XCTAssertEqual(ClipPreviewReader.searchTimes(after: .nan, through: 2), [])
@@ -17,10 +22,15 @@ final class RecordedMotionTests: XCTestCase {
         let length = try await reader.duration()
         let last = ClipWindow(start: 0, end: 4.75).lastStart(duration: length)
         let result = try await reader.nextStart(after: 0, through: last)
-        let time = try XCTUnwrap(result)
+        let hit = try XCTUnwrap(result)
+        let time = hit.requestedTime
         XCTAssertTrue(time > 0 && time <= last)
+        let frame = hit.frame
         let still = try await reader.decode(at: time)
-        let frame = try await reader.identify(still)
+        XCTAssertEqual(still.time, frame.time, accuracy: 1.0 / 600)
+        let fresh = try await reader.identify(still)
+        let valid = try await reader.usablePeople(in: fresh)
+        XCTAssertEqual(hit.usable, valid)
         let choices = frame.people.indices.filter { frame.association.isDistinct($0) }
         XCTAssertGreaterThanOrEqual(choices.count, 2)
         var usable = 0
@@ -37,6 +47,74 @@ final class RecordedMotionTests: XCTestCase {
         } catch is CancellationError {}
         #endif
     }
+
+    func testSearchRegionRejectsBystandersAndAmbiguousEvenWhenOnlyOneIsUsable() throws {
+        let size = CGSize(width: 400, height: 200)
+        let region = try XCTUnwrap(ClipSearchArea(tap: CGPoint(x: 300, y: 50), size: size))
+        XCTAssertEqual(region.center, CGPoint(x: 0.75, y: 0.75))
+        XCTAssertEqual(region.overlay(in: size).midY, 50, accuracy: 0.01)
+        XCTAssertEqual(region.overlay(in: size).midX, 300, accuracy: 0.01)
+        let edge = try XCTUnwrap(ClipSearchArea(tap: .zero, size: size))
+        XCTAssertEqual(edge.overlay(in: size).minX, 0, accuracy: 0.01)
+        XCTAssertEqual(edge.overlay(in: size).minY, 0, accuracy: 0.01)
+        XCTAssertNil(ClipSearchArea(tap: .zero, size: .zero))
+        XCTAssertNil(ClipSearchArea(tap: CGPoint(x: -1, y: 0), size: size))
+        XCTAssertNil(ClipSearchArea(tap: CGPoint(x: 5, y: CGFloat.nan), size: size))
+        func people(_ xs: [CGFloat]) -> PoseAssociation {
+            let torsos = xs.map { TorsoLocation(center: CGPoint(x: $0, y: 0.75), span: 0.12) }
+            let boxes = xs.map { CGRect(x: $0 - 0.04, y: 0.67, width: 0.08, height: 0.16) }
+            return PoseAssociation(torsos: torsos, boxes: boxes)
+        }
+        XCTAssertFalse(region.accepts(people([0.25]), usable: [0]))
+        XCTAssertFalse(region.accepts(people([0.25, 0.75]), usable: [0]))
+        XCTAssertTrue(region.accepts(people([0.25, 0.75]), usable: [0, 1]))
+        XCTAssertTrue(region.accepts(people([0.75, 0.25]), usable: [0]))
+        XCTAssertFalse(region.accepts(people([0.66, 0.83]), usable: [0]))
+        XCTAssertFalse(region.accepts(people([0.66, 0.83]), usable: [0, 1]))
+        XCTAssertFalse(region.accepts(people([0.60, 0.62]), usable: [1]))
+    }
+
+    #if os(macOS)
+    func testLocationSearchFindsTheSetupBeforeTheFirstSecondAndNeverFallsBack() async throws {
+        let cases: [(String, GymStation, CGPoint)] = [
+            ("bench-occluded", .bench, CGPoint(x: 0.53, y: 0.45)),
+            ("legpress-following", .legPress, CGPoint(x: 0.29, y: 0.44))
+        ]
+        for (name, station, target) in cases {
+            let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: "mp4"))
+            let reader = ClipPreviewReader(url: url, station: station.rawValue)
+            let size = CGSize(width: 360, height: 204)
+            let area = try XCTUnwrap(ClipSearchArea(tap: CGPoint(x: size.width * target.x,
+                y: size.height * (1 - target.y)), size: size))
+            let empty = try XCTUnwrap(ClipSearchArea(tap: CGPoint(x: 355, y: 9), size: size))
+            let miss = try await reader.nextStart(after: 0, through: 0.5, area: empty)
+            XCTAssertNil(miss, "指定区域没人时，不能把区域外的清晰人物当作搜索结果")
+            let result = try await reader.nextStart(after: 0, through: 0.75, area: area)
+            let hit = try XCTUnwrap(result)
+            XCTAssertTrue([0.25, 0.5, 0.75].contains(hit.requestedTime))
+            XCTAssertTrue(area.accepts(hit.frame.association, usable: hit.usable))
+            let candidates = hit.usable.filter { area.bounds.contains(hit.frame.people[$0].torso.center) }
+            XCTAssertEqual(candidates.count, 1)
+            let index = try XCTUnwrap(candidates.first)
+            let tap = ClipAnalysisSelection(requestedTime: hit.requestedTime, frameTime: hit.frame.time,
+                                            torso: hit.frame.people[index].torso)
+            let reopened = ClipPoseReader(asset: AVURLAsset(url: url), station: station.rawValue)
+            let duration = try await reader.duration()
+            let review = try await reopened.analyze(selection: tap, duration: duration) { _ in }
+            XCTAssertEqual(review.completions.count, 1)
+            let end = try XCTUnwrap(review.completions.first)
+            if station == .bench {
+                XCTAssertTrue((2.1...2.6).contains(end))
+                XCTAssertTrue(review.interrupted)
+                XCTAssertTrue((2.75...3.65).contains(review.end))
+            } else {
+                XCTAssertTrue((3.66...4.25).contains(end))
+                XCTAssertFalse(review.interrupted)
+            }
+            print("FITNESS_AREA_SEARCH \(name) start=\(hit.requestedTime) people=\(hit.frame.people.count) outside=none return=\(end) interrupted=\(review.interrupted)")
+        }
+    }
+    #endif
 
     func testSingleAngleSpikeDoesNotCountOrPolluteOtherCycles() throws {
         func check(_ values: [Double]) -> MotionReview {

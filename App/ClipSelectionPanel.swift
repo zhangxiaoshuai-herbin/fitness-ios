@@ -258,7 +258,7 @@ struct ClipSelectionPanel: View {
             guard !Task.isCancelled, search == target, request == target.request, last == target.last else { return }
             search = nil
             if let found {
-                window.start = found
+                window.start = found.requestedTime
             } else {
                 warning = "附近没找到清晰的训练者。拖动时间条，换到准备动作附近再试。"
             }
