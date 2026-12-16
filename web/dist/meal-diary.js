@@ -8,44 +8,68 @@ const MealDiary = (() => {
   }
   const day=()=>pickedDay || today();
   const key=(date,slot)=>prefix+date+'/'+slot;
+  const isToday=()=>day()===today();
   function entry(slot,at=new Date()){
-    try{return localStorage.getItem(key(today(at),slot));}
+    try{return localStorage.getItem(key(typeof at==='string'?at:today(at),slot));}
     catch{return null;}
+  }
+  function recentlyEaten(slot,at=new Date()){
+    const recent=new Map();
+    for(let ago=1;ago<=3;ago++){
+      const d=new Date(at.getFullYear(),at.getMonth(),at.getDate()-ago);
+      const name=entry(slot,d)?.trim();
+      if(name && !recent.has(name))recent.set(name,4-ago);
+    }
+    return recent;
   }
   function remaining(at=new Date()){
     const current=mealAtThisHour(at);
     return mealNames.map((_,index)=>index).filter(index=>index>=current && !entry(index,at));
   }
   function selectToday(){pickedDay='';}
-  function rows(){
+  function calendar(highCarbDay){
+    const count=mealNames.filter((_,slot)=>entry(slot,day())).length;
+    return '<div class="diary-calendar"><input type="date" aria-label="用餐记录日期" value="'+day()+'" max="'+today()+'" data-diary-date>'+
+      '<small>'+(highCarbDay?'高碳日 · ':'')+'已记 '+count+' / 3 餐</small></div>';
+  }
+  function action(slot){
+    return ' data-diary-slot="'+slot+'" data-diary-day="'+day()+'"';
+  }
+  function section(selected){
     try {
-      return mealNames.map((meal,slot)=>{
+      const rows=mealNames.map((meal,slot)=>{
+        if(slot===selected)return '';
         const value=localStorage.getItem(key(day(),slot));
-        return '<button type="button" class="training-item" data-diary-slot="'+slot+'"><span class="shortcut-copy"><small>'+meal+
-          '</small><strong>'+escape(value || '记录实际用餐')+'</strong></span><span aria-hidden="true">›</span></button>';
+        return '<button type="button" class="training-item"'+action(slot)+'><span class="shortcut-copy">'+
+          (value || isToday()?'<small>'+meal+'</small>':'')+'<strong>'+escape(value || (isToday()?'记录实际用餐':'补记'+meal))+'</strong></span></button>';
       }).join('');
+      return '<section class="panel section-gap" data-diary><h2>另外两餐</h2><div data-diary-rows>'+rows+'</div></section>';
     }catch{return '<p role="status">浏览器暂时无法读取本机用餐记录。</p>';}
   }
-  function section(){
-    return '<section class="panel section-gap" data-diary><div class="panel-head"><h2>我的用餐记录</h2>'+
-      '<input type="date" aria-label="用餐记录日期" value="'+day()+'" max="'+today()+'" data-diary-date></div>'+
-      '<div data-diary-rows>'+rows()+'</div></section>';
-  }
   function refresh(){
-    const list=document.querySelector('[data-diary-rows]');
-    if(list)list.innerHTML=rows();
+    if(page()==='meals' || page()==='today')render();
   }
   function editor(slot,date=day()){
     const storageKey=key(date,slot);
     let saved;
     try {saved=localStorage.getItem(storageKey);}
     catch {alertText('无法读取用餐记录，请检查浏览器存储。');return;}
-    const initial=saved ?? (date===today()?currentFood(slot)?.name:'') ?? '';
+    const initial=saved===null && date===today()?currentFood(slot)?.name:'';
+    const useSuggestion=initial?'<button type="button" class="button quiet" data-fill-meal>填入推荐餐名 · '+escape(initial)+'</button>':'';
     openDialog('记录'+mealNames[slot],'<form class="form" data-diary-editor><small>'+escape(date)+'</small>'+
-      '<label>实际吃了什么<textarea required rows="3" maxlength="120" name="dish">'+escape(initial)+'</textarea></label>'+
+      '<label>实际吃了什么<textarea required rows="3" maxlength="120" name="dish">'+escape(saved??'')+'</textarea></label>'+useSuggestion+
       '<p role="status" hidden></p><button type="submit" class="button primary">保存用餐记录</button>'+
       (saved!==null?'<button type="button" class="button quiet" data-diary-remove>删除这餐记录</button>':'')+'</form>');
     const form=dialog.querySelector('[data-diary-editor]');
+    const fill=form.querySelector('[data-fill-meal]');
+    const input=form.elements.dish;
+    function updateButton(){
+      form.querySelector('[type=submit]').disabled=!input.value.trim();
+      if(fill)fill.hidden=!!input.value;
+    }
+    input.oninput=updateButton;
+    if(fill)fill.onclick=()=>{input.value=initial;updateButton();};
+    updateButton();
     let notice=form.querySelector('[role=status]');
     function message(text){notice.hidden=false;notice.textContent=text;}
     async function write(value){
@@ -54,9 +78,19 @@ const MealDiary = (() => {
           message('这餐已在其他页面修改，请重新打开后核对。');
           return;
         }
+        if(saved===null && date===today() && initial && value===initial &&
+           (!readMealState() || currentFood(slot)?.name!==initial)){
+          message('这餐的推荐已变化。请重新打开核对，或填写实际吃的内容。');
+          return;
+        }
         if(value===null)localStorage.removeItem(storageKey);
         else localStorage.setItem(storageKey,value);
         if(notice.isConnected && dialog.open)dialog.close();
+        if(date===day() && page()==='meals'){
+          selectedMeal=slot;
+          mealPicked=true;
+          $('#main').scrollTop=0;
+        }
         refresh();alertText(value===null?'已删除这餐记录':'已保存用餐记录');
       };
       try{
@@ -84,25 +118,33 @@ const MealDiary = (() => {
     const input=event.target;
     if(!input.matches('[data-diary-date]'))return;
     if(!input.value || !input.validity.valid){input.value=day();return;}
-    pickedDay=input.value===today()?'':input.value;refresh();
+    pickedDay=input.value===today()?'':input.value;
+    mealPicked=true;
+    refresh();
   });
   document.addEventListener('click',event=>{
     const row=event.target.closest('[data-diary-slot]');
-    if(row)editor(Number(row.dataset.diarySlot),document.querySelector('[data-diary-date]').value);
+    if(!row)return;
+    if(row.dataset.diaryDay!==day() || !checkMealContext()){
+      refresh();return;
+    }
+    editor(Number(row.dataset.diarySlot),row.dataset.diaryDay);
   });
   function syncDay(){
+    if(page()!=='meals')return;
     const input=document.querySelector('[data-diary-date]');
-    if(!input)return;
-    input.max=today();
-    if(input.value!==day())input.value=day();
-    refresh();
+    if(input && (input.max!==today() || input.value!==day()))refresh();
   }
   window.addEventListener('pageshow',syncDay);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncDay();});
   window.addEventListener('storage',event=>{
-    if(event.key!==null && !event.key.startsWith(prefix))return;
-    refresh();
-    if(page()==='today' && !dialog.open)render();
+    if(event.key!==null && !event.key.startsWith(prefix) && event.key!==storageKey)return;
+    // The workout store has already adopted the latest data. The editor keeps
+    // the values it opened with and checks them again before writing.
+    if(page()==='meals'){
+      if(dialog.open && dialog.querySelector('#open-delivery') && !deliveryStillCurrent())dismissStaleDelivery();
+      refresh();
+    }else if(event.key!==storageKey && page()==='today' && !dialog.open)render();
   });
-  return {section,remaining,entry,selectToday};
+  return {section,calendar,action,remaining,entry,recentlyEaten,selectToday,isToday,day,today};
 })();

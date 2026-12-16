@@ -97,7 +97,7 @@ const exercises = [
   {name:'平板支撑', photo:'move-plank.webp', area:'核心', set:'3 组 × 20 秒', angle:'正侧面', height:'镜头略高于地面，对准躯干', frame:'肩、髋、脚踝全程入框', target:'水平线对准躯干区域', cue:'前臂撑稳，自然呼吸，保持躯干和双腿连贯。姿势开始散开时结束这一组。'}
 ];
 const mealNames = ['早餐','午餐','晚餐'];
-// The first two items per meal retain their positions for existing selections and store links.
+// The first three items per meal retain their positions for existing selections and store links.
 const foods = mealNames.map(meal=>mealCatalog.filter(item=>item.meal===meal));
 const dishPhotos = [
   [['dish-oats.webp','水果燕麦酸奶碗'],['dish-egg.webp','切半的水煮蛋']],
@@ -207,7 +207,9 @@ const mealAtThisHour = (at=new Date()) => at.getHours()<10?0:at.getHours()<15?1:
 const nextMealSlot = () => MealDiary.remaining()[0] ?? 2;
 let selectedMeal = nextMealSlot();
 let lastMealPeriod = mealAtThisHour();
-let showDiaryOnArrival = false;
+let mealOnArrival = null;
+let mealPicked = false;
+let displayedMeal = null;
 const posts = () => [...CommunityHub.rows,...data.posts,...samplePosts];
 
 // Small pen drawings for the calendar, meal note and training log.
@@ -394,9 +396,12 @@ function mealChoices(i) {
   const choices=items.map((_,j)=>j).filter(j=>items[j].price<=(prefs.budget??35)&&items[j].allergens.every(a=>!excluded.has(a)));
   const high=prefs.carbDays?.includes((new Date().getDay()+6)%7);
   const trained=!!trainingBeforeMeal(i);
+  const recent=MealDiary.recentlyEaten(i);
+  const repetition=j=>recent.get(items[j].name)??0;
   const city=mealCities.includes(data.mealCity)?data.mealCity:'';
   return choices.sort((a,b)=>(high?Number(items[b].higherCarbOption)-Number(items[a].higherCarbOption):0) ||
     Number(Boolean(mealShop(city,i,b).merchant))-Number(Boolean(mealShop(city,i,a).merchant)) ||
+    repetition(a)-repetition(b) ||
     (trained?estimatedProtein(items[b])-estimatedProtein(items[a]):0) ||
     items[a].price-items[b].price || items[a].id.localeCompare(items[b].id));
 }
@@ -437,6 +442,38 @@ function mealShop(city,i,j) {
   const partner=city?mealPartners[city].find(p=>p.foodID===foods[i][j]?.id && usableShop(p)):null;
   return {partner,merchant:usableShop(personal)?personal:partner};
 }
+// Match the visible date, dish and shop before starting an external action.
+// Another tab can update localStorage before this one receives its event.
+function mealContext(i) {
+  const day=MealDiary.day(), entry=MealDiary.entry(i,day);
+  if(entry || !MealDiary.isToday())return JSON.stringify([day,i,entry]);
+  const j=foodIndex(i), food=foods[i][j], city=data.mealCity;
+  const shop=mealShop(mealCities.includes(city)?city:'',i,j).merchant;
+  return JSON.stringify([day,i,city,food?.id,shop?.name,shop?.url]);
+}
+function readMealState(){
+  try {
+    data={...defaults,...JSON.parse(localStorage.getItem(storageKey)||'{}')};
+    return true;
+  } catch { return false; }
+}
+function checkMealContext(){
+  if(page()!=='meals' || !readMealState() || displayedMeal!==mealContext(selectedMeal)){
+    if(page()==='meals')render();
+    alertText('这餐的信息有变动，请核对后再试。');
+    return false;
+  }
+  return true;
+}
+function deliveryStillCurrent(){
+  const link=dialog.querySelector('#open-delivery');
+  return link && readMealState() && link.mealContext===mealContext(selectedMeal);
+}
+function dismissStaleDelivery(){
+  dialog.close();
+  if(page()==='meals')render();
+  alertText('这餐的信息有变动，请重新选择外卖。');
+}
 function showMealDelivery() {
   const city=data.mealCity, food=currentFood(selectedMeal);
   if(!mealCities.includes(city)||!food)return;
@@ -453,31 +490,87 @@ function showMealDelivery() {
     try {await navigator.clipboard.writeText(keyword);status.textContent='已复制，可粘贴到外卖搜索框。';}
     catch {field.focus();field.select();status.textContent='搜索词已选中，可手动复制。';}
   }
-  dialog.querySelector('#copy-delivery-keyword').onclick=copyKeyword;
-  dialog.querySelector('#open-delivery').onclick=()=>{void copyKeyword();};
+  const link=dialog.querySelector('#open-delivery');
+  link.mealContext=displayedMeal;
+  function copyCurrent(event){
+    if(!deliveryStillCurrent()){event.preventDefault();dismissStaleDelivery();return;}
+    void copyKeyword();
+  }
+  dialog.querySelector('#copy-delivery-keyword').onclick=copyCurrent;
+  link.onclick=copyCurrent;
+  link.onauxclick=copyCurrent;
+}
+function pickMeal(i) {
+  const choices=mealChoices(i), current=foodIndex(i), city=data.mealCity;
+  if(i!==selectedMeal || !MealDiary.isToday() || MealDiary.entry(i) || choices.length<2)return;
+  const before=displayedMeal;
+  openDialog('换一份'+mealNames[i],'<div class="meal-options">'+choices.map(j=>{
+    const option=foods[i][j];
+    const linked=mealCities.includes(city) && mealShop(city,i,j).merchant;
+    const detail=[proteinLabel(option),option.allergens.length?'含'+option.allergens.join('、'):'',linked?'有店铺链接':''].filter(Boolean);
+    return '<button type="button" data-meal-choice="'+j+'" aria-pressed="'+(j===current)+'">'+
+      '<strong>'+escape(option.name)+'</strong><span>¥'+option.price+'</span>'+
+      '<small>'+escape(detail.join(' · '))+'</small></button>';
+  }).join('')+'</div><p class="meal-source">价格和分量为示例。换餐只改变当天的推荐。</p>');
+  dialog.scrollTop=0;
+  dialog.querySelector('.meal-options').onclick=event=>{
+    const row=event.target.closest('[data-meal-choice]');
+    if(!row)return;
+    const j=Number(row.dataset.mealChoice);
+    if(!readMealState() || page()!=='meals' || i!==selectedMeal || before!==mealContext(i) ||
+       !MealDiary.isToday() || MealDiary.entry(i) || !mealChoices(i).includes(j)){
+      dialog.close();
+      render();
+      alertText('这餐的信息有变动，请核对后再选。');
+      return;
+    }
+    const key=dayKey(new Date()), selections={...data.food[key],[i]:j};
+    if(persist({...data,food:{...data.food,[key]:selections}})){
+      dialog.close();
+      mealPicked=true;
+      render();
+      $('#main').scrollTop=0;
+    }
+  };
 }
 function showMeals() {
-  const i=selectedMeal, j=foodIndex(i), food=currentFood(i), key=i+'-'+j;
+  const i=selectedMeal, today=MealDiary.isToday(), day=MealDiary.day();
+  const actual=MealDiary.entry(i,day), name=mealNames[i];
+  displayedMeal=mealContext(i);
+  const tabs=mealNames.map((meal,j)=>button(meal,'meal-tab','compact quiet'+(MealDiary.entry(j,day)?' meal-noted':''),
+    'data-meal="'+j+'" aria-pressed="'+(j===i)+'"')).join('');
+  const intro=head(today?'今日饮食':'用餐记录','',today?button('饮食偏好','diet','quiet compact'):button('回到今天','meal-today','quiet compact'))+
+    MealDiary.calendar(today && data.dietPrefs?.carbDays?.includes((new Date().getDay()+6)%7))+'<div class="tabs meal-tabs" aria-label="选择餐次">'+tabs+'</div>';
+  const trained=today?trainingBeforeMeal(i):null;
+  const guidance=trained?'<p class="meal-training">练后这餐 · '+escape(trained.name)+'已完成'+(trained.sets?' · '+escape(trained.sets)+' 组':'')+'</p>':'';
+  const section=MealDiary.section(i);
+  if(actual || !today){
+    const edit=actual?'修改'+name+'记录':'补记'+name;
+    return intro+'<article class="meal-detail panel meal-paper"><button class="meal-entry" type="button" aria-label="'+edit+'"'+MealDiary.action(i)+'>'+
+      '<span class="meal-scribble">'+name+(actual?' · 已记':' · 未记')+'</span>'+bowlSketch()+
+      '<strong>'+escape(actual || '这餐吃了什么？')+'</strong><span class="meal-edit">'+edit+'</span></button>'+
+      guidance+'</article>'+section;
+  }
+  const j=foodIndex(i), food=foods[i][j], key=i+'-'+j;
+  const record='<button type="button" class="button quiet record-meal"'+MealDiary.action(i)+'>记录实际用餐</button>';
+  if(!food)return intro+'<article class="panel vspace"><h2>'+name+'暂无匹配餐品</h2><p>当前菜单没有同时符合预算和食材偏好的搭配。</p>'+record+'</article>'+section;
   const city=mealCities.includes(data.mealCity)?data.mealCity:'';
   const {partner,merchant}=mealShop(city,i,j);
-  const cityButtons=mealCities.map(c=>button(c,'meal-city','compact quiet '+(city===c?'active-chip':''),'data-city="'+c+'" aria-pressed="'+(city===c)+'"')).join('');
-  const tabs=mealNames.map((meal,j)=>button(meal,'meal-tab','compact quiet '+(j===i?'active-chip':''),'data-meal="'+j+'" aria-pressed="'+(j===i)+'"')).join('');
-  const high=data.dietPrefs?.carbDays?.includes((new Date().getDay()+6)%7);
-  const intro=head('今日饮食',high?'今天是你设置的高碳日，点餐时可确认这份搭配的主食分量。':'',button('饮食偏好','diet','quiet compact'))+'<div class="actions" aria-label="用餐城市"><span>用餐城市</span>'+cityButtons+'</div><div class="tabs meal-tabs" aria-label="选择餐次">'+tabs+'</div>';
-  if(!food)return intro+'<article class="panel"><h2>'+mealNames[i]+'暂无匹配餐品</h2><p>当前菜单没有同时符合预算和食材偏好的搭配。</p></article>'+MealDiary.section();
-  const order=merchant?'<small>'+escape(city||'未分城市')+' · '+(merchant===partner?'门店菜单':'我的店铺链接')+'</small><a class="button primary" href="'+escape(merchant.url)+'" target="_blank" rel="noopener noreferrer">去'+escape(merchant.name)+'点餐</a>':
-    (city?button('找附近外卖','meal-delivery','primary'):'<p class="muted">选择用餐城市后，可查找附近外卖。</p>');
-  const trained=trainingBeforeMeal(i);
-  const guidance=trained?'<p class="muted">练后这餐 · '+escape(trained.name)+'已完成'+(trained.sets?' · '+escape(trained.sets)+' 组':'')+'</p>':'';
+  const cityButtons=mealCities.map(c=>button(c,'meal-city','compact quiet','data-city="'+c+'" aria-pressed="'+(city===c)+'"')).join('');
+  const order=merchant?'<small>'+escape(city||'未分城市')+' · '+(merchant===partner?'门店菜单':'我的店铺链接')+'</small><a class="button primary" data-shop-order href="'+escape(merchant.url)+'" target="_blank" rel="noopener noreferrer">去'+escape(merchant.name)+'点餐</a>':
+    (city?button('找附近外卖','meal-delivery','primary'):'');
   const [file,alt]=currentDish(i)||[];
-  const image=file?'<img class="dish-photo" src="'+mediaSource(file)+'" alt="'+alt+'，搭配示意">':bowlSketch();
+  const image=file?'<img class="dish-photo" src="'+mediaSource(file)+'" alt="'+escape(alt)+'，搭配示意">':bowlSketch();
   const allergens=food.allergens.length?'<small class="muted">含 '+escape(food.allergens.join('、'))+'</small>':'';
-  return intro+'<article class="meal-detail panel">'+image+
-    '<div class="vspace"><small>'+mealNames[i]+'搭配 · 示例 ¥'+food.price+'</small><h2>'+escape(food.name)+'</h2><p class="ingredients">'+escape(food.ingredients.replace(/（[A-Za-z ,.-]+）/g,''))+'</p>'+
-    '<strong>'+escape(proteinLabel(food))+'</strong>'+guidance+allergens+order+'<div class="actions">'+
-    (mealChoices(i).length>1?button('换一道','swap','quiet','data-meal="'+i+'"'):'')+(city?button(merchant?'管理店铺链接':'添加常点店铺','merchant','quiet','data-food="'+key+'"'):'')+
+  const swap=mealChoices(i).length>1?button('换一道','swap','quiet compact','data-meal="'+i+'"'):'';
+  return intro+'<article class="meal-detail panel meal-suggestion">'+image+
+    '<div class="vspace"><div class="meal-byline"><small>'+name+'搭配 · 示例 ¥'+food.price+'</small>'+swap+'</div>'+
+    '<h2>'+escape(food.name)+'</h2>'+guidance+'<p class="ingredients">'+escape(food.ingredients.replace(/（[A-Za-z ,.-]+）/g,'').replace(/(\d+) 克/g,'$1\u00a0克'))+'</p>'+
+    '<strong>'+escape(proteinLabel(food))+'</strong>'+allergens+
+    '<div class="actions" aria-label="用餐城市"><span>用餐城市</span>'+cityButtons+'</div>'+order+
+    '<div class="meal-buttons">'+record+(city?button(merchant?'管理店铺链接':'添加常点店铺','merchant','quiet','data-food="'+key+'"'):'')+
     '</div><small class="muted">分量和蛋白质按示例食材估算。实际配料、过敏原和价格请向门店确认。'+
-    ' <a href="'+nutritionReference+'" target="_blank" rel="noopener noreferrer">营养数据来源</a></small></div></article>'+MealDiary.section();
+    ' <a href="'+nutritionReference+'" target="_blank" rel="noopener noreferrer">营养数据来源</a></small></div></article>'+section;
 }
 function nativeCommunity() {
   return document.documentElement.dataset.fitnessCommunity || window.fitnessCommunitySurface || '';
@@ -526,7 +619,7 @@ function syncCalendar(){
   dayIndex=(now.getDay()+6)%7;
   activeDay=dayIndex;
   reviewWeek=0;
-  selectedMeal=nextMealSlot();
+  if(MealDiary.isToday()){mealPicked=false;selectedMeal=nextMealSlot();}
   return true;
 }
 function refreshMealPeriod(){
@@ -534,7 +627,7 @@ function refreshMealPeriod(){
   const period=mealAtThisHour();
   if(!syncCalendar() && lastMealPeriod===period)return;
   lastMealPeriod=period;
-  selectedMeal=nextMealSlot();
+  if(!mealPicked && MealDiary.isToday())selectedMeal=nextMealSlot();
   render();
 }
 document.addEventListener('visibilitychange',refreshMealPeriod);
@@ -606,18 +699,32 @@ function merchantDialog(preselect){
   const actions=document.createElement('div');
   actions.className='actions';
   actions.innerHTML=button('使用之前未分城市的链接','old-merchant','quiet')+button('移除我的链接','remove-merchant','quiet');
-  dialog.querySelector('form').append(actions);
+  const editor=dialog.querySelector('[data-form=merchant]');
+  editor.append(actions);
+  editor.originMeal=page()==='meals'?displayedMeal:null;
   dialog.querySelector('[name=url]').addEventListener('input',showShopLinkPreview);
   updateMerchantEditor();
 }
 function updateMerchantEditor(){
   const city=dialog.querySelector('#match-city').value, key=dialog.querySelector('#match-food').value;
   const selected=personalShop(city,key);
+  dialog.querySelector('[data-form=merchant]').shopBefore=JSON.stringify([city,key,selected]);
   dialog.querySelector('[name=name]').value=selected?.name||'';
   dialog.querySelector('[name=url]').value=selected?.url||'';
   showShopLinkPreview();
   dialog.querySelector('[data-action=old-merchant]').hidden=!city||!!selected||!usableShop(personalShop('',key));
   dialog.querySelector('[data-action=remove-merchant]').hidden=!city||!selected;
+}
+function merchantUnchanged(city,key){
+  const form=dialog.querySelector('[data-form=merchant]');
+  const valid=readMealState() && form.shopBefore===JSON.stringify([city,key,personalShop(city,key)]) &&
+    (!form.originMeal || form.originMeal===mealContext(selectedMeal));
+  if(!valid){
+    dialog.querySelector('#shop-link-preview').textContent='店铺或餐品已更改。请关闭后重新打开，核对最新信息。';
+    form.querySelector('[type=submit]').disabled=true;
+    form.querySelector('[data-action=remove-merchant]').disabled=true;
+  }
+  return valid;
 }
 async function prepareJournal(trigger) {
   const bridge=window.webkit?.messageHandlers?.communityDraft;
@@ -722,12 +829,19 @@ async function compressImage(file) {
     return canvas.toDataURL('image/jpeg',.76);
   } finally { bitmap.close(); }
 }
+function confirmShopLink(event){
+  if(event.target.closest('[data-shop-order]') && !checkMealContext())event.preventDefault();
+}
+document.addEventListener('auxclick',confirmShopLink);
 document.addEventListener('click',event=>{
+  confirmShopLink(event);
   const trigger=event.target.closest('[data-action]');
   if(!trigger) return;
   const {action}=trigger.dataset;
   const i=Number(trigger.dataset.meal);
-  if(action==='meal-tab'){selectedMeal=i;render();return;}
+  if(action==='meal-tab'){mealPicked=true;selectedMeal=i;render();return;}
+  if(action==='meal-today'){MealDiary.selectToday();mealPicked=false;selectedMeal=nextMealSlot();render();return;}
+  if(page()==='meals' && ['meal-delivery','swap','merchant','meal-city'].includes(action) && !checkMealContext())return;
   if(action==='meal-delivery'){showMealDelivery();return;}
   if(action==='diet'){dietDialog();return;}
   if(action==='meal-city' && mealCities.includes(trigger.dataset.city)){
@@ -735,7 +849,7 @@ document.addEventListener('click',event=>{
   }
   if(action==='meal-preview'){
     MealDiary.selectToday();
-    showDiaryOnArrival=trigger.hasAttribute('data-diary-link');
+    mealOnArrival=i;
     return;
   }
   if(action==='exercise'){exerciseDialog(Number(trigger.dataset.exercise));return;}
@@ -772,7 +886,7 @@ document.addEventListener('click',event=>{
   if(action==='merchant'){merchantDialog(trigger.dataset.food);return;}
   if(action==='old-merchant'||action==='remove-merchant'){
     const city=dialog.querySelector('#match-city').value,key=dialog.querySelector('#match-food').value;
-    if (!mealCities.includes(city)) return;
+    if (!mealCities.includes(city) || !merchantUnchanged(city,key)) return;
     if(action==='old-merchant'){
       const old=personalShop('',key);
       if(usableShop(old)){
@@ -800,12 +914,7 @@ document.addEventListener('click',event=>{
     location.hash='camera';
     return;
   }
-  if(action==='swap'){
-    const choices=mealChoices(i), key=dayKey(new Date());
-    if(choices.length<2)return;
-    const selections={...data.food[key],[i]:choices[(choices.indexOf(foodIndex(i))+1)%choices.length]};
-    if(persist({...data,food:{...data.food,[key]:selections}})) render();
-  }
+  if(action==='swap'){pickMeal(i);return;}
   if(action==='like'){
     const id=trigger.dataset.id;
     if(persist({...data,likes:{...data.likes,[id]:!data.likes[id]}})) render();
@@ -864,6 +973,7 @@ document.addEventListener('submit',async event=>{
     if(!name||!url){alertText('请填写店名，并保留一个 HTTPS 点餐链接。');return;}
     const city=source.get('city'), key=source.get('food');
     if (!mealCities.includes(city)) {alertText('请选择用餐城市。');return;}
+    if(!merchantUnchanged(city,key))return;
     commit({...data,mealCity:city,cityMerchants:{...data.cityMerchants,[city]:{...data.cityMerchants?.[city],[key]:{name,url:url.href}}}},'已保存'+city+'的店铺链接');
   }
   if(kind==='post'){
@@ -911,10 +1021,14 @@ window.addEventListener('hashchange',()=>{
   if(page()!=='camera') FitnessCamera.leave();
   if(page()!=='station') FitnessStation.closeHost();
   if(page()==='community-data' && location.protocol!=='file:')void CommunityHub.readAccountData();
-  if(page()==='meals')selectedMeal=nextMealSlot();
+  if(page()==='meals'){
+    MealDiary.selectToday();
+    selectedMeal=mealOnArrival??nextMealSlot();
+    mealPicked=false;
+    lastMealPeriod=mealAtThisHour();
+  }
+  mealOnArrival=null;
   if(dialog.open)dialog.close();render();$('#main').scrollTop=0;
-  if(page()==='meals' && showDiaryOnArrival)document.querySelector('[data-diary]')?.scrollIntoView({block:'start'});
-  showDiaryOnArrival=false;
 });
 window.addEventListener('pagehide',FitnessCamera.leave);
 

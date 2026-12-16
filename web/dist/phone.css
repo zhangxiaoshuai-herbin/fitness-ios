@@ -348,9 +348,46 @@ body[data-screen=feed] .post-footer .byline{min-width:0}
 body[data-screen=feed] .note-excerpt{line-height:1.55}
 body[data-screen=feed] .post:has(.note-open:not(:has(img))){padding:13px;background:var(--panel);border-radius:14px}
 body[data-screen=meals] [data-diary]{padding:5px 0 0;border:0;background:none}
-[data-diary] .panel-head{align-items:center;flex-wrap:wrap}
-[data-diary] input[type=date]{padding:8px;background:transparent;color:var(--muted);border:none;min-height:44px;font-size:.87rem}
+body[data-screen=meals] #view>.page-head:first-child{margin:5px 0 0}
+.diary-calendar,.meal-byline,.meal-buttons{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.diary-calendar{margin-bottom:10px;color:var(--muted)}
+.diary-calendar input{max-width:175px;min-height:44px;padding:4px 2px;border:0;background:none;color:var(--ink);font:inherit;font-size:.92rem;color-scheme:dark}
+.diary-calendar small{white-space:nowrap}
+[data-action=meal-today]{color:var(--lime);border-color:transparent}
+.meal-noted::after{content:"";display:inline-block;width:10px;height:6px;transform:rotate(-46deg) translateY(-2px);border:solid var(--lime);border-width:0 0 2px 2px;border-radius:0 0 0 3px}
+.meal-detail .meal-byline{min-height:36px;margin:-7px 0 -4px}
+.meal-byline small{font-size:.84rem;color:#d3bc98}
+.meal-byline .button{white-space:nowrap;flex-shrink:0;padding-inline:6px;border:0;color:var(--lime);font-weight:500}
+.meal-suggestion>.bowl-sketch{pointer-events:none}
+.meal-detail .bowl-sketch+.vspace .meal-byline{padding-right:80px}
+.meal-detail .meal-training{font-size:.9rem;line-height:1.45;color:#d3bc98;overflow-wrap:anywhere}
+.meal-detail.meal-paper{color:#312e25;background:#ede3cf;border-radius:15px 18px 14px 19px}
+.meal-paper .meal-entry{display:flex;flex-direction:column;align-items:flex-start;width:100%;text-align:left;padding:21px;gap:17px;color:inherit;background:none;border:0}
+.meal-paper .meal-entry .bowl-sketch{color:#524938;top:8px;right:12px;width:67px}
+.meal-scribble{font-size:.94rem;color:#665236}
+.meal-paper .meal-entry strong{font-size:1.44rem;line-height:1.55;overflow-wrap:anywhere;white-space:pre-wrap;width:100%;padding-top:9px}
+.meal-paper .meal-edit{font-size:.93rem;font-weight:550;color:#3e5230;background:linear-gradient(177deg,transparent 64%,#c5d589 64% 88%,transparent 88%)}
+.meal-paper .meal-training{border-top:1px dashed #bbac8f;color:#62533e;padding:12px 21px}
+.meal-detail .meal-buttons{flex-wrap:wrap;gap:6px}
+.meal-detail .meal-buttons .button{min-height:44px;padding-inline:10px;flex:1 0 auto}
+.meal-detail .meal-buttons [data-action=merchant]{font-weight:450;color:var(--muted);border:none}
+.meal-suggestion .vspace{gap:9px;padding:18px}
+.meal-suggestion .ingredients{text-wrap:pretty}
+.meal-options button{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:5px 12px;width:100%;min-height:58px;padding:13px 5px;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;color:var(--text);font:inherit}
+.meal-options button strong{font-size:1rem;font-weight:650}
+.meal-options button[aria-pressed=true] strong{color:var(--lime)}
+.meal-options button[aria-pressed=true] strong:after{content:" ✓"}
+.meal-options button small,.meal-source{color:var(--muted);font-size:.875rem;line-height:1.5}
+.meal-options button small{grid-column:1/-1}
+.meal-options button:active{background:#ffffff0a}
+.meal-source{margin-top:12px}
+[data-diary-editor] [data-fill-meal][hidden]{display:none}
+.meal-suggestion .dish-photo{aspect-ratio:2.05;object-position:center}
+body[data-screen=meals] .meal-suggestion .actions[aria-label="用餐城市"]{margin:3px 0 0;padding-top:5px;border-top:1px solid var(--line)}
+[data-diary]>h2{font-size:1rem;color:var(--muted);font-weight:500}
 [data-diary] [data-diary-rows] button{padding-inline:0}
+[data-diary-rows] strong{white-space:pre-wrap;overflow-wrap:anywhere}
+@container(max-width:350px){.meal-byline small{font-size:.75rem}.meal-detail .bowl-sketch+.vspace .meal-byline{padding-right:60px}.meal-detail .bowl-sketch{width:54px}.meal-detail .bowl-sketch+.vspace h2{font-size:1.25rem;padding-right:46px}.diary-calendar input{font-size:.85rem;max-width:135px}.diary-calendar small{font-size:.78rem}.meal-detail .meal-buttons .button{font-size:.83rem;padding-inline:8px}.meal-tabs .button{gap:4px;padding-inline:3px}}
 #workout-clip>.panel:has(.clip-detail){padding:0;border:none;background:none;gap:8px}
 .result-page .report-totals h2{position:relative;padding-right:48px;overflow-wrap:anywhere}
 .finished-mark{position:absolute;top:-7px;right:0;width:42px;height:36px;transform:rotate(9deg);color:var(--lime)}
