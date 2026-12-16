@@ -34,11 +34,15 @@ SwiftUI 原生工程，最低 iOS 17。采用暖黑背景、荧光绿重点操�
 
 这轮云端 Mac 处理约 10 秒的深蹲原片用时 18.1 秒，处理约 7 秒的卧推原片用时 7.2 秒。两段原片都是 3 次。iPhone 上的耗时、稳定性和遮挡表现仍要用真机核对。
 
-[第 59 版 iPhone 模拟器测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49780695826)共 137 项单元测试，123 项通过、14 项跳过。13 项界面测试最终都通过。录像记组用例首次通过，覆盖取消、重新保存和重启核对。片尾预览用例第一次停在「读取录像画面」，没有等到「调整终点」按钮，第二次通过。首次加载的等待时间仍需真机实测。[同版 App 源码的 iPhoneOS 免签归档](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49780695687)已通过发布包检查，尚未签名或上传 TestFlight。
+[第 60 版 iPhone 模拟器测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49791459911)共 158 项单元测试，144 项通过、14 项依赖姿态模型的测试跳过。新增的 9 项相机测试验证立即停止、重复或晚到的回调、切换器械和样本过期。它们不能验证真机锁屏、系统占用或录像写盘。
+
+14 项界面测试最终全部通过。片尾预览和中断后重新选人首次通过。早餐记录第一次点击后仍停在饮食页，自动重试通过。需在真机上核对首次打开、保存、重启后再编辑和删除。
+
+模拟器测试后，App 源码仅在相机保存回调里给 7 处成员引用补上了 `self.` 前缀。[第 60 版 iPhoneOS 免签归档](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49797104556)已通过发布包检查，这次发布构建未见 Swift 编译警告。尚未签名或上传 TestFlight。
 
 ## 在 Windows 查看模拟器截图
 
-从 [第 59 版 iPhone 测试结果，含 18 张界面截图](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49780695826)的 Artifacts 下载 `Fitness-xcresult.zip`，放到仓库根目录。结果保留 7 天，过期后可在 [GitHub Actions](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/workflows/xcode-tests.yml) 选择 iPhone 范围重新运行。在 PowerShell 运行以下命令即可生成单文件预览。用 Python 3.14 可跳过安装依赖的一行。
+从 [第 60 版 iPhone 测试结果，含 19 张界面截图](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49791459911)的 Artifacts 下载 `Fitness-xcresult.zip`，放到仓库根目录。结果保留 7 天，过期后可在 [GitHub Actions](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/workflows/xcode-tests.yml) 选择 iPhone 范围重新运行。在 PowerShell 运行以下命令即可生成单文件预览。用 Python 3.14 可跳过安装依赖的一行。
 
 ```powershell
 python -m pip install zstandard
