@@ -206,6 +206,43 @@ struct OnboardingView: View {
     private enum Flow { case guided, own }
 
     var body: some View {
+        // Give the exit its own hit region. A safe-area inset still lets the
+        // scroll view extend behind it even when the content starts lower.
+        VStack(spacing: 0) {
+            if path == nil { welcomeHeader }
+            preferences
+        }
+        .background(Ink.background)
+        .navigationTitle("训练偏好")
+        .toolbar(path == nil ? .hidden : .visible, for: .navigationBar)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var welcomeHeader: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "dumbbell.fill")
+                .font(.body.bold()).rotationEffect(.degrees(-17))
+                .frame(width: 34, height: 34)
+                .foregroundStyle(Ink.background)
+                .background(Ink.accent, in: RoundedRectangle(cornerRadius: 11))
+            Text("健身日历").font(.headline)
+            Spacer()
+            Button(action: onSkip) {
+                Text("先逛逛")
+                    .font(.subheadline).foregroundStyle(Ink.muted)
+                    .frame(minWidth: 64, minHeight: 44, alignment: .trailing)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .frame(maxWidth: 540)
+        .padding(.horizontal, 20)
+        .padding(.top, 10).padding(.bottom, 9)
+        .frame(maxWidth: .infinity)
+        .background(Ink.background)
+    }
+
+    private var preferences: some View {
         Screen {
             if let path {
                 Panel {
@@ -292,36 +329,6 @@ struct OnboardingView: View {
                 .buttonStyle(.plain).padding(.horizontal, 8)
             }
         }
-        // Keep the exit outside the scroll view so it stays reachable even when
-        // the user is partway down the page or the view is decelerating.
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if path == nil {
-                HStack(spacing: 10) {
-                    Image(systemName: "dumbbell.fill")
-                        .font(.body.bold()).rotationEffect(.degrees(-17))
-                        .frame(width: 34, height: 34)
-                        .foregroundStyle(Ink.background)
-                        .background(Ink.accent, in: RoundedRectangle(cornerRadius: 11))
-                    Text("健身日历").font(.headline)
-                    Spacer()
-                    Button(action: onSkip) {
-                        Text("先逛逛")
-                            .font(.subheadline).foregroundStyle(Ink.muted)
-                            .frame(minWidth: 64, minHeight: 44, alignment: .trailing)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-                .frame(maxWidth: 540)
-                .padding(.horizontal, 20)
-                .padding(.top, 10).padding(.bottom, 9)
-                .frame(maxWidth: .infinity)
-                .background(Ink.background)
-            }
-        }
-        .navigationTitle("训练偏好")
-        .toolbar(path == nil ? .hidden : .visible, for: .navigationBar)
-        .navigationBarTitleDisplayMode(.inline)
     }
 
     private var invalidBodyData: Bool {

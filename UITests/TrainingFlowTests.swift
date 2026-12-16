@@ -1025,6 +1025,10 @@ final class TrainingFlowTests: XCTestCase {
         let skip = app.buttons["先逛逛"]
         XCTAssertTrue(skip.waitForExistence(timeout: 20))
         waitForVisibleAction(skip)
+        let scroll = app.scrollViews.firstMatch
+        XCTAssertTrue(scroll.waitForExistence(timeout: 10))
+        XCTAssertLessThanOrEqual(skip.frame.maxY, scroll.frame.minY + 1,
+                                 "先逛逛的点击区域需要在滚动视图之外")
         if capture { attachPreview("第一次打开", in: app) }
         skip.tap()
         // First rendering of a tab hierarchy on the hosted simulator can
