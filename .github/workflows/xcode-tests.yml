@@ -9,7 +9,7 @@ on:
         default: 全部
         options: [全部, 原生录像, iPhone, 发布包]
       release_runner:
-        description: 免签发布包的构建环境（Arm 排队超时时可切换 Intel）
+        description: iPhone 模拟器及免签发布包的构建环境（Arm 排队超时时可切换 Intel）
         type: choice
         default: macos-26
         options: [macos-26, macos-26-intel]
@@ -21,7 +21,7 @@ jobs:
   test:
     if: inputs.suite != '发布包'
     name: ${{ matrix.scheme }}
-    runs-on: ${{ matrix.scheme == 'FitnessMotionMac' && 'macos-15' || 'macos-26' }}
+    runs-on: ${{ matrix.scheme == 'FitnessMotionMac' && 'macos-15' || inputs.release_runner || 'macos-26' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
