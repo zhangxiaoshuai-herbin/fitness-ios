@@ -300,7 +300,7 @@ struct ClipSelectionPanel: View {
     private func picker(_ frame: PoseFrame) -> some View {
         TrainingPersonPicker(frame: frame, selected: selection) { index in
             search = nil
-            selection = index
+            selection = selection == index ? nil : index
             warning = nil
         }
         if frame.people.isEmpty {

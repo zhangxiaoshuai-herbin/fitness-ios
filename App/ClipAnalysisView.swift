@@ -390,7 +390,7 @@ struct TrainingPersonPicker: View {
                 .font(.footnote).foregroundStyle(Ink.warning)
         }
         if let selected, let number = order.firstIndex(of: selected) {
-            Label("已选 \(number + 1) 号 · 只跟踪绿框内的人", systemImage: "checkmark.circle.fill")
+            Label("已选 \(number + 1) 号 · 再点一次可取消", systemImage: "checkmark.circle.fill")
                 .font(.subheadline).foregroundStyle(Ink.accent)
         } else if order.count > 1 && order.contains(where: { association.isDistinct($0) }) {
             Text("画面中有 \(order.count) 人，编号从左到右排列。")

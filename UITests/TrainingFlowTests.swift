@@ -266,6 +266,15 @@ final class TrainingFlowTests: XCTestCase {
         XCTAssertFalse(lifter.exists)
         let original = range.label
         XCTAssertTrue(original.hasPrefix("0:00.00"))
+        // One accidental tap on the only detected person must be reversible
+        // without starting a job or moving the chosen range.
+        reveal(bystander)
+        bystander.tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 12))
+        bystander.tap()
+        XCTAssertTrue(start.waitForNonExistence(timeout: 12))
+        reveal(locate)
+        XCTAssertEqual(range.label, original)
         locate.tap()
         let image = app.descendants(matching: .any)["clip.markImage"].firstMatch
         let find = app.buttons["clip.findArea"]
