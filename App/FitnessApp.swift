@@ -212,8 +212,13 @@ struct OnboardingView: View {
                         .background(Ink.accent, in: RoundedRectangle(cornerRadius: 11))
                     Text("健身日历").font(.headline)
                     Spacer()
-                    Button("先逛逛") { onSkip() }
-                        .font(.subheadline).foregroundStyle(Ink.muted).frame(minHeight: 44)
+                    Button(action: onSkip) {
+                        Text("先逛逛")
+                            .font(.subheadline).foregroundStyle(Ink.muted)
+                            .frame(minWidth: 64, minHeight: 44, alignment: .trailing)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
                 Color.clear.aspectRatio(1.14, contentMode: .fit)
                     .background { DiaryPhoto(name: "note-log") }
@@ -230,6 +235,7 @@ struct OnboardingView: View {
                             .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .allowsHitTesting(false)
                 VStack(alignment: .leading, spacing: 9) {
                     Text("安排你的第一周").font(.title2.bold())
                     Text("选好日子和器械，先看看每天练什么。动作、重量和组数都能自己改。")
@@ -244,7 +250,7 @@ struct OnboardingView: View {
                         Text("我有自己的计划")
                         Spacer()
                         Image(systemName: "chevron.right").font(.caption)
-                    }.font(.headline).contentShape(Rectangle()).frame(minHeight: 48)
+                    }.font(.headline).frame(minHeight: 48).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).padding(.horizontal, 8)
             }

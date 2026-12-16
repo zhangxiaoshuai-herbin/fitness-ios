@@ -30,6 +30,9 @@ struct DiaryPhoto: View {
                 Ink.surface
             }
         }
+        // A fill-cropped portrait can extend above the visible frame and
+        // swallow taps on adjacent controls. Photos never own the gesture.
+        .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 }

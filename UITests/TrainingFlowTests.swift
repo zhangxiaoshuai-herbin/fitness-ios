@@ -57,9 +57,7 @@ final class TrainingFlowTests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
         app.launch()
-        let skip = app.buttons["先逛逛"]
-        XCTAssertTrue(skip.waitForExistence(timeout: 20))
-        skip.tap()
+        skipWelcome(in: app)
         let note = app.buttons["today.note-gym"]
         XCTAssertTrue(note.waitForExistence(timeout: 12))
         if !note.isHittable { app.swipeUp() }
@@ -81,10 +79,7 @@ final class TrainingFlowTests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
         app.launch()
-        let skip = app.buttons["先逛逛"]
-        XCTAssertTrue(skip.waitForExistence(timeout: 20))
-        attachPreview("第一次打开", in: app)
-        skip.tap()
+        skipWelcome(in: app, capture: true)
         let plan = app.buttons["today.planFirst"]
         waitForVisibleAction(plan)
         XCTAssertFalse(app.buttons["workout.resume"].exists)
@@ -274,9 +269,7 @@ final class TrainingFlowTests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
         app.launch()
-        let skip = app.buttons["先逛逛"]
-        XCTAssertTrue(skip.waitForExistence(timeout: 15))
-        skip.tap()
+        skipWelcome(in: app)
         func openBreakfast() {
             app.tabBars.buttons["饮食"].tap()
             let entry = app.buttons["mealDiary.早餐"]
@@ -303,7 +296,7 @@ final class TrainingFlowTests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
         app.launch()
-        app.buttons["先逛逛"].tap()
+        skipWelcome(in: app)
         app.tabBars.buttons["社区"].tap()
         app.buttons["本机手记"].tap()
         app.buttons["写一条训练心得"].tap()
@@ -327,9 +320,7 @@ final class TrainingFlowTests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
         app.launch()
-        let skip = app.buttons["先逛逛"]
-        XCTAssertTrue(skip.waitForExistence(timeout: 15))
-        skip.tap()
+        skipWelcome(in: app)
         app.tabBars.buttons["训练"].tap()
         app.buttons["training.openWorkout"].tap()
         let capture = app.buttons["选择拍摄方式"]
@@ -371,8 +362,7 @@ final class TrainingFlowTests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
         app.launch()
-        XCTAssertTrue(app.buttons["先逛逛"].waitForExistence(timeout: 15))
-        app.buttons["先逛逛"].tap()
+        skipWelcome(in: app)
         app.tabBars.buttons["训练"].tap()
         app.buttons["training.openWorkout"].tap()
         let name = app.textFields["动作名称"]
@@ -492,9 +482,7 @@ final class TrainingFlowTests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
         app.launch()
-        let skip = app.buttons["先逛逛"]
-        XCTAssertTrue(skip.waitForExistence(timeout: 15))
-        skip.tap()
+        skipWelcome(in: app)
         app.tabBars.buttons["训练"].tap()
         app.buttons["training.generate"].tap()
         let preview = app.buttons["training.preview"]
@@ -536,6 +524,17 @@ final class TrainingFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["全身训练"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["周二"].exists)
         XCTAssertFalse(app.staticTexts["周一"].exists)
+    }
+
+    @MainActor
+    private func skipWelcome(in app: XCUIApplication, capture: Bool = false) {
+        let skip = app.buttons["先逛逛"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 20))
+        waitForVisibleAction(skip)
+        if capture { attachPreview("第一次打开", in: app) }
+        skip.tap()
+        XCTAssertTrue(skip.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.tabBars.buttons["今天"].waitForExistence(timeout: 10))
     }
 
     @MainActor

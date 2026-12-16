@@ -294,8 +294,11 @@ struct TodayView: View {
                 actions {
                     Button("开始训练") { openWorkout(session, withinPlan: true) }
                         .buttonStyle(DiaryButton()).accessibilityIdentifier("today.start")
-                    Button("顺延这节") { postpone() }.font(.subheadline.weight(.medium))
-                        .buttonStyle(.plain).frame(minHeight: 44).accessibilityIdentifier("today.postpone")
+                    Button { postpone() } label: {
+                        Text("顺延这节").font(.subheadline.weight(.medium))
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityIdentifier("today.postpone")
                 }
             }
         }
