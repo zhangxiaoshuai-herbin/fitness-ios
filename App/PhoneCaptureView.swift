@@ -1,6 +1,7 @@
 import AVKit
 import SwiftUI
 
+@MainActor
 struct PhoneCaptureView: View {
     @EnvironmentObject private var store: FitnessStore
     @Environment(\.scenePhase) private var phase
@@ -36,7 +37,7 @@ struct PhoneCaptureView: View {
             } else if camera.state == .interrupted {
                 Text("相机暂时被系统占用。恢复后请重新对齐器械。")
             } else if camera.state == .needsRestart {
-                Button("重新打开相机") { Task { await camera.resumeAfterInterruption() } }
+                Button("重新打开相机") { Task { await camera.resumeAfterInterruption(manual: true) } }
                     .buttonStyle(ActionButton())
             } else {
                 ZStack {
@@ -75,8 +76,10 @@ struct PhoneCaptureView: View {
                             if let clip = await store.finishPhoneClip(at: file) {
                                 camera.message = "已存入本机录像"
                                 savedClipID = clip.id
+                            } else if store.pendingPhoneClips(for: nil).contains(where: { store.clipURL($0) == file }) {
+                                camera.message = "录像还没存好。请到本机录像里尝试恢复。"
                             } else {
-                                camera.message = "未能读取可播放的片段。可在本机录像中查看待恢复项目。"
+                                camera.message = "这次没录到可播放的画面，请重新拍摄。"
                             }
                         }
                     }.buttonStyle(ActionButton()).disabled(!confirmed || !camera.level || !camera.outlineReady || camera.state != .ready)
