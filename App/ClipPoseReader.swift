@@ -139,8 +139,8 @@ struct ClipPoseReader {
         generator = Self.imageGenerator(for: asset)
         self.streamFrames = streamFrames
         // One second at 8 Hz. The ordered buffer is shared by the fixed crop and
-        // full-frame trackers. Leg press still uses its experimental single-frame path.
-        let batchDecode = GymStation(rawValue: station)?.supportsAutomaticCounting == true
+        // full-frame trackers. The leg press has its own rotated pose checks.
+        let batchDecode = GymStation(rawValue: station)?.usesBatchedFrames == true
         self.batchSize = batchSize ?? (batchDecode ? 8 : 1)
         usesBench = station == GymStation.bench.rawValue
         usesPulldown = station == GymStation.cable.rawValue
@@ -245,6 +245,35 @@ struct ClipPoseReader {
         }
     }
 
+    // Vision coordinates use the lower left origin. The fixed guide expects
+    // the seat on the left and feet higher than, and to the right of, the hip.
+    // A station name (especially on imports) cannot establish this geometry.
+    func hasLegPressSetup(_ person: PosePerson, image: CGImage) -> Bool {
+        let chains: [[VNHumanBodyPoseObservation.JointName]] = [
+            [.leftShoulder, .leftHip, .leftKnee, .leftAnkle],
+            [.rightShoulder, .rightHip, .rightKnee, .rightAnkle]
+        ]
+        return chains.contains { chain in
+            let joints = chain.compactMap { person.joints[$0] }
+            guard joints.count == 4, joints[0].confidence >= 0.35,
+                  joints.dropFirst().allSatisfy({ $0.confidence >= 0.4 }),
+                  joints.allSatisfy({ Self.insideFrame($0.location) }) else { return false }
+            let p = joints.map { CGPoint(x: $0.location.x * CGFloat(image.width),
+                                         y: $0.location.y * CGFloat(image.height)) }
+            let lean = p[1].x - p[0].x, rise = p[0].y - p[1].y
+            let torso = hypot(lean, rise)
+            guard rise > 0, lean >= 0.33 * rise, lean <= 3 * rise,
+                  p[3].x - p[1].x > 0.35 * torso, p[3].y - p[1].y > 0.25 * torso,
+                  p[2].y > p[1].y, p[2].x > p[1].x,
+                  let knee = JointGeometry.angle(from: p[1], through: p[2], to: p[3]) else { return false }
+            return knee >= 125
+        }
+    }
+
+    static func insideFrame(_ point: CGPoint) -> Bool {
+        point.x.isFinite && point.y.isFinite && (0...1).contains(point.x) && (0...1).contains(point.y)
+    }
+
     private func sameTorso(_ first: PosePerson, _ second: PosePerson) -> Bool {
         let dx = first.torso.center.x - second.torso.center.x
         let dy = first.torso.center.y - second.torso.center.y
@@ -289,6 +318,7 @@ struct ClipPoseReader {
         var previous = seed
         var previousIndex = index
         guard seed.association.isDistinct(index) else { throw PoseSelectionError.overlappingPeople }
+        if usesLegPress && !hasLegPressSetup(person, image: seed.image) { throw ClipSelectionLost() }
         if usesBench || usesPulldown || usesLegPress {
             return try await analyzeFixedStation(seed: seed, index: index, duration: duration, trace: trace, progress: progress)
         }

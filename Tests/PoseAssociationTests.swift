@@ -17,6 +17,61 @@ final class PoseAssociationTests: XCTestCase {
         XCTAssertEqual(review(missingAt: 9).stopReason, .inconsistentLegs)
         XCTAssertEqual(review(missingAt: 9, farKneeBent: true).completions.count, 1)
     }
+    private func pairedReview(left: Set<Int>, right: Set<Int>, missingRight: Set<Int> = [],
+                              knees: Bool = true, stop: TrackingStop? = nil) -> MotionReview {
+        var track = BilateralMovementTrack()
+        for i in 0..<32 {
+            let lhs = LimbSample(angle: left.contains(i) ? 85 : 165, score: 0.9)
+            let rhs = LimbSample(angle: right.contains(i) ? 85 : 165, score: 0.8)
+            track.add(left: lhs, right: missingRight.contains(i) ? nil : rhs, at: Double(i) / 8)
+        }
+        return track.review(start: 0, end: 31.0 / 8, samples: 32, stop: stop, processingSeconds: 0,
+                            usesKnee: knees)
+    }
+
+    func testEqualKneeTotalsFromDifferentReturnsCannotPrefillASet() throws {
+        let result = pairedReview(left: [4, 5, 6], right: [15, 16, 17])
+        let saved = try JSONDecoder().decode(MotionReview.self, from: JSONEncoder().encode(result))
+        XCTAssertEqual(saved.stopReason, .inconsistentLegs)
+        XCTAssertTrue(saved.interrupted)
+        XCTAssertTrue(saved.completions.isEmpty)
+        XCTAssertEqual(saved.cycles, [])
+        XCTAssertTrue(saved.needsCountCheck)
+        XCTAssertEqual(saved.reviewLink.time, 0)
+        XCTAssertNil(saved.comparableTempo(confirmed: nil))
+        XCTAssertFalse(saved.canResumeTracking)
+        for station in [GymStation.rack, .legPress] {
+            var clip = TrainingClip(station: station.rawValue, workoutID: UUID(), review: saved)
+            XCTAssertNil(clip.suggestedCount)
+            XCTAssertEqual(WorkoutVideoReport.phase(for: clip, running: nil, queued: false, failed: false), .check)
+            clip.confirmedRepetitions = 2
+            XCTAssertEqual(WorkoutVideoReport.phase(for: clip, running: nil, queued: false, failed: false), .complete)
+            XCTAssertEqual(clip.confirmedRepetitions, 2)
+        }
+    }
+
+    func testEachKneeReturnMustOverlapItsPartnerEvenAfterALateOcclusion() {
+        let left: Set<Int> = [4, 5, 6, 12, 13, 14]
+        let aligned = pairedReview(left: left, right: [5, 6, 7, 11, 12, 13])
+        XCTAssertNil(aligned.stopReason)
+        XCTAssertEqual(aligned.completions, [0.875, 1.875])
+        // The second right cycle starts exactly when the left one ends.
+        let boundary = pairedReview(left: left, right: [4, 5, 6, 16, 17, 18])
+        XCTAssertEqual(boundary.stopReason, .inconsistentLegs)
+        let disjoint = pairedReview(left: left, right: [4, 5, 6, 20, 21, 22], missingRight: [25, 26, 27, 28])
+        XCTAssertEqual(disjoint.stopReason, .inconsistentLegs)
+        XCTAssertTrue(disjoint.completions.isEmpty)
+    }
+
+    func testKneeTimingCheckDoesNotReplaceInterruptionOrChangeArmCounting() {
+        let stop = pairedReview(left: [4, 5, 6], right: [15, 16, 17], stop: .weakTrack)
+        XCTAssertEqual(stop.stopReason, .weakTrack)
+        XCTAssertTrue(stop.completions.isEmpty)
+        let arms = pairedReview(left: [4, 5, 6], right: [15, 16, 17], knees: false)
+        XCTAssertNil(arms.stopReason)
+        XCTAssertEqual(arms.completions, [0.875])
+    }
+
     func testTrackingCannotBridgeMissingFramesOrAnExtendedFreeze() {
         XCTAssertEqual(FrameContinuity.check(previous: 2, requested: 2.125, actual: 2), .repeated)
         XCTAssertEqual(FrameContinuity.check(previous: 2, requested: 2.25, actual: 2.255), .advance)

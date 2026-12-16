@@ -43,6 +43,7 @@ actor ClipPreviewReader {
         guard !Task.isCancelled, frame.people.indices.contains(index),
               frame.association.isDistinct(index) else { return false }
         let person = frame.people[index]
+        if reader.usesLegPress { return reader.hasLegPressSetup(person, image: frame.image) }
         return reader.usesBench || reader.angle(person, side: .left, image: frame.image) != nil ||
             reader.angle(person, side: .right, image: frame.image) != nil
     }

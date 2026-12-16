@@ -3,7 +3,14 @@ import Foundation
 enum GymStation: String, CaseIterable, Identifiable {
     case rack = "深蹲架", bench = "卧推凳", cable = "高位下拉", legPress = "斜轨腿举机", pushup = "俯卧撑"
     var id: Self { self }
-    var supportsAutomaticCounting: Bool { self != .legPress }
+    var supportsAutomaticCounting: Bool {
+        switch self {
+        case .rack, .bench, .cable, .legPress, .pushup: true
+        }
+    }
+
+    // Keep the independently checked per-frame decoder for the reclined view.
+    var usesBatchedFrames: Bool { self != .legPress }
     var guide: String {
         switch self {
         case .rack: "三脚架放在深蹲架侧面，将立柱和底座对准虚线，确认头、髋、脚都在画面内。"

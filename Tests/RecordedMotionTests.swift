@@ -186,7 +186,36 @@ final class RecordedMotionTests: XCTestCase {
 
     func testInclinedLegPressAgainstOneObservedReturn() async throws {
         try await check("legpress-observed", station: .legPress, target: CGPoint(x: 0.28, y: 0.35),
-                        completionWindows: [4.15...5.16])
+                        completionWindows: [4.45...4.95])
+    }
+
+    func testLegPressOnASeparateEarlierSet() async throws {
+        try await check("legpress-earlier", station: .legPress, target: CGPoint(x: 0.37, y: 0.42),
+                        completionWindows: [3.60...4.40])
+    }
+
+    func testLegPressSetupRejectsStandingSquatAndOffFrameCoordinates() async throws {
+        XCTAssertTrue(ClipPoseReader.insideFrame(CGPoint(x: 0, y: 1)))
+        XCTAssertFalse(ClipPoseReader.insideFrame(CGPoint(x: -0.01, y: 0.3)))
+        XCTAssertFalse(ClipPoseReader.insideFrame(CGPoint(x: 0.1, y: CGFloat.nan)))
+        #if os(macOS)
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "squat-observed", withExtension: "mp4"))
+        let station = GymStation.legPress.rawValue
+        let preview = ClipPreviewReader(url: url, station: station)
+        let reader = ClipPoseReader(asset: AVURLAsset(url: url), station: station)
+        let standing = try await seedFrame(reader)
+        XCTAssertFalse(standing.people.isEmpty)
+        for index in standing.people.indices {
+            let accepted = await preview.canStart(standing, index: index)
+            XCTAssertFalse(accepted, "选择腿举不能把站立深蹲当作斜轨腿举")
+            guard standing.association.isDistinct(index) else { continue }
+            do {
+                _ = try await reader.analyze(seed: standing, index: index, duration: 1.5) { _ in }
+                XCTFail("重开任务时也应拒绝错误的机位")
+            } catch is ClipSelectionLost {}
+        }
+        print("FITNESS_LEG_REJECT standing=\(standing.people.count)")
+        #endif
     }
 
     func testLegPressStopsWhenAnotherLifterCoversTheSeat() async throws {
@@ -282,7 +311,7 @@ final class RecordedMotionTests: XCTestCase {
         let choices = seed.people.indices.map { i in
             (index: i, distance: hypot(seed.people[i].torso.center.x - target.x, seed.people[i].torso.center.y - target.y))
         }.sorted { $0.distance < $1.distance }
-        if allowExplicitReview && choices.isEmpty {
+        if allowExplicitReview && choices.isEmpty && station != .legPress {
             print("FITNESS_RECORDED_MOTION \(name) declined at selection: no distinct person")
             return
         }
@@ -290,7 +319,31 @@ final class RecordedMotionTests: XCTestCase {
         XCTAssertLessThan(chosen.distance, 0.24, "检测到的人偏离人工标注的训练者")
         var steps = [String]()
         let review: MotionReview
-        if station == .pushup {
+        if station == .legPress {
+            XCTAssertEqual(reader.batchSize, 1)
+            let preview = ClipPreviewReader(url: url, station: station.rawValue)
+            let still = try await preview.decode(at: 0)
+            let candidate = try await preview.identify(still)
+            let targetTorso = seed.people[chosen.index].torso
+            let tap = ClipAnalysisSelection(requestedTime: 0, frameTime: seed.time, torso: targetTorso)
+            let index = try XCTUnwrap(tap.selectedPerson(at: candidate.time, in: candidate.association))
+            let canStart = await preview.canStart(candidate, index: index)
+            let joints = candidate.people[index].joints.compactMap { key, value -> String? in
+                let label = String(describing: key).lowercased()
+                guard ["hip", "shoulder", "knee", "ankle"].contains(where: { label.contains($0) }) else { return nil }
+                return "\(label)=\(value.location),\(value.confidence)"
+            }
+            print("FITNESS_LEG_SELECTION \(name) enabled=\(canStart) people=\(candidate.people.count) \(joints)")
+            if !canStart && allowExplicitReview {
+                do {
+                    _ = try await reader.analyze(selection: tap, duration: duration) { _ in }
+                    XCTFail("预览拒绝的机位不能在重启后开始计数")
+                } catch is ClipSelectionLost {}
+                return
+            }
+            XCTAssertTrue(canStart, "侧拍实拍必须能从选人界面开始分析")
+        }
+        if station == .pushup || station == .legPress {
             let selection = ClipAnalysisSelection(requestedTime: 0, frameTime: seed.time,
                                                   torso: seed.people[chosen.index].torso)
             let restored = try JSONDecoder().decode(ClipAnalysisSelection.self, from: JSONEncoder().encode(selection))
@@ -359,7 +412,7 @@ final class RecordedMotionTests: XCTestCase {
         add(attachment)
         print("FITNESS_RECORDED_MOTION \(name) expected=\(completionWindows.count) \(String(decoding: encoded, as: UTF8.self))")
         #if os(macOS)
-        if station.supportsAutomaticCounting {
+        if station.usesBatchedFrames {
             XCTAssertGreaterThan(reader.batchSize, 1, "对比测试必须实际使用批量读帧")
             XCTAssertTrue(reader.streamFrames)
             var buffered = ClipPoseReader(asset: asset, station: station.rawValue, streamFrames: false)
@@ -406,6 +459,11 @@ final class RecordedMotionTests: XCTestCase {
                               "部分计数必须在用户看到的报告中明确要求复核")
             }
             return
+        }
+        if station == .legPress && interruptedAt == nil {
+            XCTAssertFalse(review.needsCoverageReview, "可用侧拍应覆盖整次往返")
+            XCTAssertNil(review.stopReason)
+            XCTAssertGreaterThan(review.end, duration - 0.3)
         }
         if let expectedStop { XCTAssertEqual(review.stopReason, expectedStop) }
         XCTAssertTrue(review.hasUsableCoverage)

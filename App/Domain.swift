@@ -289,7 +289,7 @@ enum TrackingStop: String, Codable {
     var guidance: String {
         switch self {
         case .inconsistentArms: "两侧手臂的往返次数不一致，请回看整组录像核对次数。"
-        case .inconsistentLegs: "两侧膝关节的往返次数不一致，请回看整组录像核对次数。"
+        case .inconsistentLegs: "左右膝识别出的次数或时间不一致，请回看整组录像核对次数。"
         case .personMissing: "画面中未能定位训练者。请回看到中断处，检查躯干是否被器械遮挡。"
         case .weakTrack: "画面跟踪置信度不足。请回看到中断处，检查光线、拍摄距离和镜头晃动。"
         case .uncertainMatch: "前后画面无法确认是同一人。请在人物轮廓分开、躯干清楚的位置重新选择。"
@@ -421,7 +421,8 @@ struct MotionReview: Codable, Equatable {
         return observed >= 1 && samples > 0 && Double(visibleSamples)/Double(samples) >= 0.6
     }
     var headline: String {
-        if stopReason?.countsDisagree == true { return "两侧计数不一致，本组待核对" }
+        if stopReason == .inconsistentLegs { return "左右膝的往返对不上，本组待核对" }
+        if stopReason == .inconsistentArms { return "两侧计数不一致，本组待核对" }
         if hasTrackingGaps {
             let status = interrupted ? "跟踪再次中断" : "中间有未跟踪的片段"
             return completions.isEmpty ? status + "，整组次数待核对" :
@@ -555,6 +556,11 @@ struct ObservedCycle: Codable, Equatable {
     let bent: Double
     var end: Double
     var bendFrame: BendFrame?
+
+    // A shared boundary at full extension is not a shared movement.
+    fileprivate func overlaps(_ other: Self) -> Bool {
+        max(start, other.start) < min(end, other.end)
+    }
 }
 
 struct LimbSample {
@@ -741,7 +747,7 @@ struct JointCycleTrack {
         guard cycles.count > other.cycles.count else { return false }
         var pending = other.cycles[...]
         for cycle in cycles {
-            if let opposite = pending.first, max(cycle.start, opposite.start) < min(cycle.end, opposite.end) {
+            if let opposite = pending.first, cycle.overlaps(opposite) {
                 pending = pending.dropFirst()
             } else {
                 let interval = cycle.start...cycle.end
@@ -767,8 +773,13 @@ struct BilateralMovementTrack {
         let preferLeft = left.preferred(over: right)
         let side = preferLeft ? left : right
         let other = preferLeft ? right : left
-        let conflicting = samples >= 8 && min(left.visible, right.visible) >= Int(ceil(Double(samples) * 0.9))
+        let countConflict = samples >= 8 && min(left.visible, right.visible) >= Int(ceil(Double(samples) * 0.9))
             && left.cycles.count != right.cycles.count && !side.explainsExtraCycles(comparedWith: other)
+        // For squats and leg presses, equal totals can still describe different
+        // returns. Compare completed movements in order, not individual frames.
+        let timingConflict = usesKnee && left.cycles.count == right.cycles.count &&
+            zip(left.cycles, right.cycles).contains { lhs, rhs in !lhs.overlaps(rhs) }
+        let conflicting = countConflict || timingConflict
         let reason = stop ?? (conflicting ? (usesKnee ? TrackingStop.inconsistentLegs : .inconsistentArms) : nil)
         let cycles = conflicting ? [] : side.cycles
         return MotionReview(start: start, end: end, completions: cycles.map(\.end),

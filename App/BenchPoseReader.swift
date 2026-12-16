@@ -188,7 +188,11 @@ private struct StationPose {
             let shin = hypot(limb[1].point.x-limb[2].point.x, limb[1].point.y-limb[2].point.y)
             guard min(thigh, shin) >= 12, min(thigh, shin) >= 0.45 * max(thigh, shin) else { return nil }
         }
-        return LimbSample(angle: angle, score: score, points: inFrame.map { transform in limb.map { transform($0.point) } } ?? [])
+        let points = inFrame.map { transform in limb.map { transform($0.point) } } ?? []
+        // A rotated crop can contain black padding. Never count a leg inferred
+        // outside the original movie. Unmapped crop-ranking calls remain valid.
+        if leg, inFrame != nil, !points.allSatisfy(ClipPoseReader.insideFrame) { return nil }
+        return LimbSample(angle: angle, score: score, points: points)
     }
 }
 
