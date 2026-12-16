@@ -106,6 +106,20 @@ struct WorkoutVideoReport {
         var id: UUID { clip.id }
         var needsAction: Bool { phase.needsAction || accounting.needsAction }
 
+        // An automatic count is an optional shortcut, never a recorded set.
+        var suggestedCount: Int? {
+            guard phase == .complete, accounting == .unconfirmed else { return nil }
+            return clip.suggestedCount
+        }
+
+        var showsAnalysisSeparately: Bool {
+            switch phase {
+            case .running, .queued, .paused, .failed:
+                return accounting != .unavailable && accounting != .unconfirmed
+            default: return false
+            }
+        }
+
         init(clip: TrainingClip, number: Int, phase: Phase, sets: [SetRecord]? = nil) {
             self.clip = clip
             self.number = number
@@ -130,6 +144,7 @@ struct WorkoutVideoReport {
 
     var running: Item? { items.first { $0.phase == .running } }
     var actionable: [Item] { items.filter(\.needsAction) }
+    var reviewQueue: [Item] { items.filter { $0.needsAction || $0.suggestedCount != nil } }
 
     func count(_ phase: Phase) -> Int { items.filter { $0.phase == phase }.count }
 
@@ -156,6 +171,14 @@ struct WorkoutVideoReport {
         }
         if clip.canAnalyze { return .choose }
         return clip.recordedExerciseName == nil ? .playback : .check
+    }
+}
+
+extension TrainingClip {
+    var suggestedCount: Int? {
+        guard canAnalyze, confirmedRepetitions == nil, pendingAnalysis == nil, analysisFailure == nil,
+              let review, !review.needsCountCheck, (1...999).contains(review.completions.count) else { return nil }
+        return review.completions.count
     }
 }
 

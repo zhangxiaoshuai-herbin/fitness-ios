@@ -48,8 +48,18 @@ struct FitnessApp: App {
                 // Synthetic metadata only, scoped to an isolated simulator test account.
                 var log = WorkoutLog(id: UUID(), date: .now, name: "录像核对测试", sets: [],
                                      withinPlan: false, capturedClips: 3)
-                let clips = [8, 9, nil].map { count in
+                var clips = [8, 9, nil].map { count in
                     TrainingClip(station: GymStation.legPress.rawValue, workoutID: log.id, confirmedRepetitions: count)
+                }
+                if ProcessInfo.processInfo.environment["FITNESS_UI_TEST_SUGGESTION"] == "1",
+                   let source = Bundle.main.url(forResource: "squat-observed", withExtension: "mp4") {
+                    var oldest = TrainingClip(station: GymStation.rack.rawValue, workoutID: log.id)
+                    oldest.review = MotionReview(start: 0.041, end: 9.8743, completions: [3.2493, 6.3743, 9.2493],
+                                                 visibleSamples: 80, samples: 80, interrupted: false)
+                    let folder = file.deletingLastPathComponent().appending(path: "Clips")
+                    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    try? FileManager.default.copyItem(at: source, to: folder.appending(path: oldest.id.uuidString + ".mov"))
+                    clips[2] = oldest
                 }
                 log.sets = clips.compactMap { item in
                     guard let reps = item.confirmedRepetitions, let name = item.recordedExerciseName else { return nil }

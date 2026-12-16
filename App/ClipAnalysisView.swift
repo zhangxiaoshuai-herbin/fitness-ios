@@ -7,9 +7,8 @@ struct ClipAnalysisView: View {
     @State private var selectionDraft: ClipSelectionDraft?
     private var analyzing: Bool { store.analyzingClip == clip.id }
     private var queuePosition: Int? { store.queuedAnalysisPosition(for: clip.id) }
-    @State private var editingCount = false
+    @State private var checking: TrainingClip?
     @State private var pendingSet: VideoSetRequest?
-    @State private var enteredCount = ""
     private var confirmed: Int? { store.clips.first { $0.id == clip.id }?.confirmedRepetitions }
     private var failure: ClipAnalysisFailure? { store.clips.first { $0.id == clip.id }?.analysisFailure }
     private var current: TrainingClip { store.clips.first { $0.id == clip.id } ?? clip }
@@ -102,14 +101,7 @@ struct ClipAnalysisView: View {
                 if let confirmed { Text("本人核对 · \(confirmed) 次").font(.headline) }
                 NavigationLink("回看整段录像") { ClipPlayer(url: store.clipURL(clip), startTime: 0) }
                 Button(confirmed == nil ? "手动核对本段次数" : "修改核对次数") {
-                    if let confirmed {
-                        enteredCount = String(confirmed)
-                    } else if let review, !review.needsCountCheck {
-                        enteredCount = String(review.completions.count)
-                    } else {
-                        enteredCount = ""
-                    }
-                    editingCount = true
+                    checking = current
                 }
                 if let confirmed, let context = store.videoSetContext(for: clip.id) {
                     if let linked = context.linked, linked.reps == confirmed {
@@ -166,22 +158,10 @@ struct ClipAnalysisView: View {
                 }
             }
         }
-        .sheet(isPresented: $editingCount) {
-            NavigationStack {
-                Form {
-                    TextField("实际完成次数", text: $enteredCount).keyboardType(.numberPad)
-                    Text("核对结果先保存在录像里，按需计入这次训练。").font(.footnote)
-                    Button("保存核对结果") {
-                        if let count = Int(enteredCount), store.confirmRepetitions(count, for: clip.id) { editingCount = false }
-                    }.disabled(Int(enteredCount).map { !(0...999).contains($0) } ?? true)
-                    if confirmed != nil {
-                        Button("清除核对次数", role: .destructive) {
-                            if store.confirmRepetitions(nil, for: clip.id) { editingCount = false }
-                        }
-                    }
-                }.navigationTitle("核对录像次数")
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { editingCount = false } } }
-            }
+        .sheet(item: $checking) { snapshot in
+            let canSuggest = !analyzing && queuePosition == nil && store.analysisFailures[snapshot.id] == nil
+                && store.videoSetContext(for: snapshot.id)?.linked == nil
+            ClipCountEditor(clip: snapshot, suggestion: canSuggest ? snapshot.suggestedCount : nil)
         }
         .sheet(item: $pendingSet) { request in
             NavigationStack { VideoSetEditor(context: request.context, count: request.count) }
@@ -216,6 +196,55 @@ struct ClipAnalysisView: View {
     }
 
     private func stamp(_ t: Double) -> String { String(format: "%d:%05.2f", Int(t)/60, t.truncatingRemainder(dividingBy: 60)) }
+}
+
+/// Both entry points confirm the clip only. Recording a set is a separate decision.
+struct ClipCountEditor: View {
+    @EnvironmentObject private var store: FitnessStore
+    @Environment(\.dismiss) private var dismiss
+    let clip: TrainingClip
+    let number: Int?
+    @State private var enteredCount: String
+    @State private var issue: String?
+
+    init(clip: TrainingClip, suggestion: Int?, number: Int? = nil) {
+        self.clip = clip
+        self.number = number
+        _enteredCount = State(initialValue: (clip.confirmedRepetitions ?? suggestion).map { String($0) } ?? "")
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let number {
+                    Section("第 \(number) 段 · \(clip.station)") {
+                        NavigationLink("回看整段录像") { ClipPlayer(url: store.clipURL(clip), startTime: 0) }
+                    }
+                }
+                TextField("实际完成次数", text: $enteredCount).keyboardType(.numberPad)
+                Text("核对结果先保存在录像里，按需计入这次训练。").font(.footnote)
+                Button("保存核对结果") {
+                    if let count = Int(enteredCount) { save(count) }
+                }.disabled(Int(enteredCount).map { !(0...999).contains($0) } ?? true)
+                if clip.confirmedRepetitions != nil {
+                    Button("清除核对次数", role: .destructive) { save(nil) }
+                }
+                if let issue { Text(issue).foregroundStyle(Ink.warning) }
+            }.navigationTitle("核对录像次数")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
+        }
+    }
+
+    private func save(_ count: Int?) {
+        guard let current = store.clips.first(where: { $0.id == clip.id }),
+              current.confirmedRepetitions == clip.confirmedRepetitions,
+              number == nil || current == clip else {
+            issue = "录像已有变化，请返回后重新核对。"
+            return
+        }
+        if store.confirmRepetitions(count, for: clip.id) { dismiss() }
+        else { issue = store.storageError ?? "核对结果没能保存，请重试。" }
+    }
 }
 
 struct ClipEndPicker: View {

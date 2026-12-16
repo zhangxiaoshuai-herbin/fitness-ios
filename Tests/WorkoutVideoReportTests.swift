@@ -94,6 +94,90 @@ final class WorkoutVideoReportTests: XCTestCase {
     }
 
     @MainActor
+    func testOlderAutomaticCountIsEasyToFindAndRequiresTwoExplicitDecisions() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let state = folder.appending(path: "state.json")
+        let store = FitnessStore(stateURL: state)
+        let draft = try XCTUnwrap(store.openWorkout(TrainingSession(name: "腿日"), withinPlan: false))
+        func record(_ station: String) throws -> TrainingClip {
+            let file = folder.appending(path: "clip.mov")
+            try Data([1]).write(to: file)
+            XCTAssertTrue(store.saveClip(file: file, station: station, workoutID: draft.id))
+            return try XCTUnwrap(store.clips.first)
+        }
+        let earlier = try record(GymStation.rack.rawValue)
+        let review = MotionReview(start: 0, end: 6, completions: [2, 5], visibleSamples: 48,
+                                  samples: 48, interrupted: false)
+        XCTAssertTrue(store.saveReview(review, for: earlier.id))
+        let later = try record(GymStation.rack.rawValue)
+        _ = try record("仅保存录像")
+        let log = try XCTUnwrap(store.finishWorkout(draft.id))
+        let reopened = FitnessStore(stateURL: state)
+        let report = reopened.videoReport(for: log.id)
+        XCTAssertFalse(report.items.prefix(2).contains { $0.id == earlier.id })
+        XCTAssertEqual(report.reviewQueue.map(\.id), [later.id, earlier.id])
+        XCTAssertEqual(report.reviewQueue.last?.suggestedCount, 2)
+        XCTAssertTrue(reopened.data.logs[0].sets.isEmpty)
+        XCTAssertTrue(reopened.confirmRepetitions(3, for: earlier.id))
+        let checked = reopened.videoReport(for: log.id).reviewQueue.last
+        XCTAssertNil(checked?.suggestedCount)
+        XCTAssertEqual(checked?.accounting, .notRecorded(confirmed: 3))
+        XCTAssertTrue(reopened.data.logs[0].sets.isEmpty)
+        XCTAssertTrue(reopened.saveVideoSet(for: earlier.id, count: 3, replacing: nil, kilograms: nil))
+        XCTAssertTrue(reopened.confirmRepetitions(nil, for: earlier.id))
+        let final = FitnessStore(stateURL: state)
+        let saved = final.videoReport(for: log.id)
+        XCTAssertEqual(saved.reviewQueue.map(\.id), [later.id])
+        XCTAssertEqual(saved.items.last?.accounting, .recorded(reps: 3))
+        XCTAssertNil(saved.items.last?.suggestedCount)
+        XCTAssertEqual(final.data.logs[0].sets.map(\.reps), [3])
+    }
+
+    func testOnlyACompleteCurrentAnalysisCanPrefillTheCount() {
+        var clip = TrainingClip(station: GymStation.rack.rawValue, workoutID: UUID())
+        let review = MotionReview(start: 0, end: 6, completions: [2, 5], visibleSamples: 48,
+                                  samples: 48, interrupted: false)
+        clip.review = review
+        XCTAssertEqual(clip.suggestedCount, 2)
+        clip.review?.requestedEnd = 6.1
+        XCTAssertNil(clip.suggestedCount)
+        clip.review = review
+        clip.review?.longestJointGap = 1
+        XCTAssertNil(clip.suggestedCount)
+        clip.review = review
+        clip.analysisFailure = .choosePerson
+        XCTAssertNil(clip.suggestedCount)
+        clip.analysisFailure = nil
+        clip.pendingAnalysis = ClipAnalysisSelection(requestedTime: 0, frameTime: 0,
+            torso: TorsoLocation(center: .zero, span: 0.1))
+        XCTAssertNil(clip.suggestedCount)
+        clip.pendingAnalysis = nil
+        clip.confirmedRepetitions = 0
+        XCTAssertNil(clip.suggestedCount)
+    }
+
+    func testReanalysisStatusStaysVisibleAlongsideCheckedCounts() {
+        var clip = TrainingClip(station: GymStation.rack.rawValue, workoutID: UUID())
+        let linked = SetRecord(exercise: "杠铃深蹲", reps: 7, kilograms: 30, videoClipID: clip.id)
+        for phase in [WorkoutVideoReport.Phase.running, .queued, .paused, .failed] {
+            func item(_ sets: [SetRecord]) -> WorkoutVideoReport.Item {
+                .init(clip: clip, number: 1, phase: phase, sets: sets)
+            }
+            clip.confirmedRepetitions = nil
+            XCTAssertFalse(item([]).showsAnalysisSeparately)
+            XCTAssertTrue(item([linked]).showsAnalysisSeparately)
+            clip.confirmedRepetitions = 0
+            XCTAssertTrue(item([]).showsAnalysisSeparately)
+            clip.confirmedRepetitions = 8
+            XCTAssertTrue(item([]).showsAnalysisSeparately)
+            XCTAssertTrue(item([linked]).showsAnalysisSeparately)
+            XCTAssertEqual(item([linked]).accounting, .mismatch(confirmed: 8, recorded: 7))
+            XCTAssertNil(item([linked]).suggestedCount)
+        }
+    }
+
+    @MainActor
     func testCompletedAnalysisAndVerificationDoNotRecordOrOverwriteASet() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

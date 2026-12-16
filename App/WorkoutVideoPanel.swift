@@ -29,18 +29,25 @@ struct WorkoutVideoPanel: View {
     @State private var onlyActions = false
     @State private var expanded = false
     @State private var selectedID: UUID?
+    @State private var checking: WorkoutVideoReport.Item?
     @State private var pendingSet: VideoSetRequest?
 
     var body: some View {
-        let actionable = report.actionable
-        let canFilter = !actionable.isEmpty && actionable.count < report.items.count
-        let items = onlyActions && canFilter ? actionable : report.items
-        let visible = expanded ? items : Array(items.prefix(2))
+        let queue = report.reviewQueue
+        let suggestions = queue.filter { $0.suggestedCount != nil }.count
+        let canFilter = !queue.isEmpty && queue.count < report.items.count
+        let filtering = onlyActions && canFilter
+        let visible = filtering ? queue : (expanded ? report.items : Array(report.items.prefix(2)))
         Panel {
             Text("录像分析").font(.headline)
             Text(report.summary).font(.subheadline).foregroundStyle(Ink.muted)
                 .accessibilityIdentifier("report.videoSummary")
-            let pending = actionable.filter { $0.accounting.needsAction }.count
+            if suggestions > 0 {
+                Text("\(suggestions) 段已自动计数，核对后可以记组。")
+                    .font(.subheadline).foregroundStyle(Ink.accent)
+                    .accessibilityIdentifier("report.suggestedSummary")
+            }
+            let pending = queue.filter { $0.accounting.needsAction }.count
             if pending > 0 {
                 Text("还有 \(pending) 段要确认怎么记组").font(.subheadline.weight(.medium))
                     .foregroundStyle(Ink.accent)
@@ -50,15 +57,15 @@ struct WorkoutVideoPanel: View {
                 AnalysisProgressLine(title: "第 \(running.number) 段 · \(running.clip.station)", pace: store.analysisPace)
             }
             if canFilter {
-                Toggle("只看待处理的 \(actionable.count) 段", isOn: $onlyActions)
+                Toggle("只看待处理的 \(queue.count) 段", isOn: $onlyActions)
                     .font(.subheadline)
                     .accessibilityIdentifier("report.needsAction")
             }
             ForEach(visible) { item in
                 videoRow(item)
             }
-            if items.count > 2 {
-                Button(expanded ? "收起录像列表" : "展开其余 \(items.count - 2) 段") {
+            if !filtering && report.items.count > 2 {
+                Button(expanded ? "收起录像列表" : "展开其余 \(report.items.count - 2) 段") {
                     expanded.toggle()
                 }.frame(minHeight: 44)
             }
@@ -80,6 +87,9 @@ struct WorkoutVideoPanel: View {
         .sheet(item: $pendingSet) { request in
             NavigationStack { VideoSetEditor(context: request.context, count: request.count) }
         }
+        .sheet(item: $checking) { item in
+            ClipCountEditor(clip: item.clip, suggestion: item.suggestedCount, number: item.number)
+        }
         .onChange(of: canFilter) { _, value in if !value { onlyActions = false } }
     }
 
@@ -88,12 +98,14 @@ struct WorkoutVideoPanel: View {
         switch item.accounting {
         case .unavailable: return analysis
         case .unconfirmed:
+            if let count = item.suggestedCount { return "自动识别 \(count) 次 · 还没记组" }
             return item.phase == .complete ? analysis + " · 还没记组" : analysis
         case .zero: return "本人核对 0 次 · 不新增组"
         case .notRecorded(let count): return "本人核对 \(count) 次 · 还没记组"
         case .mismatch(let count, let recorded): return "本人核对 \(count) 次 · 训练里仍是 \(recorded) 次"
         case .recorded(let reps):
-            let prefix = item.clip.confirmedRepetitions == nil || item.phase != .complete ? analysis : "本人核对"
+            if item.showsAnalysisSeparately && item.clip.confirmedRepetitions == nil { return "已记 \(reps) 次" }
+            let prefix = item.clip.confirmedRepetitions == nil ? analysis : "本人核对"
             return "\(prefix) · 已记 \(reps) 次"
         }
     }
@@ -108,6 +120,19 @@ struct WorkoutVideoPanel: View {
                       icon: item.needsAction ? "exclamationmark.circle" : "play.circle")
         }.buttonStyle(.plain)
             .accessibilityIdentifier("report.clip.\(item.number)")
+        if item.showsAnalysisSeparately {
+            Text(store.analysisLabel(for: clip))
+                .font(.footnote).foregroundStyle(item.phase == .failed ? Ink.warning : Ink.muted)
+                .accessibilityIdentifier("report.analysis.\(item.number)")
+        }
+        if item.suggestedCount != nil {
+            Button { checking = item } label: {
+                Label("核对次数", systemImage: "checkmark.circle")
+                    .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+            }
+            .accessibilityHint(title)
+            .accessibilityIdentifier("report.verify.\(item.number)")
+        }
         if item.accounting.needsAction, let count = clip.confirmedRepetitions,
            let context = store.videoSetContext(for: clip.id), context.workoutID == workoutID {
             let request = VideoSetRequest(context: context, count: count)

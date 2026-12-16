@@ -395,6 +395,72 @@ final class TrainingFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testHiddenAutomaticCountNeedsConfirmationAndAnExplicitSet() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
+        app.launchEnvironment["FITNESS_UI_TEST_REPORT"] = "1"
+        app.launchEnvironment["FITNESS_UI_TEST_SUGGESTION"] = "1"
+
+        func openReport() {
+            app.launch()
+            let report = app.buttons["today.sessionReport"]
+            XCTAssertTrue(report.waitForExistence(timeout: 20))
+            if !report.isHittable { app.swipeUp() }
+            report.tap()
+            XCTAssertTrue(app.navigationBars["训练报告"].waitForExistence(timeout: 12))
+        }
+        openReport()
+        let suggestion = app.staticTexts["report.suggestedSummary"]
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 10))
+        let filter = app.switches["report.needsAction"].firstMatch
+        let row = app.buttons["report.clip.1"]
+        XCTAssertFalse(row.exists)
+        if !filter.isHittable { app.swipeUp() }
+        waitForVisibleAction(filter)
+        filter.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        let verify = app.buttons["report.verify.1"]
+        XCTAssertTrue(verify.waitForExistence(timeout: 8))
+        if !verify.isHittable { app.swipeUp() }
+        waitForVisibleAction(verify)
+        let record = app.buttons["report.record.1"]
+        XCTAssertFalse(record.exists)
+        XCTAssertTrue(row.label.contains("自动识别 3 次"), row.label)
+        attachPreview("自动计数待核对", in: app)
+        verify.tap()
+        let field = app.textFields["实际完成次数"]
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        XCTAssertEqual(field.value as? String, "3")
+        app.navigationBars["核对录像次数"].buttons["取消"].tap()
+        waitForVisibleAction(verify)
+        XCTAssertFalse(record.exists)
+        verify.tap()
+        let confirm = app.buttons["保存核对结果"]
+        waitForVisibleAction(confirm)
+        confirm.tap()
+        XCTAssertTrue(suggestion.waitForNonExistence(timeout: 10))
+        waitForVisibleAction(record)
+        XCTAssertTrue(row.label.contains("还没记组"), row.label)
+        record.tap()
+        let save = app.buttons["videoSet.save"]
+        waitForVisibleAction(save)
+        save.tap()
+        XCTAssertTrue(filter.waitForNonExistence(timeout: 10))
+        app.terminate()
+        openReport()
+        let more = app.buttons["展开其余 1 段"]
+        XCTAssertTrue(more.waitForExistence(timeout: 10))
+        if !more.isHittable { app.swipeUp() }
+        waitForVisibleAction(more)
+        more.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertTrue(row.label.contains("已记 3 次"), row.label)
+        XCTAssertFalse(suggestion.exists)
+        XCTAssertFalse(verify.exists)
+        XCTAssertFalse(record.exists)
+    }
+
+    @MainActor
     func testBreakfastDiaryCanBeSavedReopenedAndRemoved() {
         continueAfterFailure = false
         let app = XCUIApplication()
