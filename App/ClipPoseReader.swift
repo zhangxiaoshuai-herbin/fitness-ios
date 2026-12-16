@@ -173,7 +173,7 @@ struct ClipPoseReader {
         return review
     }
 
-    private func detectPose(image: CGImage, time: Double) throws -> PoseFrame {
+    func detectPose(image: CGImage, time: Double) throws -> PoseFrame {
         try Task.checkCancellation()
         return try autoreleasepool {
             guard let source = PoseInput(image) else { return PoseFrame(image: image, people: [], time: time) }

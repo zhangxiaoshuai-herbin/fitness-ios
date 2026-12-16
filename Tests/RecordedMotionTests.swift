@@ -64,6 +64,19 @@ final class RecordedMotionTests: XCTestCase {
             XCTAssertTrue(expected.contains(try XCTUnwrap(report.completions.first)))
             XCTAssertTrue(report.headline.contains("整组待核对"))
             XCTAssertEqual(try Data(contentsOf: url), original)
+            #if os(macOS)
+            if name == "squat-observed" {
+                // Reuse this real first rep. Simulate losing the subject at the
+                // cut, then skip the second return in the same, unedited movie.
+                let interrupted = MotionReview(start: report.start, end: report.end,
+                                               completions: report.completions, visibleSamples: report.visibleSamples,
+                                               samples: report.samples, interrupted: true,
+                                               cycles: report.cycles, stopReason: .personMissing,
+                                               requestedStart: report.requestedStart, requestedEnd: 9.75)
+                try await checkSquatReselection(interrupted, reader: reader, duration: duration,
+                                                target: target, finalReturn: 8.75...9.75)
+            }
+            #endif
         }
     }
 
@@ -339,7 +352,73 @@ final class RecordedMotionTests: XCTestCase {
         for (time, window) in zip(review.completions, completionWindows) {
             XCTAssertTrue(window.contains(time), "回位时间 \(time) 不在人工核对区间 \(window)")
         }
+        #if os(macOS)
+        if name == "squat-crossing" {
+            // The obstruction clears after 6.375 s. The 8 s clip ends before
+            // another full squat, so reconnecting must not add a repetition.
+            try await checkSquatReselection(review, reader: reader, duration: duration,
+                                            target: target, finalReturn: nil)
+        }
+        #endif
     }
+
+    #if os(macOS)
+    private func checkSquatReselection(_ before: MotionReview, reader: ClipPoseReader, duration: Double,
+                                       target: CGPoint, finalReturn: ClosedRange<Double>?) async throws {
+        XCTAssertTrue(before.canResumeTracking)
+        XCTAssertEqual(before.completions.count, 1)
+        let stop = try XCTUnwrap(before.stopReason)
+        let restart = 6.5
+        XCTAssertGreaterThanOrEqual(restart, before.nextTrackingStart)
+        let frame = try await reader.frame(restart)
+        let people = frame.association
+        let candidates = people.previewOrder.filter { index in
+            let center = people.torsos[index].center
+            return people.isDistinct(index) && hypot(center.x - target.x, center.y - target.y) < 0.24
+        }
+        XCTAssertEqual(candidates.count, 1, "遮挡消失后应能明确点选原训练者")
+        let index = try XCTUnwrap(candidates.first)
+        let selection = ClipAnalysisSelection(requestedTime: restart, frameTime: frame.time,
+                                              torso: people.torsos[index], requestedEnd: before.requestedEnd,
+                                              resumeAfter: before.end)
+        let restored = try JSONDecoder().decode(ClipAnalysisSelection.self, from: JSONEncoder().encode(selection))
+        XCTAssertTrue(before.acceptsContinuation(restored))
+        let tail = try await reader.analyze(selection: restored, duration: duration) { _ in }
+        XCTAssertFalse(tail.interrupted)
+        XCTAssertEqual(tail.start, frame.time)
+        XCTAssertGreaterThan(tail.end, (before.requestedEnd ?? duration) - 0.3)
+        XCTAssertLessThan(tail.end, before.requestedEnd ?? duration)
+        if let finalReturn {
+            XCTAssertEqual(tail.completions.count, 1)
+            XCTAssertTrue(finalReturn.contains(try XCTUnwrap(tail.completions.first)))
+        } else {
+            XCTAssertTrue(tail.completions.isEmpty, "重新点选不能补记遮挡期间的回位")
+        }
+
+        let merged = try XCTUnwrap(before.continuing(with: tail, selection: restored))
+        XCTAssertEqual(merged.start, before.start)
+        XCTAssertEqual(merged.end, tail.end)
+        XCTAssertEqual(merged.requestedStart, before.requestedStart)
+        XCTAssertEqual(merged.requestedEnd, before.requestedEnd)
+        XCTAssertEqual(merged.completions, before.completions + tail.completions)
+        XCTAssertFalse(merged.interrupted)
+        XCTAssertTrue(merged.hasTrackingGaps)
+        XCTAssertTrue(merged.needsCoverageReview, "接续完成后，跳过的时段仍需用户核对")
+        let gaps = try XCTUnwrap(merged.skippedRanges)
+        XCTAssertEqual(gaps.count, 1)
+        let gap = try XCTUnwrap(gaps.first)
+        XCTAssertEqual(gap.start, before.end)
+        XCTAssertEqual(gap.end, tail.start)
+        XCTAssertEqual(gap.reason, stop)
+        let cycles = try XCTUnwrap(merged.cycles)
+        XCTAssertEqual(cycles.map(\.end), merged.completions)
+        XCTAssertTrue(cycles.allSatisfy { $0.end <= gap.start || $0.start >= gap.end },
+                      "不得把中断前的下蹲和重新选人后的站起拼成一次")
+        XCTAssertNil(merged.comparableTempo(confirmed: merged.completions.count),
+                     "即使核对了可见次数，也不能跨越遮挡比较整组节奏")
+        print("FITNESS_RESELECTED_SQUAT gap=\(gap.start)...\(gap.end) returns=\(merged.completions)")
+    }
+    #endif
 }
 
 /// Force a foreground interruption between real decoded frames, then resume

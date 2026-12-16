@@ -260,6 +260,8 @@ struct ClipAnalysisSelection: Codable, Equatable {
     let torso: TorsoLocation
     var queuedAt = Date.now
     var requestedEnd: Double?
+    // Only an explicit continuation may carry earlier evidence into a new run.
+    var resumeAfter: Double?
 
     var window: ClipWindow { ClipWindow(start: requestedTime, end: requestedEnd) }
 
@@ -280,6 +282,9 @@ enum TrackingStop: String, Codable {
     case personMissing, weakTrack, uncertainMatch, inconsistentArms, inconsistentLegs, frameGap
 
     var countsDisagree: Bool { self == .inconsistentArms || self == .inconsistentLegs }
+    fileprivate var allowsReselection: Bool {
+        self == .personMissing || self == .weakTrack || self == .uncertainMatch
+    }
 
     var guidance: String {
         switch self {
@@ -291,6 +296,13 @@ enum TrackingStop: String, Codable {
         case .frameGap: "录像画面在这里不连续。请回看断点，手动核对整组次数。"
         }
     }
+}
+
+/// The endpoints are the last accepted frame and the new, explicitly selected frame.
+struct TrackingGap: Codable, Equatable {
+    let start: Double
+    let end: Double
+    let reason: TrackingStop
 }
 
 enum FrameContinuity {
@@ -320,8 +332,14 @@ struct MotionReview: Codable, Equatable {
     var unconfirmedBendTime: Double?
     var requestedStart: Double?
     var requestedEnd: Double?
+    var skippedRanges: [TrackingGap]?
 
     var startsMidClip: Bool { start > 0.25 }
+    var hasTrackingGaps: Bool { skippedRanges?.isEmpty == false }
+    var trackingGapRange: ClosedRange<Double>? {
+        guard let gap = skippedRanges?.first, gap.start >= start, gap.start < gap.end, gap.end <= end else { return nil }
+        return gap.start...gap.end
+    }
 
     var jointGapRange: ClosedRange<Double>? {
         guard needsCoverageReview, let gap = longestJointGap, gap >= 0.375,
@@ -332,22 +350,25 @@ struct MotionReview: Codable, Equatable {
     var reviewLink: (label: String, time: Double) {
         if stopReason?.countsDisagree == true { return ("回看整组核对次数", 0) }
         if interrupted { return ("回看跟踪中断处", max(start, end - 1)) }
+        if let gap = trackingGapRange { return ("回看未跟踪的片段", max(start, gap.lowerBound - 1)) }
         if let gap = jointGapRange { return ("回看关节不清处", max(start, gap.lowerBound - 1)) }
         if let time = unconfirmedBendTime { return ("回看未计入的弯曲", max(start, time - 1)) }
         return ("回看分析片段", start)
     }
 
     var needsCoverageReview: Bool {
+        if hasTrackingGaps { return true }
         guard samples > 0, !interrupted else { return false }
         return unconfirmedBendTime != nil || Double(visibleSamples) / Double(samples) < 0.85 || (longestJointGap ?? 0) >= 0.375
     }
 
     func playbackStart(for index: Int) -> Double {
         guard completions.indices.contains(index) else { return start }
+        let segmentStart = skippedRanges?.last(where: { $0.end <= completions[index] })?.end ?? start
         if let cycles, cycles.indices.contains(index), cycles[index].end == completions[index] {
-            return max(start, cycles[index].start - 0.25)
+            return max(segmentStart, cycles[index].start - 0.25)
         }
-        return max(start, completions[index] - 1.5)
+        return max(segmentStart, completions[index] - 1.5)
     }
 
     var bendHighlights: [RepBend] {
@@ -368,15 +389,23 @@ struct MotionReview: Codable, Equatable {
         return [first]
     }
 
-    var tempo: RepTempo? {
-        guard hasUsableCoverage, let cycles, cycles.count >= 2, cycles.count == completions.count,
-              start >= 0, end.isFinite, end >= start, visibleSamples <= samples else { return nil }
+    private var validCycles: Bool {
+        let observed = cycles ?? []
+        guard observed.count == completions.count else { return false }
         var previous = start
-        for (i, cycle) in cycles.enumerated() {
+        for (i, cycle) in observed.enumerated() {
             guard previous <= cycle.start, cycle.start < cycle.bent, cycle.bent < cycle.end,
-                  cycle.end == completions[i], cycle.end <= end else { return nil }
+                  cycle.end == completions[i], cycle.end <= end,
+                  skippedRanges?.contains(where: { cycle.start < $0.end && cycle.end > $0.start }) != true
+            else { return false }
             previous = cycle.end
         }
+        return true
+    }
+
+    var tempo: RepTempo? {
+        guard !hasTrackingGaps, hasUsableCoverage, let cycles, cycles.count >= 2, validCycles,
+              start >= 0, end.isFinite, end >= start, visibleSamples <= samples else { return nil }
         return RepTempo(cycles: cycles)
     }
 
@@ -388,10 +417,16 @@ struct MotionReview: Codable, Equatable {
         return tempo
     }
     var hasUsableCoverage: Bool {
-        end - start >= 1 && samples > 0 && Double(visibleSamples)/Double(samples) >= 0.6
+        let observed = (skippedRanges ?? []).reduce(end - start) { $0 - ($1.end - $1.start) }
+        return observed >= 1 && samples > 0 && Double(visibleSamples)/Double(samples) >= 0.6
     }
     var headline: String {
         if stopReason?.countsDisagree == true { return "两侧计数不一致，本组待核对" }
+        if hasTrackingGaps {
+            let status = interrupted ? "跟踪再次中断" : "中间有未跟踪的片段"
+            return completions.isEmpty ? status + "，整组次数待核对" :
+                "可见片段记录 \(completions.count) 次，" + status + "，整组待核对"
+        }
         if interrupted {
             guard hasUsableCoverage, !completions.isEmpty else { return "跟踪中断，本组次数待核对" }
             return "中断前确认 \(completions.count) 次完整往返"
@@ -407,6 +442,67 @@ struct MotionReview: Codable, Equatable {
             return completions.isEmpty ? "选定起点之后未识别到完整往返" : "选定起点之后识别到 \(completions.count) 次，片头待核对"
         }
         return completions.isEmpty ? "所选片段未识别到完整往返" : "所选片段识别到 \(completions.count) 次完整往返"
+    }
+}
+
+extension MotionReview {
+    // Both readers use the first frame *after* the requested quarter-second tick.
+    // A failed seed in a fixed crop can produce a review with zero accepted samples.
+    var nextTrackingStart: Double { (floor(end * 4) + 1) / 4 }
+
+    private var validTrackingSegment: Bool {
+        guard start.isFinite, end.isFinite, start >= 0, end >= start, samples > 0,
+              visibleSamples >= completions.count, visibleSamples <= samples,
+              interrupted == (stopReason != nil), validCycles else { return false }
+        if let requestedStart, !(requestedStart >= 0 && requestedStart <= start + 1.0 / 600) { return false }
+        if let requestedEnd, !requestedEnd.isFinite || end >= requestedEnd { return false }
+        var previous = start
+        for gap in skippedRanges ?? [] {
+            guard previous <= gap.start, gap.start < gap.end, gap.end <= end,
+                  gap.reason.allowsReselection else { return false }
+            previous = gap.end
+        }
+        return true
+    }
+
+    var canResumeTracking: Bool {
+        guard stopReason?.allowsReselection == true, validTrackingSegment,
+              nextTrackingStart.isFinite, nextTrackingStart > end else { return false }
+        return requestedEnd.map { $0 - nextTrackingStart >= ClipWindow.minimum } ?? true
+    }
+
+    func acceptsContinuation(_ selection: ClipAnalysisSelection) -> Bool {
+        let tick = selection.requestedTime, frame = selection.frameTime
+        guard canResumeTracking, selection.resumeAfter == end, selection.requestedEnd == requestedEnd,
+              tick.isFinite, tick >= nextTrackingStart, (tick * 4).rounded() == tick * 4,
+              frame.isFinite, frame > end, frame >= tick - 1.0 / 600, frame <= tick + 0.08 + 1.0 / 600
+        else { return false }
+        guard let limit = requestedEnd else { return true }
+        return selection.window.limit(duration: limit, frameTime: frame) != nil
+    }
+
+    /// Count only cycles built independently on either side of the skipped interval.
+    /// The tail's stop determines whether the user can select yet another segment.
+    func continuing(with next: MotionReview, selection: ClipAnalysisSelection) -> MotionReview? {
+        guard acceptsContinuation(selection), let reason = stopReason,
+              next.validTrackingSegment, !next.hasTrackingGaps, next.end > next.start,
+              next.stopReason?.countsDisagree != true,
+              next.requestedStart == selection.requestedTime, next.requestedEnd == requestedEnd,
+              next.start > end, abs(next.start - selection.frameTime) <= 1.0 / 600,
+              samples <= Int.max - next.samples else { return nil }
+        let gap = TrackingGap(start: end, end: next.start, reason: reason)
+        let longer = (next.longestJointGap ?? 0) > (longestJointGap ?? 0) ? next : self
+        var total: Double?
+        if let before = processingSeconds, let after = next.processingSeconds,
+           before >= 0, after >= 0, (before + after).isFinite { total = before + after }
+        return MotionReview(start: start, end: next.end, completions: completions + next.completions,
+                            visibleSamples: visibleSamples + next.visibleSamples, samples: samples + next.samples,
+                            interrupted: next.interrupted, processingSeconds: total,
+                            cycles: (cycles ?? []) + (next.cycles ?? []), stopReason: next.stopReason,
+                            longestJointGap: longer.longestJointGap, longestJointGapStart: longer.longestJointGapStart,
+                            unconfirmedBendTime: unconfirmedBendTime ?? next.unconfirmedBendTime,
+                            requestedStart: requestedStart, requestedEnd: requestedEnd,
+                            skippedRanges: (skippedRanges ?? []) + [gap])
     }
 }
 
