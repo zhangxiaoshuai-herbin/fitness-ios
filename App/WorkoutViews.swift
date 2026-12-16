@@ -512,7 +512,7 @@ struct ReportView: View {
                             VStack(alignment: .leading) {
                                 Text("第 \(index + 1) 组")
                                 if record.videoClipID != nil {
-                                    Text("录像核对").font(.caption).foregroundStyle(Ink.muted)
+                                    Text("从录像记入").font(.caption).foregroundStyle(Ink.muted)
                                 }
                             }
                             Spacer()

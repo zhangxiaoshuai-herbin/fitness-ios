@@ -66,11 +66,52 @@ struct WorkoutVideoReport {
         }
     }
 
+    /// A completed analysis or a verified count never writes a training set.
+    /// Rebuild this state from the current workout each time the report opens.
+    enum Accounting: Equatable {
+        case unavailable, unconfirmed, zero
+        case notRecorded(confirmed: Int)
+        case recorded(reps: Int)
+        case mismatch(confirmed: Int, recorded: Int)
+
+        var needsAction: Bool {
+            switch self {
+            case .notRecorded, .mismatch: true
+            default: false
+            }
+        }
+
+        init(clip: TrainingClip, sets: [SetRecord]?) {
+            guard let sets else { self = .unavailable; return }
+            // A later edit or clearing the verification leaves the actual set intact.
+            if let linked = sets.first(where: { $0.videoClipID == clip.id && $0.unit == "次" }) {
+                if let count = clip.confirmedRepetitions, count != linked.reps {
+                    self = .mismatch(confirmed: count, recorded: linked.reps)
+                } else {
+                    self = .recorded(reps: linked.reps)
+                }
+                return
+            }
+            guard clip.recordedExerciseName != nil else { self = .unavailable; return }
+            guard let count = clip.confirmedRepetitions else { self = .unconfirmed; return }
+            self = count == 0 ? .zero : .notRecorded(confirmed: count)
+        }
+    }
+
     struct Item: Identifiable {
         let clip: TrainingClip
         let number: Int
         let phase: Phase
+        let accounting: Accounting
         var id: UUID { clip.id }
+        var needsAction: Bool { phase.needsAction || accounting.needsAction }
+
+        init(clip: TrainingClip, number: Int, phase: Phase, sets: [SetRecord]? = nil) {
+            self.clip = clip
+            self.number = number
+            self.phase = phase
+            self.accounting = Accounting(clip: clip, sets: sets)
+        }
 
         var reviewTarget: (label: String, time: Double)? {
             guard phase == .check, let motion = clip.review else { return nil }
@@ -87,7 +128,7 @@ struct WorkoutVideoReport {
     let unsaved: Int
 
     var running: Item? { items.first { $0.phase == .running } }
-    var actionable: [Item] { items.filter { $0.phase.needsAction } }
+    var actionable: [Item] { items.filter(\.needsAction) }
 
     func count(_ phase: Phase) -> Int { items.filter { $0.phase == phase }.count }
 
@@ -127,12 +168,16 @@ extension MotionReview {
 extension FitnessStore {
     func videoReport(for workoutID: UUID) -> WorkoutVideoReport {
         let recordings = clips.filter { $0.workoutID == workoutID }
+        let unsaved = pendingPhoneClips(for: workoutID).count
+        guard !recordings.isEmpty else { return WorkoutVideoReport(items: [], unsaved: unsaved) }
+        let sets = data.workoutDraft.flatMap { $0.id == workoutID ? $0.sets : nil }
+            ?? data.logs.first { $0.id == workoutID }?.sets
         let items = recordings.enumerated().map { offset, clip in
             let phase = WorkoutVideoReport.phase(for: clip, running: analyzingClip,
                 queued: queuedAnalysisPosition(for: clip.id) != nil, failed: analysisFailures[clip.id] != nil)
-            return WorkoutVideoReport.Item(clip: clip, number: recordings.count - offset, phase: phase)
+            return WorkoutVideoReport.Item(clip: clip, number: recordings.count - offset, phase: phase, sets: sets)
         }
-        return WorkoutVideoReport(items: items, unsaved: pendingPhoneClips(for: workoutID).count)
+        return WorkoutVideoReport(items: items, unsaved: unsaved)
     }
 
     func reportSummary(_ log: WorkoutLog) -> String {

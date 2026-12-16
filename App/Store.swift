@@ -686,7 +686,7 @@ final class FitnessStore: ObservableObject {
         return mutate { $0.clips?[index].confirmedRepetitions = count }
     }
 
-    struct VideoSetContext {
+    struct VideoSetContext: Equatable {
         let workoutID: UUID
         let exercise: String
         let clipID: UUID
@@ -703,12 +703,15 @@ final class FitnessStore: ObservableObject {
         guard let workoutSets else { return nil }
         let exerciseKey = LibraryMovement.nameKey(exercise)
         let matches = workoutSets.filter { $0.unit == "次" && LibraryMovement.nameKey($0.exercise) == exerciseKey }
+        let links = workoutSets.filter { $0.videoClipID == id }
+        guard links.count <= 1, links.allSatisfy({ matches.contains($0) }) else { return nil }
         return VideoSetContext(workoutID: workoutID, exercise: exercise, clipID: id, records: matches)
     }
 
-    func saveVideoSet(for id: UUID, count: Int, replacing previous: SetRecord?, kilograms: Double?) -> Bool {
+    func saveVideoSet(for id: UUID, count: Int, replacing previous: SetRecord?, kilograms: Double?,
+                      expecting snapshot: VideoSetContext? = nil) -> Bool {
         guard (1...999).contains(count), clips.first(where: { $0.id == id })?.confirmedRepetitions == count,
-              let context = videoSetContext(for: id),
+              let context = videoSetContext(for: id), snapshot == nil || snapshot == context,
               kilograms.map({ (0...1000).contains($0) }) ?? true else { return false }
         let record: SetRecord
         if let previous {
@@ -722,6 +725,19 @@ final class FitnessStore: ObservableObject {
             guard context.linked == nil else { return false }
             record = SetRecord(exercise: context.exercise, reps: count, kilograms: kilograms, videoClipID: id)
         }
+        return writeVideoSet(record, replacing: previous, in: context)
+    }
+
+    // Clearing a zero-count discrepancy must never erase a manually logged set.
+    func unlinkZeroCountSet(in context: VideoSetContext) -> Bool {
+        guard clips.first(where: { $0.id == context.clipID })?.confirmedRepetitions == 0,
+              videoSetContext(for: context.clipID) == context, let previous = context.linked else { return false }
+        var record = previous
+        record.videoClipID = nil
+        return writeVideoSet(record, replacing: previous, in: context)
+    }
+
+    private func writeVideoSet(_ record: SetRecord, replacing previous: SetRecord?, in context: VideoSetContext) -> Bool {
         func updated(_ records: [SetRecord]) -> [SetRecord] {
             guard let previous else { return records + [record] }
             return records.map { $0.id == previous.id ? record : $0 }

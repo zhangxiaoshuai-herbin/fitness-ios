@@ -94,6 +94,88 @@ final class WorkoutVideoReportTests: XCTestCase {
     }
 
     @MainActor
+    func testCompletedAnalysisAndVerificationDoNotRecordOrOverwriteASet() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let state = folder.appending(path: "state.json")
+        let store = FitnessStore(stateURL: state)
+        let draft = try XCTUnwrap(store.openWorkout(TrainingSession(name: "腿日"), withinPlan: false))
+        let source = folder.appending(path: "input.mov")
+        try Data([1]).write(to: source)
+        XCTAssertTrue(store.saveClip(file: source, station: GymStation.rack.rawValue, workoutID: draft.id))
+        let clip = try XCTUnwrap(store.clips.first)
+        let review = MotionReview(start: 0, end: 6, completions: [2, 5], visibleSamples: 48,
+                                  samples: 48, interrupted: false)
+        XCTAssertTrue(store.saveReview(review, for: clip.id))
+        let automatic = store.videoReport(for: draft.id)
+        XCTAssertEqual(automatic.items.first?.phase, .complete)
+        XCTAssertEqual(automatic.items.first?.accounting, .unconfirmed)
+        XCTAssertTrue(automatic.actionable.isEmpty)
+        XCTAssertTrue(store.confirmRepetitions(0, for: clip.id))
+        XCTAssertEqual(store.videoReport(for: draft.id).items.first?.accounting, .zero)
+        XCTAssertTrue(store.videoReport(for: draft.id).actionable.isEmpty)
+        XCTAssertFalse(store.saveVideoSet(for: clip.id, count: 0, replacing: nil, kilograms: nil))
+
+        XCTAssertTrue(store.confirmRepetitions(7, for: clip.id))
+        let verified = store.videoReport(for: draft.id)
+        XCTAssertEqual(verified.items.first?.phase, .complete)
+        XCTAssertEqual(verified.actionable.first?.accounting, .notRecorded(confirmed: 7))
+        XCTAssertEqual(store.data.workoutDraft?.sets.count, 0)
+        XCTAssertTrue(store.saveVideoSet(for: clip.id, count: 7, replacing: nil, kilograms: 35))
+        XCTAssertEqual(store.videoReport(for: draft.id).items.first?.accounting, .recorded(reps: 7))
+        XCTAssertTrue(store.videoReport(for: draft.id).actionable.isEmpty)
+        let log = try XCTUnwrap(store.finishWorkout(draft.id))
+        XCTAssertTrue(store.confirmRepetitions(8, for: clip.id))
+        XCTAssertEqual(store.videoReport(for: log.id).actionable.first?.accounting, .mismatch(confirmed: 8, recorded: 7))
+        XCTAssertTrue(store.confirmRepetitions(0, for: clip.id))
+
+        let reopened = FitnessStore(stateURL: state)
+        let changed = reopened.videoReport(for: log.id)
+        XCTAssertEqual(changed.actionable.first?.accounting, .mismatch(confirmed: 0, recorded: 7))
+        XCTAssertEqual(reopened.data.logs.first?.sets, log.sets)
+        XCTAssertTrue(reopened.confirmRepetitions(nil, for: clip.id))
+        XCTAssertEqual(reopened.videoReport(for: log.id).items.first?.accounting, .recorded(reps: 7))
+        XCTAssertTrue(reopened.confirmRepetitions(7, for: clip.id))
+        let group = try XCTUnwrap(log.sets.first)
+        XCTAssertTrue(reopened.correctSet(group, in: log.id, amount: 9, kilograms: 35))
+        XCTAssertEqual(reopened.videoReport(for: log.id).actionable.first?.accounting, .mismatch(confirmed: 7, recorded: 9))
+        reopened.removeClip(clip)
+        XCTAssertTrue(reopened.videoReport(for: log.id).items.isEmpty)
+        XCTAssertEqual(reopened.data.logs.first?.repetitions, 9)
+    }
+
+    @MainActor
+    func testAccountingRequiresAnExistingWorkoutAndItsOwnClipLink() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = FitnessStore(stateURL: folder.appending(path: "state.json"))
+        let draft = try XCTUnwrap(store.openWorkout(TrainingSession(name: "腿日"), withinPlan: false))
+        let source = folder.appending(path: "input.mov")
+        try Data([1]).write(to: source)
+        XCTAssertTrue(store.saveClip(file: source, station: GymStation.legPress.rawValue, workoutID: draft.id))
+        let clip = try XCTUnwrap(store.clips.first)
+        let name = try XCTUnwrap(clip.recordedExerciseName)
+        XCTAssertTrue(store.confirmRepetitions(7, for: clip.id))
+        let manual = SetRecord(exercise: name, reps: 7, kilograms: 40)
+        let otherClip = SetRecord(exercise: name, reps: 7, kilograms: 40, videoClipID: UUID())
+        XCTAssertTrue(store.addSet(manual, to: draft.id, exerciseIndex: 0))
+        XCTAssertTrue(store.addSet(otherClip, to: draft.id, exerciseIndex: 0))
+        let log = try XCTUnwrap(store.finishWorkout(draft.id))
+        let next = try XCTUnwrap(store.openWorkout(TrainingSession(name: "腿日"), withinPlan: false))
+        let wrongWorkout = SetRecord(exercise: name, reps: 7, kilograms: 40, videoClipID: clip.id)
+        XCTAssertTrue(store.addSet(wrongWorkout, to: next.id, exerciseIndex: 0))
+        XCTAssertTrue(store.videoReport(for: next.id).items.isEmpty)
+        XCTAssertEqual(store.videoReport(for: log.id).items.first?.accounting, .notRecorded(confirmed: 7))
+        XCTAssertTrue(store.saveVideoSet(for: clip.id, count: 7, replacing: manual, kilograms: nil))
+        XCTAssertEqual(store.videoReport(for: log.id).items.first?.accounting, .recorded(reps: 7))
+        XCTAssertEqual(store.data.logs.first?.sets.count, 2)
+        store.removeWorkout(log.id)
+        let orphan = store.videoReport(for: log.id)
+        XCTAssertEqual(orphan.items.first?.accounting, .unavailable)
+        XCTAssertTrue(orphan.actionable.isEmpty)
+    }
+
+    @MainActor
     func testReportSeparatesWorkoutsAndKeepsUnsavedClipsVisibleDuringQueueChanges() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -119,6 +201,7 @@ final class WorkoutVideoReportTests: XCTestCase {
         let current = store.videoReport(for: log.id)
         XCTAssertEqual(current.items.map(\.id), [d.id, c.id, b.id, a.id])
         XCTAssertEqual(current.items.map(\.phase), [.playback, .check, .queued, .running])
+        XCTAssertEqual(current.items.map(\.accounting), [.unavailable, .unconfirmed, .unconfirmed, .unconfirmed])
         XCTAssertEqual(current.running?.number, 1)
         XCTAssertEqual(current.unsaved, 1)
         XCTAssertEqual(current.actionable.map(\.id), [c.id])

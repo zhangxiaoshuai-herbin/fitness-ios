@@ -46,10 +46,14 @@ struct FitnessApp: App {
             if ProcessInfo.processInfo.environment["FITNESS_UI_TEST_REPORT"] == "1",
                !FileManager.default.fileExists(atPath: file.path) {
                 // Synthetic metadata only, scoped to an isolated simulator test account.
-                let log = WorkoutLog(id: UUID(), date: .now, name: "录像核对测试", sets: [],
+                var log = WorkoutLog(id: UUID(), date: .now, name: "录像核对测试", sets: [],
                                      withinPlan: false, capturedClips: 3)
                 let clips = [8, 9, nil].map { count in
                     TrainingClip(station: GymStation.legPress.rawValue, workoutID: log.id, confirmedRepetitions: count)
+                }
+                log.sets = clips.compactMap { item in
+                    guard let reps = item.confirmedRepetitions, let name = item.recordedExerciseName else { return nil }
+                    return SetRecord(exercise: name, reps: reps, kilograms: 40, videoClipID: item.id)
                 }
                 let data = AppData(didDismissOnboarding: true, logs: [log], clips: clips)
                 try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)

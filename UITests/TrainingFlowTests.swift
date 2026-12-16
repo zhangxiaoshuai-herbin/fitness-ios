@@ -317,15 +317,39 @@ final class TrainingFlowTests: XCTestCase {
         app.navigationBars["训练录像"].buttons.firstMatch.tap()
         XCTAssertTrue(summary.waitForExistence(timeout: 10))
         XCTAssertEqual(summary.label, "3 段已有结果")
-        XCTAssertFalse(filter.exists)
+        XCTAssertTrue(filter.exists)
+        let record = app.buttons["report.record.1"]
+        XCTAssertTrue(record.waitForExistence(timeout: 8))
+        XCTAssertTrue(first.label.contains("还没记组"), first.label)
+        if !record.isHittable { app.swipeUp() }
+        waitForVisibleAction(record)
+        attachPreview("录像记组", in: app)
+        record.tap()
+        let save = app.buttons["videoSet.save"]
+        waitForVisibleAction(save)
+        app.navigationBars["计入本次训练"].buttons["取消"].tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 10))
+        waitForVisibleAction(record)
+        record.tap()
+        waitForVisibleAction(save)
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(filter.waitForNonExistence(timeout: 10))
+        XCTAssertFalse(record.exists)
         app.terminate()
         app.launch()
         openReport()
         XCTAssertTrue(summary.waitForExistence(timeout: 10))
         XCTAssertEqual(summary.label, "3 段已有结果")
-        app.buttons["展开其余 1 段"].tap()
+        XCTAssertFalse(filter.exists)
+        let more = app.buttons["展开其余 1 段"]
+        if !more.isHittable { app.swipeUp() }
+        waitForVisibleAction(more)
+        more.tap()
         XCTAssertTrue(first.waitForExistence(timeout: 8))
-        XCTAssertTrue(first.label.contains("本人核对"))
+        XCTAssertTrue(first.label.contains("本人核对"), first.label)
+        XCTAssertTrue(first.label.contains("已记 7 次"), first.label)
+        XCTAssertFalse(record.exists)
     }
 
     @MainActor

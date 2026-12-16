@@ -134,7 +134,7 @@ struct SessionRecapCard: View {
         let verified = log.sets.filter { $0.videoClipID != nil }.count
         var pieces: [String] = []
         if recap.withLoad > 0 { pieces.append("容量只算了有负重的 \(recap.withLoad) 组") }
-        if verified > 0 { pieces.append("\(verified) 组经录像核对") }
+        if verified > 0 { pieces.append("\(verified) 组从录像记入") }
         if clips > 0 { pieces.append("本机录像 \(clips) 段") }
         return pieces.isEmpty ? "根据手动记录汇总" : pieces.joined(separator: " · ")
     }

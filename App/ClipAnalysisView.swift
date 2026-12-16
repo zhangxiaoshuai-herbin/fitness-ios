@@ -16,7 +16,7 @@ struct ClipAnalysisView: View {
     @State private var message: String?
     @State private var reselecting = false
     @State private var editingCount = false
-    @State private var addingVideoSet = false
+    @State private var pendingSet: VideoSetRequest?
     @State private var enteredCount = ""
     private var confirmed: Int? { store.clips.first { $0.id == clip.id }?.confirmedRepetitions }
     private var failure: ClipAnalysisFailure? { store.clips.first { $0.id == clip.id }?.analysisFailure }
@@ -119,14 +119,17 @@ struct ClipAnalysisView: View {
                     }
                     editingCount = true
                 }
-                if let confirmed, confirmed > 0, let context = store.videoSetContext(for: clip.id) {
+                if let confirmed, let context = store.videoSetContext(for: clip.id) {
                     if let linked = context.linked, linked.reps == confirmed {
                         Label("已计入本次训练 · \(linked.reps) 次", systemImage: "checkmark.circle")
                             .font(.footnote).foregroundStyle(Ink.muted)
-                    } else {
-                        Button(context.linked == nil ? "计入本次训练" : "同步核对次数到已关联的一组") {
-                            addingVideoSet = true
-                        }.accessibilityIdentifier("videoSet.open")
+                    } else if confirmed > 0 || context.linked != nil {
+                        if let linked = context.linked {
+                            Text("训练里这组仍是 \(linked.reps) 次。").font(.footnote).foregroundStyle(Ink.muted)
+                        }
+                        let request = VideoSetRequest(context: context, count: confirmed)
+                        Button(request.title) { pendingSet = request }
+                            .accessibilityIdentifier("videoSet.open")
                     }
                 }
             }
@@ -226,10 +229,8 @@ struct ClipAnalysisView: View {
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { editingCount = false } } }
             }
         }
-        .sheet(isPresented: $addingVideoSet) {
-            if let confirmed, let context = store.videoSetContext(for: clip.id) {
-                NavigationStack { VideoSetEditor(context: context, count: confirmed) }
-            }
+        .sheet(item: $pendingSet) { request in
+            NavigationStack { VideoSetEditor(context: request.context, count: request.count) }
         }
         .task(id: choosing && !analyzing && queuePosition == nil ? timestamp : nil) {
             guard choosing && !analyzing && queuePosition == nil else { return }
@@ -426,7 +427,17 @@ struct TrainingPersonPicker: View {
     }
 }
 
-private struct VideoSetEditor: View {
+struct VideoSetRequest: Identifiable {
+    let context: FitnessStore.VideoSetContext
+    let count: Int
+    var id: UUID { context.clipID }
+    var title: String {
+        if count == 0 { return "保留原组，解除录像关联" }
+        return context.linked == nil ? "把这 \(count) 次记到训练" : "把原来那组改为 \(count) 次"
+    }
+}
+
+struct VideoSetEditor: View {
     @EnvironmentObject private var store: FitnessStore
     @Environment(\.dismiss) private var dismiss
     let context: FitnessStore.VideoSetContext
@@ -465,20 +476,25 @@ private struct VideoSetEditor: View {
                         }
                     }.accessibilityIdentifier("videoSet.target")
                 }
-                if target == .newSet {
+                if count == 0 {
+                    Text("这组的次数和重量都会保留，录像也还在。以后这段录像和这组记录可以分别修改。")
+                        .font(.footnote)
+                } else if target == .newSet {
                     TextField("本组重量（kg，选填）", text: $weight).keyboardType(.decimalPad)
+                        .accessibilityIdentifier("videoSet.weight")
                 } else if target != nil {
                     Text("使用本段录像核对的次数，沿用这组原来的负重。").font(.footnote)
                 }
             }
             if let issue { Text(issue).foregroundStyle(Ink.warning) }
         }
-        .navigationTitle("计入本次训练")
+        .navigationTitle(count == 0 ? "解除录像关联" : "计入本次训练")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
-                Button("保存到训练", action: save)
+                Button(count == 0 ? "解除关联" : "保存到训练", action: save)
+                    .accessibilityIdentifier("videoSet.save")
                     .disabled(target == nil || (target == .newSet && MeasurementInput.invalid(weight, range: 0...1000)))
             }
         }
@@ -493,8 +509,12 @@ private struct VideoSetEditor: View {
         } else {
             previous = nil
         }
-        if store.saveVideoSet(for: context.clipID, count: count, replacing: previous,
-                              kilograms: target == .newSet ? MeasurementInput.value(weight) : nil) {
+        let saved = count == 0
+            ? store.unlinkZeroCountSet(in: context)
+            : store.saveVideoSet(for: context.clipID, count: count, replacing: previous,
+                                 kilograms: target == .newSet ? MeasurementInput.value(weight) : nil,
+                                 expecting: context)
+        if saved {
             dismiss()
         } else {
             issue = store.storageError ?? "这次训练或录像核对结果已更新，请返回后重新选择。"

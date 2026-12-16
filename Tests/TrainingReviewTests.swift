@@ -123,8 +123,29 @@ final class TrainingReviewTests: XCTestCase {
         XCTAssertEqual(updated.weightedVolume, 1085)
         XCTAssertEqual(TrainingReview(log: updated, history: []).planProgress.met, 2)
         XCTAssertEqual(restarted.data.posts.first?.workout, updated)
-        restarted.removeClip(firstClip)
-        XCTAssertEqual(restarted.data.logs.first?.sets.count, 3)
+        // An editor opened before another edit may not append or unlink stale information.
+        let snapshot = try XCTUnwrap(restarted.videoSetContext(for: secondClip.id))
+        XCTAssertFalse(restarted.unlinkZeroCountSet(in: snapshot))
+        XCTAssertTrue(restarted.confirmRepetitions(0, for: secondClip.id))
+        XCTAssertTrue(restarted.correctSet(updated.sets[2], in: log.id, amount: 10, kilograms: 50))
+        XCTAssertFalse(restarted.unlinkZeroCountSet(in: snapshot))
+        let current = try XCTUnwrap(restarted.videoSetContext(for: secondClip.id))
+        XCTAssertTrue(restarted.unlinkZeroCountSet(in: current))
+        XCTAssertFalse(restarted.unlinkZeroCountSet(in: current))
+        let reopened = FitnessStore(stateURL: state)
+        let preserved = try XCTUnwrap(reopened.data.logs.first)
+        XCTAssertEqual(preserved.sets.map(\.videoClipID), [firstClip.id, nil, nil])
+        XCTAssertEqual(preserved.sets.map(\.reps), [8, 12, 10])
+        XCTAssertEqual(preserved.sets[2].kilograms, 50)
+        XCTAssertEqual(preserved.sets[2].id, updated.sets[2].id)
+        XCTAssertEqual(reopened.data.posts.first?.workout, preserved)
+        XCTAssertEqual(reopened.videoReport(for: log.id).items.first?.accounting, .zero)
+        XCTAssertTrue(reopened.confirmRepetitions(9, for: secondClip.id))
+        XCTAssertFalse(reopened.saveVideoSet(for: secondClip.id, count: 9, replacing: nil, kilograms: nil,
+                                              expecting: snapshot))
+        XCTAssertEqual(reopened.data.logs.first?.sets.count, 3)
+        reopened.removeClip(firstClip)
+        XCTAssertEqual(reopened.data.logs.first?.sets.count, 3)
     }
 
     @MainActor
