@@ -262,7 +262,7 @@ final class RecordedMotionTests: XCTestCase {
 
     func testBenchStopsWhenAnotherExerciserCoversTheSelectedPerson() async throws {
         try await check("bench-occluded", station: .bench, target: CGPoint(x: 0.53, y: 0.45),
-                        completionWindows: [2.1...2.6], interruptedAt: 2.75...3.65)
+                        completionWindows: [2.1...2.6], interruptedAt: 2.75...3.65, setupSteps: 2)
     }
 
     func testForeshortenedBenchCountsOnlyObservedReturnsOrRequestsReview() async throws {
@@ -320,17 +320,24 @@ final class RecordedMotionTests: XCTestCase {
         if setupSteps > 0 {
             let preview = ClipPreviewReader(url: url, station: station.rawValue)
             var selectable = false
-            // The same quarter-second steps as the picker, only while the
-            // plate is still up. Never start after the real return.
+            // Same quarter-second steps as the picker, before the first
+            // bend. A different, visible person is never the intended tap.
             for step in 0...setupSteps {
                 requested = Double(step) / 4
                 if step > 0 { seed = try await reader.frame(requested) }
                 for i in seed.people.indices {
+                    let location = seed.people[i].torso.center
+                    guard hypot(location.x - target.x, location.y - target.y) < 0.18 else { continue }
                     if await preview.canStart(seed, index: i) { selectable = true }
                 }
                 print("FITNESS_SETUP_SCAN \(name) t=\(requested) people=\(seed.people.count) usable=\(selectable)")
                 if selectable { break }
-                let box = seed.people.first?.torso ?? TorsoLocation(center: target, span: 0.35)
+                // Verify that reopening an absent subject cannot start the
+                // analysis on a bystander who happened to be detected.
+                let near = seed.people.first {
+                    hypot($0.torso.center.x - target.x, $0.torso.center.y - target.y) < 0.18
+                }
+                let box = near?.torso ?? TorsoLocation(center: target, span: 0.35)
                 let stale = ClipAnalysisSelection(requestedTime: requested, frameTime: seed.time, torso: box)
                 do {
                     _ = try await reader.analyze(selection: stale, duration: duration) { _ in }
@@ -353,7 +360,10 @@ final class RecordedMotionTests: XCTestCase {
             return
         }
         let chosen = try XCTUnwrap(choices.first, "Vision 没有在起始画面检测到训练者")
-        XCTAssertLessThan(chosen.distance, 0.24, "检测到的人偏离人工标注的训练者")
+        guard chosen.distance < 0.24 else {
+            XCTFail("检测到的人偏离人工标注的训练者，不能改选旁人")
+            return
+        }
         var steps = [String]()
         let review: MotionReview
         if station == .legPress {
