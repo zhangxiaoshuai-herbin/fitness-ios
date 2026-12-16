@@ -123,14 +123,19 @@ final class TrainingFlowTests: XCTestCase {
         if !note.isHittable { app.swipeUp() }
         waitForVisibleAction(note)
         note.tap()
-        XCTAssertTrue(app.navigationBars["示例手记"].waitForExistence(timeout: 10))
+        let detail = app.navigationBars["示例手记"]
+        XCTAssertTrue(detail.waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["鞋尖终于没出画"].exists)
         attachPreview("示例手记详情", in: app)
-        app.navigationBars.buttons.firstMatch.tap()
-        let meal = app.buttons["today.meal"]
-        waitForVisibleAction(meal)
+        detail.buttons.firstMatch.tap()
+        // Verify the pop before waiting on the restored home timeline.
+        // A single accessibility snapshot on a busy simulator can take 15 s.
+        XCTAssertTrue(detail.waitForNonExistence(timeout: 40), "仍停留在示例手记")
+        let meal = app.buttons["today.meal"].firstMatch
+        XCTAssertTrue(meal.waitForExistence(timeout: 30), "返回今天后未找到用餐入口")
+        waitForVisibleAction(meal, timeout: 45)
         meal.tap()
-        XCTAssertTrue(app.navigationBars["今天吃什么"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["今天吃什么"].waitForExistence(timeout: 25))
     }
 
     @MainActor
@@ -600,11 +605,13 @@ final class TrainingFlowTests: XCTestCase {
     }
 
     @MainActor
-    private func waitForVisibleAction(_ element: XCUIElement) {
+    private func waitForVisibleAction(_ element: XCUIElement, timeout: TimeInterval = 30,
+                                      file: StaticString = #filePath, line: UInt = #line) {
         let ready = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == true AND hittable == true AND enabled == true"), object: element
         )
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: timeout), .completed,
+                       "等待控件可点击超时 · \(element)", file: file, line: line)
     }
 
     @MainActor
