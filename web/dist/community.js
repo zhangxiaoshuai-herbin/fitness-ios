@@ -128,10 +128,26 @@ const CommunityHub = (() => {
       (location.protocol==='file:'?'':button('重新连接社区','community-refresh','compact quiet'));
     return '<p class="muted" role="status">正在读取社区笔记…</p>';
   }
+  function publicFields(post,author) {
+    return {id:post.id,author:(author||'训练搭子').trim(),title:post.title,
+      body:post.body,topic:post.topic,image:post.image||''};
+  }
   async function publish(post,author) {
-    const name=(author||data.nickname||'训练搭子').trim();
     if(post.image && post.image.length>506700) throw Error('图片过大，请选择更小的训练照片。');
-    return api('posts','POST',{id:post.id,author:name,title:post.title,body:post.body,topic:post.topic,image:post.image});
+    return api('posts','POST',publicFields(post,author||data.nickname));
+  }
+  // Keep the displayed fields with the actual button. A storage event can
+  // replace data.posts between viewing a local photo and confirming a post.
+  const reviewedNotes=new WeakMap();
+  function stillReviewed(trigger,id){
+    const seen=reviewedNotes.get(trigger);
+    try{
+      const saved=JSON.parse(localStorage.getItem(storageKey)||'{}');
+      const latest=saved.posts?.find(p=>p.id===id);
+      if(seen&&latest&&JSON.stringify(seen)===JSON.stringify(publicFields(latest,saved.nickname)))return seen;
+    }catch{}
+    openDialog('请重新核对手记','<p>本机内容有变化或暂时读不到。没有发布，请关闭后再查看。</p>');
+    return null;
   }
   function toolsFor(post){
     if(post.sample||status!=='ready')return '';
@@ -171,8 +187,13 @@ const CommunityHub = (() => {
     more.onclick=readPage;
     await readPage();
   }
-  function mountComments(post) {
-    if(!post.shared || post.stateLabel || status!=='ready')return;
+  function mountNote(post) {
+    if(!post.shared){
+      const publishButton=dialog.querySelector('[data-action=community-publish]');
+      if(publishButton)reviewedNotes.set(publishButton,publicFields(post,data.nickname));
+      return;
+    }
+    if(post.stateLabel || status!=='ready')return;
     const endpoint='posts/'+post.serverID+'/comments';
     const section=document.createElement('section');
     section.className='comment-thread vspace';
@@ -341,15 +362,21 @@ const CommunityHub = (() => {
       if(action==='blocks'){await showBlocks();return;}
       if(action==='unblock'){await api('blocks/'+id,'DELETE');await load();await showBlocks();return;}
       if(action==='publish'){
-        const post=data.posts.find(p=>p.id===id);
-        if(!post)return;
-        openDialog('发布这篇笔记？','<p>'+(requiresReview?'笔记会先提交审核，通过后对社区用户可见。':'社区用户可查看这篇笔记的昵称、图文和话题。')+'</p>'+
+        const seen=stillReviewed(trigger,id);
+        if(!seen)return;
+        openDialog('发布这篇笔记？','<article class="note-detail vspace"><small>'+escape(seen.author)+' · '+escape(seen.topic)+'</small>'+
+          '<strong>'+escape(seen.title)+'</strong>'+photo(seen)+'<p>'+escape(seen.body)+'</p></article>'+
+          '<p>'+(requiresReview?'审核通过后，社区用户可以看到以上内容。':'社区用户可以看到以上内容。')+'请先裁掉未同意入镜的旁人。</p>'+
           button('确认发布','community-confirm-publish','primary','data-id="'+escape(id)+'"'));
+        reviewedNotes.set(dialog.querySelector('[data-action=community-confirm-publish]'),seen);
         return;
       }
       if(action==='confirm-publish'){
-        const post=data.posts.find(p=>p.id===id);if(!post)return;
-        const result=await publish(post);dialog.close();await load(false,result.state==='pending'||mineOnly);alertText(publishMessage(result));return;
+        const seen=stillReviewed(trigger,id);
+        if(!seen)return;
+        const result=await publish(seen,seen.author);
+        if(dialog.contains(trigger))dialog.close();
+        await load(false,result.state==='pending'||mineOnly);alertText(publishMessage(result));return;
       }
       if(action==='like'){
         const row=rows.find(p=>p.serverID===id);if(!row)return;
@@ -370,6 +397,6 @@ const CommunityHub = (() => {
     } catch(err){alertText(err.message||'操作未完成，请重试。');}
     finally{trigger.disabled=false;}
   });
-  return {ensure,load,info,publish,publishMessage,toolsFor,mountComments,accountView,readAccountData,get requiresReview(){return requiresReview;},get ready(){return status==='ready';},get mineOnly(){return mineOnly;},
+  return {ensure,load,info,publish,publishMessage,toolsFor,mountNote,accountView,readAccountData,get requiresReview(){return requiresReview;},get ready(){return status==='ready';},get mineOnly(){return mineOnly;},
     get rows(){return rows;},get hasMore(){return !!next;}};
 })();

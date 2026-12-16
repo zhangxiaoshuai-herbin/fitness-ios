@@ -75,10 +75,8 @@ try:
         host.locator('#station-open').click()
         host.locator('#station-code svg').wait_for()
         link=host.locator('#station-link').get_attribute('href')
-        import cv2
-        import numpy as np
-        image=cv2.imdecode(np.frombuffer(host.locator('#station-code svg').screenshot(),dtype=np.uint8),cv2.IMREAD_GRAYSCALE)
-        decoded,_,_=cv2.QRCodeDetector().detectAndDecode(image)
+        from station_qr import decode
+        decoded=decode(host.locator('#station-code svg').screenshot())
         assert decoded==link, 'The QR image must decode to the exact one-use invitation'
         assert link.endswith('/legpress') and pick.is_disabled()
         a=page('first')

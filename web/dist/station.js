@@ -76,7 +76,11 @@ const FitnessStation=(()=>{
     const url=new URL(location.href);
     url.hash='pair/'+s.id+'/'+ticket+(s.preset?'/'+s.preset:'');
     const code=qrcode(0,'M');code.addData(url.href);code.make();
-    box.innerHTML=code.createSvgTag({cellSize:5,margin:20,scalable:true});
+    // Give every square the same pixel width and keep a white border on all sides.
+    const side=code.getModuleCount()+10;
+    const cell=Math.max(1,Math.floor(Math.min(320,box.clientWidth||300)/side));
+    box.style.setProperty('--qr-size',(side*cell)+'px');
+    box.innerHTML=code.createSvgTag({cellSize:cell,margin:5*cell,scalable:true});
     link.href=url.href;link.hidden=false;
   }
   async function describe(pc,description){

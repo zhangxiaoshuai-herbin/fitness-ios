@@ -35,11 +35,22 @@ try {
   if(saved?.current===dayKey(dateAt(0)) && Number.isInteger(saved.offset) && saved.offset<=0 && saved.offset>=-10000)reviewWeek=saved.offset;
 } catch {}
 const rotationPlans = ['推训练','拉训练','腿部训练'];
+// Older logs lack withinPlan. A named rotation can still identify those, but
+// deliberately repeating an old workout must never consume a scheduled day.
+function countsForRotation(log) {
+  return rotationPlans.includes(log.name) && workoutPlanStatus(log)!==false;
+}
+function hasScheduledWorkout(logs,plan) {
+  return logs.some(log=>{
+    const planned=workoutPlanStatus(log);
+    return planned===true || (planned===null && log.name===plan);
+  });
+}
 const actualPlan = (index, state=data) => {
   const schedule = i => state.overrides[dayKey(dateAt(i))] ?? state.plan[i];
   const planned = schedule(index);
   if (state.mode==='fixed' || planned==='休息') return planned;
-  const recorded = i => state.logs.find(log=>log.date===dayKey(dateAt(i)) && rotationPlans.includes(log.name));
+  const recorded = i => state.logs.find(log=>log.date===dayKey(dateAt(i)) && countsForRotation(log));
   const completed = recorded(index);
   if (completed) return completed.name;
   if (state.overrides[dayKey(dateAt(index))]) return planned;
@@ -65,11 +76,11 @@ function archiveWeek(next, lastSaved) {
   }
   return {...next,scheduleConfigured:true,weeklySchedules:history};
 }
-function persist(next) {
+function persist(next,{archive=true}={}) {
   try {
     let latest;
     try {latest=JSON.parse(localStorage.getItem(storageKey)||'null');} catch {}
-    const stored=archiveWeek(next,latest);
+    const stored=archive?archiveWeek(next,latest):next;
     localStorage.setItem(storageKey,JSON.stringify(stored)); data=stored; return true;
   }
   catch { alertText('浏览器存储不可用或空间不足，本次修改未保存。'); return false; }
@@ -108,6 +119,7 @@ function weekSummary() {
     planned:weekdays.filter((_,i)=>actualPlan(i)!=='休息').length};
 }
 function workoutPlanStatus(log) {
+  if(log.repeatFrom)return false;
   if(typeof log.withinPlan==='boolean')return log.withinPlan;
   if(Array.isArray(log.planTargets)&&log.planTargets.length)return true;
   return null;
@@ -136,7 +148,9 @@ function weekReview() {
   const days=weekdays.map((label,index)=>{
     const when=dateAt(reviewWeek*7+index), slots=grouped.get(dayKey(when))||[];
     const completed=slots.find(({log})=>workoutPlanStatus(log)===true)?.log;
-    const plan=archive?(completed?.name||archive.titles[index]):reviewWeek===0?(completed?.name||actualPlan(index)):null;
+    // A missed rotation changes the remaining days, never the archived past.
+    const project=reviewWeek===0 && data.mode==='rotation' && index>=dayIndex;
+    const plan=completed?.name || (project?actualPlan(index):archive?archive.titles[index]:reviewWeek===0?actualPlan(index):null);
     const scheduled=!!plan&&plan!=='休息';
     return {label,when,slots,completed,scheduled,plan};
   });
@@ -276,7 +290,23 @@ function showNote(post, returnAction='') {
   openDialog(escape(post.title),returnAction+'<article class="note-detail vspace">'+byline(post)+
     (post.stateLabel?'<small>'+escape(post.stateLabel)+'</small>':'')+photo(post)+'<p>'+escape(post.body)+'</p>'+credit+
     '<div class="actions">'+CommunityHub.toolsFor(post)+'</div></article>');
-  CommunityHub.mountComments(post);
+  if(post.workoutID&&!post.shared&&!nativeCommunity()){
+    const actions=dialog.querySelector('.note-detail .actions');
+    const log=data.logs.find(item=>item.id===post.workoutID);
+    if(log){
+      actions.insertAdjacentHTML('beforeend','<button class="button quiet compact" type="button" data-edit-note>编辑手记</button>');
+      actions.querySelector('[data-edit-note]').onclick=()=>editWorkoutNote(log,post);
+    }
+    actions.insertAdjacentHTML('beforeend','<button class="button quiet compact" type="button" data-remove-note>删除本机手记</button>');
+    actions.querySelector('[data-remove-note]').onclick=()=>{
+      openDialog('删除本机手记？','<p>删除本机的文字和照片。训练记录和已发布的社区笔记都会保留。</p><p role="alert"></p><button type="button" class="button quiet" data-remove-confirm>确认删除</button>');
+      dialog.querySelector('[data-remove-confirm]').onclick=()=>{
+        const error=saveWorkoutNote({id:post.workoutID,previous:post},null);
+        if(error)dialog.querySelector('[role=alert]').textContent=error;
+      };
+    };
+  }
+  CommunityHub.mountNote(post);
 }
 function notePeek(post) {
   return '<button class="note-peek" type="button" data-action="note" data-id="'+escape(post.id)+'">'+photo(post)+
@@ -297,9 +327,13 @@ function homeMeal(){
     (file?'<img src="'+mediaSource(file)+'" alt="'+alt+'，搭配示意">':bowlSketch())+'</a>';
 }
 function showToday() {
-  const plan = actualPlan(dayIndex), log = data.logs.find(item=>item.date===todayKey);
+  const plan = actualPlan(dayIndex), todayLogs = data.logs.filter(item=>item.date===todayKey);
   const active = FitnessWorkout.isActive();
-  const setup=!active&&!data.logs.length&&!data.scheduleConfigured&&!data.plannerPrefs&&!Object.keys(data.overrides||{}).length&&data.mode==='fixed'&&JSON.stringify(data.plan)===JSON.stringify(defaultPlan);
+  const configured=data.scheduleConfigured||data.plannerPrefs||Object.keys(data.overrides||{}).length||data.mode!=='fixed'||JSON.stringify(data.plan)!==JSON.stringify(defaultPlan);
+  const setup=!active&&!data.logs.length&&!configured;
+  const recent=todayLogs[0];
+  const pending=!active && !!recent && configured && plan!=='休息' && !hasScheduledWorkout(todayLogs,plan);
+  const log=pending?null:recent;
   const title = setup?'每周练几天？':active ? FitnessWorkout.name() : log?.name || plan;
   const resting=!active&&!log&&!setup&&plan==='休息';
   const status = setup||resting?'':active?'训练中':log?'今天练完了':'今天练';
@@ -307,19 +341,20 @@ function showToday() {
     button(active?'继续训练':plan==='休息'?'开始自由训练':'开始训练','workout','primary');
   const previous=data.logs[0];
   const detail=setup?'选几天空闲的日子，或<button type="button" class="custom-link" data-action="plan">自己排课</button>。':active?escape(FitnessWorkout.resumeSummary()):log?(log.sets?['完成 '+log.sets+' 组',log.total?log.total+' 次':'',log.seconds?log.seconds+' 秒':'',log.minutes?log.minutes+' 分钟':''].filter(Boolean).map(escape).join(' · '):'录像已保存。'):plan==='休息'?'今天没排训练，给自己放个假。':
-    previous&&previous.sets?'上次练了 '+previous.sets+' 组。':'先从第一个动作开始。';
+    pending?'今天已练 '+todayLogs.length+' 场，计划还没练。':previous&&previous.sets?'上次练了 '+previous.sets+' 组。':'先从第一个动作开始。';
   const summary=weekSummary();
+  const previews=data.posts.filter(item=>!item.workoutID);
   return '<div class="home"><div class="home-heading"><h1>今天</h1><time>'+shortDate(dateAt(dayIndex))+'</time><div class="weekly-count"><small>本周已练</small><strong>'+summary.days+' 天</strong></div></div>'+week(false)+
     '<section class="today-hero" data-moment="'+(resting?'rest':active?'active':log?'finished':'plan')+'">'+(resting?restSketch():'')+'<div class="hero-inner">'+(status?'<span class="label">'+status+'</span>':'')+'<h2>'+escape(title)+'</h2><p>'+detail+'</p><div class="actions">'+action+
-    (!active&&log?button('再练一场','workout','quiet'):'')+'</div></div></section>'+
+    (pending?button('查看训练报告','report','quiet',reportTarget(recent,data.logs.indexOf(recent))):!active&&log?button('再练一场','workout','quiet'):'')+'</div></div></section>'+
     '<aside class="home-aside">'+homeMeal()+'</aside>'+
-    '<section class="home-community"><div class="section-heading"><h2>训练手记'+penLine()+'</h2><a class="notes-link" href="#feed">'+(!data.posts.length&&!CommunityHub.rows.length?'示例手记':'去社区')+' <span aria-hidden="true">↗</span></a></div><div class="home-notes">'+
-    [...data.posts,...CommunityHub.rows,...samplePosts].slice(0,4).map(notePeek).join('')+'</div></section></div>';
+    '<section class="home-community"><div class="section-heading"><h2>训练手记'+penLine()+'</h2><a class="notes-link" href="#feed">'+(!previews.length&&!CommunityHub.rows.length?'示例手记':'去社区')+' <span aria-hidden="true">↗</span></a></div><div class="home-notes">'+
+    [...previews,...CommunityHub.rows,...samplePosts].slice(0,4).map(notePeek).join('')+'</div></section></div>';
 }
 function showTrain() {
   const plan = actualPlan(activeDay);
   const logs = data.logs.filter(item=>item.date===dayKey(dateAt(activeDay)));
-  const canMove = activeDay===dayIndex && !logs.length && !FitnessWorkout.isActive() && plan!=='休息' &&
+  const canMove = activeDay===dayIndex && !hasScheduledWorkout(logs,plan) && !FitnessWorkout.isActive() && plan!=='休息' &&
     weekdays.some((_,i)=>i>dayIndex && actualPlan(i)==='休息');
   const routine=WeekPlanner.details(activeDay);
   return head('训练计划','',button('生成计划','suggest-week','primary'))+
@@ -474,7 +509,7 @@ function showProfile() {
     '<section class="profile-summary panel"><div class="member-identity"><span class="member-avatar" aria-hidden="true">'+escape(Array.from(data.nickname||'我')[0])+'</span><div><small>我的训练手帐</small><h2>'+escape(data.nickname||'我的健身日历')+'</h2></div>'+
     button('改昵称','nickname','quiet compact edit-name')+'</div><div class="profile-week"><small>训练周历</small><h2>本周已练 '+summary.days+' 天</h2><p>计划 '+summary.planned+' 天 · '+(latest?'最近一次 '+escape(latest.name):'完成训练后会在日历上点亮当天')+'</p></div>'+week(false)+'</section>'+snippet+
     '<section class="panel vspace"><h2>训练记录</h2><div class="stats"><div class="stat"><b>'+data.logs.length+'</b><small>次训练</small></div><div class="stat"><b>'+totalSets+'</b><small>累计完成组数</small></div></div>'+
-    (data.logs.length?'<div class="training-list">'+data.logs.map((log,i)=>'<button class="training-item" type="button" data-action="report" '+reportTarget(log,i)+'><span class="shortcut-copy"><strong>'+escape(log.name)+'</strong><small>'+escape(log.date)+' · '+log.sets+' 组</small></span><span class="menu-chevron" aria-hidden="true">›</span></button>').join('')+'</div>':'<p class="muted">完成第一场训练后，在这里回看报告。</p>')+'</section>'+
+    (data.logs.length?'<div class="training-list">'+data.logs.map((log,i)=>'<button class="training-item" type="button" data-action="report" '+reportTarget(log,i)+'><span class="shortcut-copy"><strong>'+escape(log.name)+'</strong><small>'+escape(log.date)+' · '+log.sets+' 组</small></span><span class="menu-chevron" aria-hidden="true">›</span></button>').join('')+'</div>':'<p class="muted">完成第一场训练后，在这里回看报告。</p><a class="sample-report-link" href="#result?example=upper">先看一份示例报告</a>')+'</section>'+
     '<div id="all-local-clips"></div><div class="section-heading"><h2>个人设置</h2></div><button type="button" class="home-shortcut" data-action="body-profile"><span class="shortcut-copy"><strong>身体资料与高碳日</strong><small>管理身高、体重和饮食安排</small></span><span class="menu-chevron" aria-hidden="true">›</span></button><button type="button" class="home-shortcut" data-action="merchant"><span class="shortcut-icon">'+icon('meals')+'</span><span class="shortcut-copy"><strong>关联点餐商家</strong><small>为常吃的餐品添加店铺链接</small></span><span class="menu-chevron" aria-hidden="true">›</span></button>';
 }
 
@@ -596,24 +631,72 @@ async function prepareJournal(trigger) {
   finally {trigger.disabled=false;}
 }
 
-function postDialog(seed=null){
+const sampleWorkoutNote=samplePosts.find(item=>item.id==='sample-3');
+function workoutJournal(log,example=false){
+  if(!example&&(!log.id || !data.logs.includes(log) || nativeCommunity()))return '';
+  const post=example?sampleWorkoutNote:data.posts.find(p=>p.workoutID===log.id);
+  const pen='<svg viewBox="0 0 29 26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20.4l1.3-5L18 2q2-1.5 4 1t.4 3.5L8 19.8l-5 .6Zm12-15 4.4 4M3 24c7-1 16-2 23-1"/></svg>';
+  return '<section class="report-journal">'+(post?
+    '<button type="button" class="journal-leaf" '+(example?'data-action="sample-report-note"':'data-action="note" data-id="'+escape(post.id)+'"')+'>'+
+      '<small>'+(example?'示例手记 · '+escape(post.name):'我的手记 · 本机')+'</small>'+photo(post)+
+      '<strong>'+escape(post.title)+'</strong><span>'+escape(post.body)+'</span></button>':
+    '<button type="button" class="journal-invite" data-action="write-workout-note">'+pen+'写训练手记<small>照片和文字先存本机</small></button>')+'</section>';
+}
+
+// A report note belongs to this browser. Community publishing uses a separate
+// confirmation and an allow-list of public fields, never the originating log.
+function editWorkoutNote(log,previous=null){
+  if(!log?.id || nativeCommunity())return;
+  postDialog(null,{id:log.id,previous:previous||null});
+}
+
+function saveWorkoutNote(binding,post){
+  let latest;
+  try {latest={...defaults,...JSON.parse(localStorage.getItem(storageKey)||'{}')};}
+  catch {return '读不到本机记录，请先保留这段文字。';}
+  if(!Array.isArray(latest.posts)||!Array.isArray(latest.logs))return '读不到本机记录。';
+  const found=latest.posts.find(p=>p.workoutID===binding.id)||null;
+  if(JSON.stringify(found)!==JSON.stringify(binding.previous))return '手记在别处改过了。请保留文字，关闭后再核对。';
+  if(post&&!latest.logs.some(item=>item.id===binding.id))return '找不到原训练，请先保留这段文字。';
+  const posts=latest.posts.filter(item=>item!==found);
+  if(post)posts.unshift({...post,workoutID:binding.id});
+  if(!persist({...latest,posts},{archive:false}))return '空间不足或浏览器没能保存，请保留原文。';
+  dialog.close();render();alertText(post?'手记已存到本机':'本机手记已删除');
+  return '';
+}
+
+function postDialog(seed=null,local=null){
   const embedded=!!nativeCommunity();
   if(embedded && !CommunityHub.ready){alertText('请先连接社区。');return;}
-  const visibility=embedded?'<input type="hidden" name="audience" value="shared"><p class="muted">有社区访问权限的人可以看到发布的图文及昵称。</p>':
+  const visibility=local?'<small>仅保存在本机。要分享时，在社区的「本机手记」里单独发布。</small>':embedded?'<input type="hidden" name="audience" value="shared"><p class="muted">有社区访问权限的人可以看到发布的图文及昵称。</p>':
     CommunityHub.ready?'<label>谁可以看<select name="audience"><option value="local">仅本机</option><option value="shared">有社区访问权限的人</option></select></label>':'';
   const byline=embedded?'<label>社区昵称<input name="author" maxlength="16" required></label>':'';
   const workout=seed?.workout?'<label class="checkline"><input type="checkbox" name="includeWorkout"> 附上训练卡 · '+escape(seed.workout)+'</label>':'';
-  const attachment=seed?.jpeg?'<div class="journal-attachment"><img alt="待发布的训练照片"><button type="button" class="button quiet compact">移除这张照片</button></div>':'';
-  openDialog('写训练笔记',form('post',byline+'<label>标题<input name="title" maxlength="46" required placeholder="一句话记录今天"></label>'+attachment+'<label>图片（可选）<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label><label>正文<textarea name="body" maxlength="500" placeholder="今天练了什么，吃了什么？"></textarea></label>'+workout+'<label>话题'+select('topic',['训练日常','饮食记录','动作笔记'],'训练日常')+'</label>'+visibility+'<p class="muted">分享前，请裁掉未同意入镜的旁人。'+(CommunityHub.requiresReview?'社区投稿审核通过后公开。':'')+'</p><p hidden role="alert" class="post-error"></p>',embedded?'发布到社区':'保存到本机'));
+  const attachment=(seed?.jpeg||local?.previous?.image)?'<div class="journal-attachment"><img alt="手记中的照片"><button type="button" class="button quiet compact">移除这张照片</button></div>':'';
+  const privacy=local?'':'<p class="muted">分享前，请裁掉未同意入镜的旁人。'+(CommunityHub.requiresReview?'社区投稿审核通过后公开。':'')+'</p>';
+  openDialog(local?(local.previous?'编辑训练手记':'写训练手记'):'写训练笔记',form('post',byline+'<label>标题<input name="title" maxlength="46" required placeholder="一句话记录今天"></label>'+attachment+'<label>图片（可选）<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label><label>正文<textarea name="body" maxlength="500" placeholder="今天练了什么，吃了什么？"></textarea></label>'+workout+'<label>话题'+select('topic',['训练日常','饮食记录','动作笔记'],'训练日常')+'</label>'+visibility+privacy+'<p hidden role="alert" class="post-error"></p>',embedded?'发布到社区':'保存到本机'));
   const editor=dialog.querySelector('form');
-  editor.dataset.postId=seed?.id || crypto.randomUUID();
+  editor.dataset.postId=local?.previous?.id || seed?.id || crypto.randomUUID();
+  if(local){
+    editor.localWorkout=local;
+    const old=local.previous;
+    editor.elements.title.placeholder='给这次训练起个小标题';
+    editor.elements.body.placeholder='有什么想提醒下次的自己？';
+    editor.elements.body.rows=3;
+    editor.elements.title.value=old?.title||'';
+    editor.elements.body.value=old?.body||'';
+    editor.elements.topic.value=old?.topic||'训练日常';
+    if(!old?.image)return;
+  }
   if(embedded)editor.elements.author.value=data.nickname||'训练搭子';
-  if(!seed)return;
-  editor.elements.body.value=seed.body||'';
-  editor.elements.title.value=(seed.body||seed.workout||'训练日常').split('\n')[0].slice(0,46);
-  editor.journalWorkout=seed.workout||'';
-  if(!seed.jpeg)return;
-  const original='data:image/jpeg;base64,'+seed.jpeg;
+  if(!local){
+    if(!seed)return;
+    editor.elements.body.value=seed.body||'';
+    editor.elements.title.value=(seed.body||seed.workout||'训练日常').split('\n')[0].slice(0,46);
+    editor.journalWorkout=seed.workout||'';
+    if(!seed.jpeg)return;
+  }
+  const original=local?local.previous.image:'data:image/jpeg;base64,'+seed.jpeg;
   const attachmentView=editor.querySelector('.journal-attachment');
   attachmentView.querySelector('img').src=original;
   editor.journalPhoto=original;
@@ -656,6 +739,7 @@ document.addEventListener('click',event=>{
   }
   if(action==='exercise'){exerciseDialog(Number(trigger.dataset.exercise));return;}
   if(action==='movement-library'){openMovementLibrary();return;}
+  if(action==='sample-report-note'){showNote(sampleWorkoutNote);return;}
   if(action==='note'){noteDialog(trigger.dataset.id);return;}
   if(action==='close'){dialog.close();return;}
   if(action==='day'){activeDay=Number(trigger.dataset.day);render();return;}
@@ -794,13 +878,19 @@ document.addEventListener('submit',async event=>{
     submit.disabled=true;
     try {
       let file=source.get('photo');
-      if(!file?.size && editor.journalPhoto){
+      if(!file?.size && editor.journalPhoto && !editor.localWorkout){
         const raw=atob(editor.journalPhoto.split(',')[1]);
         file=new File([Uint8Array.from(raw,c=>c.charCodeAt(0))],'训练照片.jpg',{type:'image/jpeg'});
       }
-      const image=await compressImage(file);
+      const image=editor.localWorkout && !file?.size ? editor.journalPhoto||'' : await compressImage(file);
       if(!dialog.open||!submit.isConnected) return;
       const post={id:event.target.dataset.postId,title,body,image,topic:source.get('topic'),name:'我',createdAt:new Date().toISOString()};
+      if(editor.localWorkout){
+        post.createdAt=editor.localWorkout.previous?.createdAt||post.createdAt;
+        const error=saveWorkoutNote(editor.localWorkout,post);
+        if(error)showFailure(error);
+        return;
+      }
       topic='全部';
       if(source.get('audience')==='shared'){
         const author=source.has('author')?String(source.get('author')).trim():undefined;

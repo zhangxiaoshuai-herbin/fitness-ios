@@ -74,6 +74,9 @@ const FitnessWorkout = (() => {
     return draft;
   }
 
+  const refreshAfterEdit=()=>{
+    if(!dialog.open && ['today','feed','result','profile','week-review','train'].includes(page()))render();
+  };
   window.addEventListener('storage',event=>{
     if(event.key!==draftKey && event.key!==storageKey && event.key!==null) return;
     if(event.key===storageKey || event.key===null) {
@@ -82,8 +85,11 @@ const FitnessWorkout = (() => {
     const before=draftSnapshot;
     try { draftSnapshot=localStorage.getItem(draftKey); } catch { return; }
     if (before!==draftSnapshot || draft===undefined) draft=decodeDraft(draftSnapshot);
+    if(dialog.open && event.key!==draftKey){
+      dialog.addEventListener('close',refreshAfterEdit,{once:true});
+    }
     if ((page()==='workout' && before!==draftSnapshot) || (page()==='today' && !dialog.open) ||
-        (['result','profile','week-review','train'].includes(page()) && !dialog.open && event.key!==draftKey)) render();
+        (['result','profile','week-review','train','feed'].includes(page()) && !dialog.open && event.key!==draftKey)) render();
   });
 
   const catalog=()=>availableMovements().map(m=>({...m,...exercises.find(ex=>ex.name===m.name)}));
@@ -191,7 +197,7 @@ const FitnessWorkout = (() => {
     const name=plan || actualPlan(dayIndex);
     const targets=firstName?null:WeekPlanner.details(dayIndex)?.entries;
     const withinPlan=!firstName && name!=='休息' && name!=='自由训练' &&
-      !data.logs.some(log=>log.date===todayKey && workoutPlanStatus(log)===true);
+      !hasScheduledWorkout(data.logs.filter(log=>log.date===todayKey),name);
     const entries=targets?.length?targets.map(e=>({...e,sets:'0',kg:''})):[entryFor(firstName||exercises[0].name)];
     saveNewDraft(name==='休息'?'自由训练':name,entries,{
       fromPlan:!!targets?.length,withinPlan,
@@ -319,6 +325,40 @@ const FitnessWorkout = (() => {
       (unitFor(entry.name)!=='次'||entry.kg==null||entry.kg===''||(Number.isFinite(Number(entry.kg))&&Number(entry.kg)>=0&&Number(entry.kg)<=1000));
   }
 
+  // IndexedDB can remain blocked by a browser process or another tab. It must
+  // not hold the manual log hostage or leave a video-only submit stuck forever.
+  async function countClips(id) {
+    let timer;
+    try {
+      const count=await Promise.race([
+        FitnessClips.count(id),
+        new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('读取录像超时')),5000);})
+      ]);
+      if(!Number.isSafeInteger(count) || count<0)throw new Error('读取录像失败');
+      return count;
+    } finally {clearTimeout(timer);}
+  }
+
+  async function reconcileClipCount(id,finishedAt) {
+    try {
+      const count=await countClips(id);
+      // A user may already be correcting sets or working in a second tab.
+      // Only update this log's count and never recreate a removed workout.
+      const latest=JSON.parse(localStorage.getItem(storageKey)||'null');
+      const saved=latest?.logs?.find(item=>item.id===id && item.finishedAt===finishedAt);
+      if(!saved || (saved.capturedClips||0)===count)return;
+      const updated={...saved};
+      if(count)updated.capturedClips=count;
+      else delete updated.capturedClips;
+      const logs=latest.logs.map(item=>item===saved?updated:item);
+      if(!persist({...defaults,...latest,logs},{archive:false}))return;
+      if(page()==='result' && selectedResult?.id===id && !dialog.open)render();
+    } catch {
+      // Manual entries are already saved. The report reads playable originals
+      // independently and can still show them when the video store recovers.
+    }
+  }
+
   function mount() {
     const form=document.querySelector('#workout-entry');
     if (!form || !current()) return;
@@ -341,15 +381,17 @@ const FitnessWorkout = (() => {
       return !!draft?.entries.some(e=>Number(e.sets)>0 && !e.untouched);
     }
     function updateVideoFinish(){
-      videoFinish.hidden=videoFinish.disabled=!clipCount || manualEntries();
+      videoFinish.hidden=!clipCount || manualEntries();
+      videoFinish.disabled=finishing || videoFinish.hidden;
     }
     function refreshClips(){
       const id=current()?.id;
       if(!form.isConnected || !id)return;
-      FitnessClips.count(id).then(count=>{
+      countClips(id).then(count=>{
         if(form.isConnected && current()?.id===id){clipCount=count;updateVideoFinish();}
-      }).catch(()=>{clipCount=0;updateVideoFinish();});
+      }).catch(()=>{if(form.isConnected && current()?.id===id)updateVideoFinish();});
     }
+    form.addEventListener('fitness-refresh-clips',refreshClips);
     refreshClips();
     document.getElementById('discard-workout').onclick=()=>{
       const id=draft.id;
@@ -507,12 +549,13 @@ const FitnessWorkout = (() => {
       if (!sync()) return;
       const videoOnly=event.submitter===videoFinish;
       const pending=draft.entries.filter(e=>e.pendingSet);
-      if(!videoOnly && !finishRecordedOnly && pending.length){
+      if(!finishRecordedOnly && pending.length){
         const first=pending[0], snapshot=draftSnapshot;
         openDialog('还有未确认的组','<p>'+escape(first.name)+'有已填写但尚未记下的一组。'+
           (pending.length>1?'另有 '+(pending.length-1)+' 处待确认。':'')+'</p><div class="actions">'+
           '<button type="button" id="resume-pending-set" class="button primary">回到待记的一组</button>'+
-          (manualEntries()?'<button type="button" id="finish-recorded-sets" class="button quiet">仅保存已记组</button>':'')+'</div>');
+          (videoOnly?'<button type="button" id="finish-recorded-sets" class="button quiet">放弃待记内容，仅保存录像</button>':
+            manualEntries()?'<button type="button" id="finish-recorded-sets" class="button quiet">仅保存已记组</button>':'')+'</div>');
         const stillCurrent=()=>form.isConnected && draftSnapshot===snapshot && draft.entries.includes(first);
         dialog.querySelector('#resume-pending-set').onclick=()=>{
           dialog.close();
@@ -525,20 +568,30 @@ const FitnessWorkout = (() => {
           dialog.close();
           if(!stillCurrent())return;
           finishRecordedOnly=true;
-          form.requestSubmit();
-          finishRecordedOnly=false;
+          try {
+            if(videoOnly)form.requestSubmit(videoFinish);
+            else form.requestSubmit();
+          } finally {finishRecordedOnly=false;}
         };
         return;
       }
       if(videoOnly && manualEntries())return;
-      const id=draft.id, snapshot=draftSnapshot;
-      let savedClips=0;
-      finishing=true;
-      try {savedClips=await FitnessClips.count(id);}
-      catch {
-        // Losing the browser video store must not prevent saving manual sets.
-        if(videoOnly){alertText('暂时无法读取录像，请稍后重试。');return;}
-      } finally {finishing=false;}
+      const id=draft.id, snapshot=draftSnapshot, finish=new Date();
+      let savedClips=clipCount;
+      if(videoOnly){
+        finishing=true;
+        videoFinish.textContent='正在确认录像…';
+        updateVideoFinish();
+        try {savedClips=await countClips(id);}
+        catch {
+          if(form.isConnected && current()?.id===id)alertText('暂时无法读取录像，训练进度已保留，请稍后重试。');
+          return;
+        } finally {
+          finishing=false;
+          videoFinish.textContent='仅用录像完成';
+          updateVideoFinish();
+        }
+      }
       if(!form.isConnected || current()?.id!==id || draftSnapshot!==snapshot || (videoOnly && manualEntries()))return;
       if(videoOnly && !savedClips){alertText('请先保存至少一段本次训练录像。');refreshClips();return;}
       try { data={...defaults,...JSON.parse(localStorage.getItem(storageKey)||'{}')}; } catch {}
@@ -557,8 +610,9 @@ const FitnessWorkout = (() => {
         name:entry.name, sets:Number(entry.sets), amount:Number(entry.amount), unit:unitFor(entry.name),
         kg:unitFor(entry.name)==='次' && entry.kg!=null && entry.kg!==''?Number(entry.kg):null
       }));
-      const finish=new Date();
+      const started=typeof draft.startedAt==='string'?Date.parse(draft.startedAt):NaN;
       const log={id:draft.id,name:draft.name,date:draft.date,finishedAt:finish.toISOString(),
+        ...(Number.isFinite(started) && started<=finish.getTime()?{startedAt:new Date(started).toISOString()}:{}),
         remainingMeals:MealDiary.remaining(finish),exercise:entries.map(entry=>entry.name).join('、'),
         ...workoutTotals(entries),entries,
         ...(typeof draft.withinPlan==='boolean'?{withinPlan:draft.withinPlan}:{}),
@@ -567,8 +621,8 @@ const FitnessWorkout = (() => {
         ...(draft.repeatFrom?{repeatFrom:draft.repeatFrom}:{})};
       const savedLog=data.logs.find(item=>item.id===log.id);
       if (!savedLog) {
-        const alreadyCounted=data.logs.some(item=>item.date===log.date && rotationPlans.includes(item.name));
-        const advance=!draft.repeatFrom && data.mode==='rotation' && log.date===todayKey && rotationPlans.includes(log.name) &&
+        const alreadyCounted=data.logs.some(item=>item.date===log.date && countsForRotation(item));
+        const advance=data.mode==='rotation' && log.date===todayKey && countsForRotation(log) &&
           log.name===actualPlan(dayIndex) && !alreadyCounted;
         const rotation=advance ? (data.rotation+1)%3 : data.rotation;
         if (!persist({...data,logs:[log,...data.logs],rotation})) return;
@@ -576,6 +630,7 @@ const FitnessWorkout = (() => {
       draft=null;
       save(draftKey,null);
       showResult(savedLog || log,'today',true);
+      if(!savedLog && !videoOnly)void reconcileClipCount(id,log.finishedAt);
     };
   }
 
@@ -650,7 +705,7 @@ const FitnessWorkout = (() => {
   function priorLogs(log,history) {
     const end=Date.parse(log.finishedAt), day=localDay(log.date);
     return history.filter(item=>{
-      if(!item || item.id===log.id)return false;
+      if(!item || item===log || (log.id && item.id===log.id))return false;
       const finished=Date.parse(item.finishedAt);
       return Number.isFinite(end) && Number.isFinite(finished) ? finished<end : localDay(item.date)<day;
     }).sort((a,b)=>logTimestamp(b)-logTimestamp(a));
@@ -738,25 +793,32 @@ const FitnessWorkout = (() => {
 
   function planProgress(target,actual) {
     const recorded=Math.min(target.sets,actual?.sets||0);
-    let met=0, missingWeight=0, index=0;
+    let met=0,missingWeight=0,index=0,consumed=0,firstGap='',missingIndex=0;
     const groups=actual?.groups||[];
     let remaining=groups[0]?.sets||0;
     for(const plan of target.groups) {
       for(let wanted=plan.sets;wanted>0 && index<groups.length;){
-        const group=groups[index], count=Math.min(wanted,remaining);
-        if(group.amount>=plan.amount){
-          if(target.unit!=='次'||!(plan.kg>0)||group.kg>=plan.kg)met+=count;
-          else if(group.kg==null)missingWeight+=count;
-        }
+        const group=groups[index],count=Math.min(wanted,remaining);
+        const which='第 '+(consumed+1)+' 组';
+        if(group.amount<plan.amount){
+          firstGap ||= which+'记录了 '+group.amount+' '+target.unit+'，目标是 '+plan.amount+' '+target.unit+'。';
+        } else if(target.unit!=='次'||!(plan.kg>0)||group.kg>=plan.kg)met+=count;
+        else if(group.kg==null){missingWeight+=count;missingIndex ||= consumed+1;}
+        else firstGap ||= which+'记录了 '+group.kg+' kg，目标是 '+plan.kg+' kg。';
+        consumed+=count;
         wanted-=count;
         remaining-=count;
         if(remaining===0)remaining=groups[++index]?.sets||0;
       }
     }
-    return {planned:target.sets,recorded,met,missingWeight};
+    return {planned:target.sets,recorded,met,missingWeight,firstGap,missingIndex};
   }
 
-  const progressLabel=progress=>progress.met+' / '+progress.planned+' 组达到目标';
+  function progressLabel(p) {
+    return [[p.met,'达标'],[p.recorded-p.met-p.missingWeight,'低于目标'],
+      [p.missingWeight,'未填重量'],[p.planned-p.recorded,'没记']]
+      .filter(([count])=>count>0).map(([count,label])=>count+' 组'+label).join(' · ');
+  }
 
   function reviewFor(log,history) {
     const actual=doses(log.entries), targets=doses(log.planTargets);
@@ -765,7 +827,7 @@ const FitnessWorkout = (() => {
     for(const old of priorLogs(log,history)){
       if(prior.size===keys.size)break;
       for(const [key,dose] of doses(old.entries))
-        if(keys.has(key) && !prior.has(key))prior.set(key,{dose,date:old.date});
+        if(keys.has(key) && !prior.has(key))prior.set(key,{dose,date:Number.isFinite(Date.parse(old.finishedAt))?dayKey(new Date(old.finishedAt)):old.date});
     }
     const rows=Array.from(keys,key=>{
       const done=actual.get(key),target=targets.get(key),entry=done||target;
@@ -784,19 +846,148 @@ const FitnessWorkout = (() => {
     let next='';
     if(missed){
       const outcome=missed.progress;
-      if(!outcome.recorded)next=missed.name+(log.repeatFrom?'参考 ':'原定 ')+doseLabel(missed.target,missed.unit)+'，本次没有手动记组。';
-      else if(outcome.missingWeight)next=missed.name+'有 '+outcome.missingWeight+' 组未填目标要求的重量，下次记组时也填上重量。';
-      else next=missed.name+'本次'+progressLabel(outcome)+'。下次开练前，可核对这项的每组目标。';
+      if(!outcome.recorded)next=missed.name+(log.repeatFrom?'参考 ':'原定 ')+doseLabel(missed.target,missed.unit)+'，本次没有记组。';
+      else if(outcome.missingWeight)next=missed.name+'第 '+outcome.missingIndex+' 组没填重量。还记得的话，可以在逐组记录里补上。';
+      else if(outcome.firstGap)next=missed.name+outcome.firstGap;
+      else next=missed.name+'记了 '+outcome.recorded+' 组，还有 '+(outcome.planned-outcome.recorded)+' 组没记。可以先核对记录。';
     }
     else if(first)next='下次练'+first.name+'时，可用本次的 '+doseLabel(first.actual,first.unit)+' 作对照。';
     return {rows,next,progress};
+  }
+
+  function unrecordedTargets(log) {
+    if (!log.id || !Array.isArray(log.planTargets) || !log.planTargets.length) return null;
+    const matches = new Map(availableMovements().map(move=>[movementNameKey(move.name),move]));
+    const plan = [];
+    for (const goal of log.planTargets) {
+      if (typeof goal?.name !== 'string') return null;
+      const move = matches.get(movementNameKey(goal.name));
+      if (!move || move.unit !== goal.unit) return null;
+      plan.push({...goal,name:move.name});
+    }
+    const targets = repeatTargets({entries:plan});
+    if (!targets) return null;
+    // One recorded set occupies one slot even if its load or amount was lower.
+    // Keep separate targets for the same movement in their original order.
+    const counts = new Map([...doses(log.entries)].map(([key,d])=>[key,d.sets]));
+    const remaining = [];
+    for (const target of targets) {
+      const key = JSON.stringify([movementNameKey(target.name),target.unit]);
+      const saved = counts.get(key)||0;
+      const used = Math.min(target.sets,saved);
+      counts.set(key,saved-used);
+      if (target.sets>used) remaining.push({...target,sets:target.sets-used});
+    }
+    return remaining.length ? remaining : null;
+  }
+
+  function previewUnrecorded(log,example=false) {
+    const targets = unrecordedTargets(log);
+    if (!targets) { render();return; }
+    const snapshot = item=>JSON.stringify([item.id,item.date,item.name,item.planTargets,item.entries]);
+    const expected = snapshot(log);
+    const details = targets.map(e=>'<li><b>'+escape(e.name)+'</b><span>'+e.sets+' 组 × '+e.amount+' '+escape(e.unit)+
+      (e.kg!=null?' · '+e.kg+' kg':'')+'</span></li>').join('');
+    const count=targets.reduce((sum,item)=>sum+Number(item.sets),0);
+    openDialog('这几组还没记','<div class="remaining-preview"><p>已经练过了？先回报告核对一下。想改天练，可以只带上这几组。</p>'+
+      '<ul>'+details+'</ul><p role="status"></p>'+
+      (example?'<small>这是示例。查看自己的报告时，可以从这里单独开一场训练。</small>':current()?'<p>你还有一场训练没结束。先回首页接着练，结束后可以再来。</p>':
+        '<button type="button" class="button primary" id="start-remaining">另开一场练这 '+count+' 组</button>'+
+        '<small>从零开始记，原报告和排课不变。</small>')+'</div>');
+    const start=dialog.querySelector('#start-remaining');
+    if(!start)return;
+    start.onclick=()=>{
+      const status=dialog.querySelector('.remaining-preview [role=status]');
+      if(!status||!dialog.open||page()!=='result'||selectedResult?.id!==log.id)return;
+      let latest;
+      try {latest=JSON.parse(localStorage.getItem(storageKey)||'{}').logs?.find(item=>item.id===log.id);}
+      catch {status.textContent='暂时读不到原记录，请稍后再试。';return;}
+      if(!latest || snapshot(latest)!==expected ||
+         JSON.stringify(unrecordedTargets(latest))!==JSON.stringify(targets) || current()){
+        status.textContent='记录刚刚变了，请关闭后重新核对。';
+        start.disabled=true;return;
+      }
+      const entries=targets.map((target,targetIndex)=>({...target,targetIndex,sets:'0',kg:target.kg??''}));
+      const title=String(log.name||'训练').trim();
+      const name=title.endsWith(' · 未记组') ? title : title+' · 未记组';
+      if(saveNewDraft(name,entries,{withinPlan:false,planTargets:targets,
+          repeatFrom:{id:log.id,date:log.date,unrecorded:true}})) dialog.close();
+      else {status.textContent='已有训练进度，已保留原记录。';start.disabled=true;}
+    };
+  }
+
+  function spanText(log) {
+    const start=Date.parse(log.startedAt),finish=Date.parse(log.finishedAt),seconds=(finish-start)/1000;
+    if(!Number.isFinite(seconds)||seconds<=0)return '';
+    if(seconds>=86400)return '跨日记录，'+dayKey(new Date(finish))+' 结束';
+    const cross=dayKey(new Date(start))!==dayKey(new Date(finish));
+    const at=ms=>new Date(ms).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+    const length=seconds<60?'不到 1 分钟':timeLabel(Math.floor(seconds/60)*60).replace(/分$/,'分钟');
+    return at(start)+' – '+(cross?'次日 ':'')+at(finish)+' · '+length+'（含中途休息）';
+  }
+
+  function timeLabel(seconds) {
+    return [[Math.floor(seconds/3600),'小时'],[Math.floor(seconds/60)%60,'分'],[seconds%60,'秒']]
+      .filter(([n])=>n>0).map(([n,unit])=>n+' '+unit).join(' ');
+  }
+
+  function compareDose(row) {
+    const now=row.actual,old=row.prior?.dose;
+    if(!now||!old)return '';
+    const change=now.sets-old.sets;
+    if(change)return '比上次'+(change>0?'多':'少')+'记了 '+Math.abs(change)+' 组';
+    const both='同为 '+now.sets+' 组 · ';
+    let note='';
+    if(row.unit==='次'){
+      if(!now.loads.length&&!old.loads.length)note=' · 两次都未填重量';
+      else if(now.partial||old.partial)return both+'重量记录不全，暂不比较次数';
+      else if(new Set(now.loads).size>1||new Set(old.loads).size>1)return both+'有不同重量的组，建议逐组对照';
+      else if(now.loads[0]!==old.loads[0])return both+'两次负重不同，暂不比较次数';
+    }
+    const delta=now.total-old.total;
+    return both+(delta?'比上次'+(delta>0?'多':'少')+' '+Math.abs(delta):'与上次一样，共 '+now.total)+' '+row.unit+note;
+  }
+
+  function outcomePanel(log,p) {
+    if(!p.planned)return '';
+    const missing=p.planned-p.recorded;
+    const parts=[['达到目标',p.met,'met'],['未达目标',p.recorded-p.met-p.missingWeight,'short'],
+      ['缺重量',p.missingWeight,'unclear'],['未记',missing,'missing']].filter(part=>part[1]>0);
+    const bars=parts.map(([,value,color])=>'<i class="'+color+'" style="flex:'+value+'"></i>').join('');
+    const legend=parts.map(([name,value,color])=>'<span class="'+color+'">'+name+' '+value+' 组</span>').join('');
+    return '<section class="outcome-card"><div class="outcome-title"><h2>'+(log.repeatFrom?'对照参考记录':'对照开练时的计划')+
+      '</h2><span>已记 '+p.recorded+' / '+p.planned+' 组</span></div><div aria-hidden="true" class="outcome-line">'+bars+
+      '</div><div class="outcome-legend">'+legend+'</div>'+
+      (missing&&unrecordedTargets(log)?button('看看没记的 '+missing+' 组','preview-remaining','quiet compact'):'')+'</section>';
   }
 
   function reportOrigin(value){
     return ['profile','train','today','week-review'].includes(value)?value:'today';
   }
 
+  // Demo data is never merged into the user's state. Its route ignores all
+  // private log IDs, movement history, corrections, drafts and video stores.
+  const sampleURL='#result?example=upper';
+  function sampleReport() {
+    const bench=(sets,amount)=>({name:'杠铃卧推',unit:'次',sets,amount,kg:40});
+    const row=(sets,kg)=>({name:'坐姿绳索划船',unit:'次',sets,amount:10,kg});
+    const hold={name:'平板支撑',unit:'秒',sets:1,amount:40};
+    const entries=[bench(1,8),bench(1,7),row(1,null),hold];
+    const date='2026-12-15';
+    return {
+      log:{id:'example-upper',name:'上肢力量',date,entries,...workoutTotals(entries),
+        startedAt:date+'T18:24:00',finishedAt:date+'T19:06:00',
+        planTargets:[bench(3,8),row(2,35),hold]},
+      history:[{date:'2026-12-12',entries:[bench(1,7),bench(1,6)]}]
+    };
+  }
+
   function result() {
+    if(location.hash===sampleURL) {
+      selectedResult=null;
+      const demo=sampleReport();
+      return renderReport(demo.log,demo.history,returnLink('today','返回今天'),true);
+    }
     const hasTarget=location.hash.startsWith('#result?');
     if(hasTarget){
       const params=new URLSearchParams(location.hash.slice('#result?'.length));
@@ -816,43 +1007,58 @@ const FitnessWorkout = (() => {
     const back=returnLink(resultReturn,{profile:'返回我的',train:'返回训练',today:'返回今天','week-review':'返回每周复盘'}[resultReturn]);
     if (!selectedResult) return '<section class="app-page">'+back+head(hasTarget||data.logs.length?'本机找不到这次训练':'还没有训练报告')+
       '<a class="button quiet" href="#profile">查看训练记录</a></section>';
-    const log=selectedResult;
-    const stat=(n,label)=>'<div class="stat"><b>'+escape(n)+'</b><small>'+label+'</small></div>';
+    return renderReport(selectedResult,data.logs,back,false);
+  }
+
+  function renderReport(log,records,back,example) {
+    const stat=(n,label)=>'<div class="stat'+(String(n).length>5?' long':'')+'"><b>'+escape(n)+'</b><small>'+label+'</small></div>';
     const entries=Array.isArray(log.entries)?log.entries:[];
-    const review=reviewFor(log,data.logs);
+    const review=reviewFor(log,records);
     const rows=review.rows.map(row=>'<div class="result-entry"><strong>'+escape(row.name)+'</strong>'+
       (row.target?'<p>'+(log.repeatFrom?'参考 · ':'计划 · ')+escape(doseLabel(row.target,row.unit))+'</p>':'')+
       '<p>本次 · '+escape(doseLabel(row.actual,row.unit))+'</p>'+
       (row.progress?'<p class="muted">'+escape(progressLabel(row.progress))+'</p>':'')+
       (row.prior?'<p class="muted">上次（'+escape(row.prior.date)+'） · '+escape(doseLabel(row.prior.dose,row.unit))+'</p>':'')+
-      (log.id && data.logs.includes(log)?resultSets(row):'')+
-      (row.actual?button('动作历史','history-from-report','quiet compact','data-history-name="'+escape(row.name)+
+      (row.prior&&row.actual?'<p class="comparison">'+escape(compareDose(row))+'</p>':'')+
+      (example || (log.id && data.logs.includes(log))?resultSets(row,example):'')+
+      (row.actual&&!example?button('动作历史','history-from-report','quiet compact','data-history-name="'+escape(row.name)+
         '" data-history-unit="'+escape(row.unit)+'" aria-label="查看'+escape(row.name)+'动作历史"'):'')+'</div>').join('');
-    const volume=entries.reduce((sum,e)=>sum+(e.unit==='次'?e.sets*e.amount*(e.kg||0):0),0);
-    return '<section class="app-page result-page">'+back+head('训练报告',escape(log.date)+(log.capturedClips?' · 录像记录':' · 手动记录'),
-      log.id && data.logs.includes(log) && repeatTargets(log)?button('按这次再练','repeat-workout','quiet compact'):'')+
-      '<article class="panel vspace report-totals"><h2>'+escape(log.name)+'<svg class="finished-mark" viewBox="0 0 61 49" fill="none" aria-hidden="true"><path d="M47 8C31-2 11 9 7 22c-4 17 14 26 29 21 12-4 18-18 15-26M18 24l9 9C34 21 44 13 56 5" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg></h2><div class="stats">'+(log.sets||!log.capturedClips?stat(log.sets,entries.some(e=>e.videoClipID)?'记录组数':'手记组数'):'')+
-      (log.capturedClips?stat(log.capturedClips,'录制段数'):'')+
-      (log.total?stat(log.total,entries.some(e=>e.videoClipID)?'记录次数':'手记次数'):'')+(log.seconds?stat(log.seconds,'活动秒数'):'')+(log.minutes?stat(log.minutes,'活动分钟'):'')+
-      '</div>'+(volume?'<p>已填负重的训练容量 · '+volume.toLocaleString('zh-CN',{maximumFractionDigits:2})+' kg</p>':'')+'</article>'+
-      '<div id="workout-clip">'+clipLink(log.id)+'</div>'+
-      (review.progress.planned?'<section class="panel section-gap vspace"><h2>'+(log.repeatFrom?'参考训练对照':'计划对照')+'</h2><strong>'+escape(progressLabel(review.progress))+'</strong>'+
-      '<p class="muted">已记 '+review.progress.recorded+' / '+review.progress.planned+(log.repeatFrom?' 个参考组':' 个计划组')+' · 按组逐一核对</p>'+
-      (review.progress.missingWeight?'<p class="muted">'+review.progress.missingWeight+' 组缺少用于对照的重量</p>':'')+'</section>':'')+
-      (review.next?'<section class="panel section-gap vspace"><h2>下次训练参考</h2><p>'+escape(review.next)+'</p></section>':'')+
+    const measured=entries.filter(e=>e?.unit==='次'&&Number(e.kg)>0);
+    const volume=measured.reduce((sum,e)=>sum+e.sets*e.amount*e.kg,0);
+    const timed=Number(log.seconds||0)+60*Number(log.minutes||0);
+    const span=spanText(log);
+    const source=[];
+    const videoSets=entries.filter(e=>e?.videoClipID).reduce((sum,e)=>sum+Number(e.sets),0);
+    if(volume)source.push('容量只算了有负重的 '+measured.reduce((n,e)=>n+Number(e.sets),0)+' 组');
+    if(videoSets)source.push(videoSets+' 组经录像核对');
+    if(log.capturedClips)source.push('录制 '+Number(log.capturedClips)+' 段');
+    const figures=(log.sets?stat(log.sets,'已记组数'):'')+(log.total?stat(log.total,'总次数'):'')+
+      (timed>0?stat(timeLabel(timed),'计时动作'):'')+
+      (volume?stat(volume.toLocaleString('zh-CN',{maximumFractionDigits:2}),'容量 kg'):'');
+    const help=figures?(source.join(' · ')||'根据手动记录汇总'):
+      (log.capturedClips?'留了 '+Number(log.capturedClips)+' 段录像，还没记组。核对后可以把次数记进这份报告。':'这次没有记组。');
+    const action=example?'<span class="sample-badge">示例 · 不计入记录</span>':
+      log.id && data.logs.includes(log) && repeatTargets(log)?button('按这次再练','repeat-workout','quiet compact'):'';
+    return '<section class="app-page result-page">'+back+head('训练报告','',action)+
+      '<article class="panel vspace report-totals"><time>'+escape(log.date)+'</time><h2>'+escape(log.name)+
+      '<svg class="finished-mark" viewBox="0 0 61 49" fill="none" aria-hidden="true"><path d="M47 8C31-2 11 9 7 22c-4 17 14 26 29 21 12-4 18-18 15-26M18 24l9 9C34 21 44 13 56 5" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg></h2>'+
+      (span?'<p class="record-span">'+escape(span)+'</p>':'')+
+      (figures?'<div class="stats">'+figures+'</div>':'')+'<p class="recap-source">'+escape(help)+'</p></article>'+
+      (example?'':'<div id="workout-clip">'+clipLink(log.id)+'</div>')+outcomePanel(log,review.progress)+
+      (review.next?'<section class="recap-note"><h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 16 12-12q2-2 4 0t0 4L7 20l-5 1 1-5Zm1 0 3 3m4 2 10-1"/></svg>练后提示</h2><p>'+escape(review.next)+'</p></section>':'')+
+      workoutJournal(log,example)+
       '<section class="panel section-gap vspace"><h2>动作明细</h2>'+(rows||'<p>'+escape(log.exercise)+'</p>')+'</section>'+
       '</section>';
   }
 
-  function resultSets(row) {
+  function resultSets(row,readOnly) {
     if(!row.actual?.groups.length)return '';
     let first=1;
     const groups=row.actual.groups.map(group=>{
       const last=first+group.sets-1, label='第 '+(first===last?first:first+'–'+last)+' 组';
       const detail=group.amount+' '+row.unit+(group.kg!=null && row.unit==='次'?' · '+group.kg+' kg':'')+(group.videoClipID?' · 录像核对':'');
       const contents='<div class="history-set"><span>'+escape(label)+' · '+escape(detail)+'</span>'+
-        '<button type="button" class="button quiet compact" data-correct-result-set="'+group.index+'">'+
-        '更正一组</button></div>';
+        (readOnly?'':'<button type="button" class="button quiet compact" data-correct-result-set="'+group.index+'">更正一组</button>')+'</div>';
       first=last+1;
       return contents;
     }).join('');
@@ -954,8 +1160,12 @@ const FitnessWorkout = (() => {
   }
 
   document.addEventListener('click',event=>{
-    const trigger=event.target.closest('[data-correct-result-set],[data-action=repeat-workout],[data-action=history-from-report]');
+    const trigger=event.target.closest('[data-correct-result-set],[data-action=repeat-workout],[data-action=preview-remaining],[data-action=write-workout-note],[data-action=history-from-report]');
     if(!trigger || page()!=='result')return;
+    if(location.hash===sampleURL){
+      if(trigger.dataset.action==='preview-remaining')previewUnrecorded(sampleReport().log,true);
+      return;
+    }
     if(trigger.dataset.action==='history-from-report'){
       const {historyName:name,historyUnit:unit}=trigger.dataset;
       showMovementHistory(name,unit,movementHistory(name,unit,null));
@@ -964,6 +1174,8 @@ const FitnessWorkout = (() => {
     const log=data.logs.find(item=>selectedResult?.id===item.id);
     if(!log)return;
     if(trigger.dataset.action==='repeat-workout')repeatWorkout(log);
+    else if(trigger.dataset.action==='write-workout-note')editWorkoutNote(log,data.posts.find(p=>p.workoutID===log.id));
+    else if(trigger.dataset.action==='preview-remaining')previewUnrecorded(log);
     else openSetCorrection(log,Number(trigger.dataset.correctResultSet));
   });
 
@@ -1227,7 +1439,10 @@ const FitnessWorkout = (() => {
   }
   window.addEventListener('fitness-clip-ready',()=>{
     if (page()==='profile') FitnessClips.mount(document.getElementById('all-local-clips'),null);
-    else mountClips();
+    else {
+      document.getElementById('workout-entry')?.dispatchEvent(new Event('fitness-refresh-clips'));
+      mountClips();
+    }
   });
 
   return {start,addMovement,view,mount,mountClips,resumeSummary,result,showResult,unit:unitFor,maxAmount,names:()=>catalog().map(e=>e.name),isActive:()=>!!current(),id:()=>current()?.id,name:()=>current()?.name};
