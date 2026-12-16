@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile
 
-from verify_release_bundle import RESOURCES, SOURCE, read_bundle
+from verify_release_bundle import bundled_sources, read_bundle
 
 
 class ResourceTests(unittest.TestCase):
@@ -14,8 +14,8 @@ class ResourceTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.app = Path(temp.name) / "Fitness.app"
         self.app.mkdir()
-        for name in RESOURCES:
-            (self.app / name).write_bytes((SOURCE / name).read_bytes())
+        for source in bundled_sources():
+            (self.app / source.name).write_bytes(source.read_bytes())
         for name in ("Info.plist", "PrivacyInfo.xcprivacy"):
             (self.app / name).write_bytes(plistlib.dumps({}))
         self.model = self.app / "BenchLandmarks.mlmodelc"
@@ -39,6 +39,10 @@ class ResourceTests(unittest.TestCase):
 
     def test_resources_present(self):
         self.check_both()
+
+    def test_bundled_diary_photos_must_match_the_credited_sources(self):
+        (self.app / "hero-life.webp").write_bytes(b"corrupt")
+        self.check_both("hero-life.webp")
 
     def test_empty_weights(self):
         (self.model / "weights/weight.bin").write_bytes(b"")

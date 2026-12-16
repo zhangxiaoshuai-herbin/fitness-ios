@@ -61,6 +61,46 @@ final class WeeklyTrainingReviewTests: XCTestCase {
         XCTAssertEqual(history.plannedDays, 0)
     }
 
+    func testMissedRotationReprojectsOnlyUnfinishedDaysOfCurrentWeek() throws {
+        let calendar = Calendar(identifier: .gregorian)
+        let monday = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 9)))
+        let wednesday = try XCTUnwrap(calendar.date(byAdding: .day, value: 2, to: monday))
+        let nextMonday = try XCTUnwrap(calendar.date(byAdding: .day, value: 7, to: monday))
+        var plan = Plan(mode: .rotation, rotation: [TrainingSession(name: "推"), TrainingSession(name: "拉"),
+                                                    TrainingSession(name: "腿")])
+        let archive = try XCTUnwrap(WeeklySchedule.recording(plan, on: monday, completedToday: nil,
+                                                             previous: nil, calendar: calendar))
+        let free = WorkoutLog(date: monday, name: "散步", sets: [], withinPlan: false)
+        let missed = WeeklyTrainingReview(week: monday, today: wednesday, logs: [free], plan: plan,
+                                           schedule: archive, calendar: calendar)
+        XCTAssertEqual(missed.days[0].planned, "推")
+        XCTAssertEqual(missed.days[2].planned, "推")
+        XCTAssertEqual(missed.days[4].planned, "拉")
+        XCTAssertEqual(missed.plannedDays, 3)
+        XCTAssertEqual(missed.completedPlanDays, 0)
+
+        var deferred = plan
+        XCTAssertNotNil(deferred.postpone(from: wednesday, calendar: calendar))
+        let postponed = WeeklyTrainingReview(week: monday, today: wednesday, logs: [free], plan: deferred,
+                                              schedule: archive, calendar: calendar)
+        XCTAssertNil(postponed.days[2].planned)
+        XCTAssertEqual(postponed.days[4].planned, "推")
+        XCTAssertEqual(postponed.plannedDays, 2)
+
+        plan.advance(on: wednesday, calendar: calendar)
+        let completed = WorkoutLog(date: wednesday, name: "推", sets: [], withinPlan: true)
+        let done = WeeklyTrainingReview(week: monday, today: wednesday, logs: [free, completed], plan: plan,
+                                         schedule: archive, calendar: calendar)
+        XCTAssertEqual(done.days[2].planned, "推")
+        XCTAssertEqual(done.days[4].planned, "拉")
+        XCTAssertEqual(done.completedPlanDays, 1)
+        let historical = WeeklyTrainingReview(week: monday, today: nextMonday, logs: [free], plan: plan,
+                                               schedule: archive, calendar: calendar)
+        XCTAssertEqual(historical.days.map(\.planned), archive.titles)
+        XCTAssertEqual(historical.days[2].planned, "拉")
+        XCTAssertEqual(historical.days[4].planned, "腿")
+    }
+
     func testRotationShowsCompletedSlotsAndExcludesTheDeferredDay() throws {
         let calendar = Calendar(identifier: .gregorian)
         let today = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: 20)))

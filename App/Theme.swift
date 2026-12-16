@@ -1,12 +1,12 @@
 import SwiftUI
 
 enum Ink {
-    static let background = Color(red: 11/255, green: 13/255, blue: 15/255)
-    static let surface = Color(red: 21/255, green: 25/255, blue: 29/255)
-    static let border = Color(red: 48/255, green: 55/255, blue: 62/255)
-    static let text = Color(red: 244/255, green: 246/255, blue: 247/255)
-    static let muted = Color(red: 170/255, green: 179/255, blue: 188/255)
-    static let accent = Color(red: 200/255, green: 250/255, blue: 85/255)
+    static let background = Color(red: 20/255, green: 21/255, blue: 19/255)
+    static let surface = Color(red: 32/255, green: 33/255, blue: 30/255)
+    static let border = Color(red: 55/255, green: 58/255, blue: 51/255)
+    static let text = Color(red: 245/255, green: 244/255, blue: 239/255)
+    static let muted = Color(red: 176/255, green: 179/255, blue: 169/255)
+    static let accent = Color(red: 207/255, green: 245/255, blue: 105/255)
     static let warning = Color(red: 255/255, green: 202/255, blue: 106/255)
 }
 
@@ -20,7 +20,6 @@ struct Panel<Content: View>: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Ink.surface, in: RoundedRectangle(cornerRadius: 19))
-            .overlay { RoundedRectangle(cornerRadius: 19).strokeBorder(Ink.border) }
     }
 }
 
@@ -90,7 +89,7 @@ struct WeekPicker: View {
     @Binding var days: Set<Weekday>
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 44, maximum: 56), spacing: 5)], spacing: 6) {
+        HStack(spacing: 3) {
             ForEach(Weekday.allCases) { day in
                 Button {
                     if days.contains(day) { days.remove(day) } else { days.insert(day) }

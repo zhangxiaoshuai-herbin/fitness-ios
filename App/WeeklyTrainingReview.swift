@@ -54,6 +54,7 @@ struct WeeklyTrainingReview {
          schedule: WeeklySchedule? = nil, calendar: Calendar = .current) {
         let start = Self.monday(containing: week, calendar: calendar)
         let currentWeek = start == Self.monday(containing: today, calendar: calendar)
+        let todayStart = calendar.startOfDay(for: today)
         includesSchedule = currentWeek || schedule != nil
         scheduleRecordedFrom = schedule.flatMap {
             $0.firstRecordedDay > 0 ? calendar.date(byAdding: .day, value: $0.firstRecordedDay, to: start) : nil
@@ -68,7 +69,12 @@ struct WeeklyTrainingReview {
             let records = (byDay[date] ?? []).sorted { ($0.finishedAt ?? $0.date) > ($1.finishedAt ?? $1.date) }
             let finishedPlan = records.first(where: \.withinPlan)?.name
             if let schedule, schedule.titles.indices.contains(offset) {
-                return Day(date: date, planned: finishedPlan ?? schedule.titles[offset], logs: records)
+                // A missed slot does not advance the rotation. Use the same projection as
+                // the workout launcher for remaining days, without rewriting history.
+                let liveRotation = currentWeek && plan.mode == .rotation && date >= todayStart
+                let title = liveRotation ? plan.session(on: date, today: today, calendar: calendar)?.name
+                                         : schedule.titles[offset]
+                return Day(date: date, planned: finishedPlan ?? title, logs: records)
             }
             guard currentWeek else { return Day(date: date, planned: nil, logs: records) }
             let scheduled = plan.session(on: date, today: today, calendar: calendar)?.name

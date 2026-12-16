@@ -48,6 +48,16 @@ targets:
             /usr/bin/touch "$SCRIPT_OUTPUT_FILE_0"
           fi
     sources:
+      - path: web/dist/hero-life.webp
+        buildPhase: resources
+      - path: web/dist/note-gym.webp
+        buildPhase: resources
+      - path: web/dist/note-log.webp
+        buildPhase: resources
+      - path: web/dist/note-track.webp
+        buildPhase: resources
+      - path: web/dist/note-food.webp
+        buildPhase: resources
       - path: App
         excludes:
           - Info.plist

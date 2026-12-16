@@ -11,9 +11,20 @@ SOURCE = Path(__file__).resolve().parents[1] / "App"
 RESOURCES = ("MovementLibrary.json", "MealCatalog.json", "MealPartners.json", "OpenMMLab-LICENSE.txt")
 
 
-def check_resources(files, read):
+DIARY_PHOTOS = ("hero-life.webp", "note-gym.webp", "note-food.webp", "note-track.webp", "note-log.webp")
+
+
+def bundled_sources():
     for name in RESOURCES:
-        if name not in files or read(name) != (SOURCE / name).read_bytes():
+        yield SOURCE / name
+    for name in DIARY_PHOTOS:
+        yield SOURCE.parent / "web" / "dist" / name
+
+
+def check_resources(files, read):
+    for source in bundled_sources():
+        name = source.name
+        if name not in files or read(name) != source.read_bytes():
             raise ValueError(f"Missing or changed bundled resource: {name}")
     # StationPoseModel looks up the compiled model at the bundle root.
     model = [name for name, size in files.items()

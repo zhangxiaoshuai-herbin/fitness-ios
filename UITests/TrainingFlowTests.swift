@@ -3,6 +3,89 @@ import XCTest
 
 final class TrainingFlowTests: XCTestCase {
     @MainActor
+    func testDiaryOpensAnExampleThenRoutesToTodaysMeal() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
+        app.launch()
+        let skip = app.buttons["先逛逛"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 20))
+        skip.tap()
+        let note = app.buttons["today.note-gym"]
+        XCTAssertTrue(note.waitForExistence(timeout: 12))
+        if !note.isHittable { app.swipeUp() }
+        waitForVisibleAction(note)
+        note.tap()
+        XCTAssertTrue(app.navigationBars["示例手记"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["鞋尖终于没出画"].exists)
+        attachPreview("示例手记详情", in: app)
+        app.navigationBars.buttons.firstMatch.tap()
+        let meal = app.buttons["today.meal"]
+        waitForVisibleAction(meal)
+        meal.tap()
+        XCTAssertTrue(app.navigationBars["今天吃什么"].waitForExistence(timeout: 10))
+    }
+
+    @MainActor
+    func testFirstHomeOpensTheWeeklyPlannerAfterSkippingOnboarding() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
+        app.launch()
+        let skip = app.buttons["先逛逛"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 20))
+        attachPreview("第一次打开", in: app)
+        skip.tap()
+        let plan = app.buttons["today.planFirst"]
+        waitForVisibleAction(plan)
+        XCTAssertFalse(app.buttons["workout.resume"].exists)
+        XCTAssertFalse(app.buttons["today.sessionReport"].exists)
+        attachPreview("首页 · 还没有计划", in: app)
+        plan.tap()
+        XCTAssertTrue(app.navigationBars["生成训练计划"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["training.preview"].waitForExistence(timeout: 10))
+    }
+
+    @MainActor
+    func testPostponingTodaysSessionPersistsAndAllowsAFreeWorkout() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
+        app.launchEnvironment["FITNESS_UI_TEST_PLANNED_TODAY"] = "1"
+        app.launch()
+        let postpone = app.buttons["today.postpone"]
+        XCTAssertTrue(postpone.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["全身力量"].firstMatch.waitForExistence(timeout: 10))
+        attachPreview("首页 · 计划日", in: app)
+        app.buttons["today.planDetails"].tap()
+        XCTAssertTrue(app.staticTexts["单臂哑铃划船"].waitForExistence(timeout: 10))
+        app.navigationBars.buttons["完成"].tap()
+        waitForVisibleAction(postpone)
+        if !postpone.isHittable { app.swipeUp() }
+        postpone.tap()
+        let confirmation = app.alerts.buttons["好"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 10))
+        confirmation.tap()
+        let rest = app.staticTexts["today.restTitle"]
+        XCTAssertTrue(rest.waitForExistence(timeout: 10))
+        XCTAssertTrue(confirmation.waitForNonExistence(timeout: 10))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(rest.waitForExistence(timeout: 20))
+        XCTAssertFalse(postpone.exists)
+        XCTAssertFalse(app.buttons["today.planFirst"].exists)
+        let free = app.buttons["today.freeWorkout"]
+        waitForVisibleAction(free)
+        attachPreview("首页 · 休息日", in: app)
+        free.tap()
+        XCTAssertTrue(app.navigationBars["训练中"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.textFields["动作名称"].waitForExistence(timeout: 10))
+        let finish = app.navigationBars.buttons["workout.finish"]
+        XCTAssertTrue(finish.waitForExistence(timeout: 10))
+        XCTAssertFalse(finish.isEnabled)
+    }
+
+    @MainActor
     func testReportOpensLoopForEachRepetitionAndChangesSpeed() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -260,6 +343,11 @@ final class TrainingFlowTests: XCTestCase {
         app.launch()
         let resume = app.buttons["workout.resume"]
         XCTAssertTrue(resume.waitForExistence(timeout: 15))
+        let progress = app.staticTexts["today.progress"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 10))
+        XCTAssertTrue(progress.label.contains("Squat"))
+        XCTAssertTrue(progress.label.contains("1 组"))
+        attachPreview("首页 · 训练中", in: app)
         resume.tap()
         XCTAssertTrue(app.staticTexts["已完成 1 组"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["本组重量"].exists)
@@ -303,8 +391,11 @@ final class TrainingFlowTests: XCTestCase {
         XCTAssertFalse(app.buttons["workout.resume"].exists)
         let savedReport = app.buttons["today.sessionReport"]
         XCTAssertTrue(savedReport.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["today.progress"].exists)
+        attachPreview("首页 · 已完成", in: app)
         savedReport.tap()
         XCTAssertTrue(app.navigationBars["训练报告"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "37.5 kg")).firstMatch.waitForExistence(timeout: 10))
         app.navigationBars["训练报告"].buttons.firstMatch.tap()
         app.tabBars.buttons["训练"].tap()
         app.buttons["training.openWorkout"].tap()
@@ -396,6 +487,14 @@ final class TrainingFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["全身训练"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["周二"].exists)
         XCTAssertFalse(app.staticTexts["周一"].exists)
+    }
+
+    @MainActor
+    private func waitForVisibleAction(_ element: XCUIElement) {
+        let ready = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND hittable == true AND enabled == true"), object: element
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed)
     }
 
     @MainActor

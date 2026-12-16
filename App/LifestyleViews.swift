@@ -313,6 +313,10 @@ struct CommunityView: View {
     @State private var publishing: Post?
     @State private var deleteID: UUID?
 
+    init(showLocal: Bool = false) {
+        _local = State(initialValue: showLocal)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             Picker("社区内容", selection: $local) {

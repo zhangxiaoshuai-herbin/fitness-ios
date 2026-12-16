@@ -12,6 +12,18 @@ struct FitnessApp: App {
         #if DEBUG && targetEnvironment(simulator)
         if let value = ProcessInfo.processInfo.environment["FITNESS_UI_TEST_ID"], let id = UUID(uuidString: value) {
             let file = URL.applicationSupportDirectory.appending(path: "FitnessUITests/" + id.uuidString + "/state.json")
+            if ProcessInfo.processInfo.environment["FITNESS_UI_TEST_PLANNED_TODAY"] == "1",
+               !FileManager.default.fileExists(atPath: file.path) {
+                // Seed one session relative to the simulator's local day. A relaunch must
+                // read the user's edits from the isolated file, never recreate the plan.
+                let session = TrainingSession(name: "全身力量", exercises: [
+                    Exercise(name: "徒手深蹲"), Exercise(name: "俯卧撑"), Exercise(name: "单臂哑铃划船")
+                ])
+                let plan = Plan(fixed: [Weekday.on(.now): session])
+                let data = AppData(didDismissOnboarding: true, plan: plan)
+                try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? JSONEncoder().encode(data).write(to: file, options: .atomic)
+            }
             if ProcessInfo.processInfo.environment["FITNESS_UI_TEST_REPORT"] == "1",
                !FileManager.default.fileExists(atPath: file.path) {
                 // Synthetic metadata only, scoped to an isolated simulator test account.
@@ -189,29 +201,53 @@ struct OnboardingView: View {
                 Button("返回选择") { self.path = nil }
                     .buttonStyle(ActionButton(prominent: false))
             } else {
-                Text("安排你的第一周")
-                    .font(.system(.largeTitle, design: .default, weight: .heavy))
-                    .accessibilityAddTraits(.isHeader)
-                Text("选择一种开始方式。之后可以随时调整训练和饮食安排。")
-                    .foregroundStyle(Ink.muted)
-                Button {
-                    path = .guided
-                } label: {
-                    Panel {
-                        ChoiceRow(title: "帮我安排", subtitle: "根据可用时间和器械生成训练日历", icon: "calendar.badge.plus")
+                HStack(spacing: 10) {
+                    Image(systemName: "dumbbell.fill")
+                        .font(.body.bold()).rotationEffect(.degrees(-17))
+                        .frame(width: 34, height: 34)
+                        .foregroundStyle(Ink.background)
+                        .background(Ink.accent, in: RoundedRectangle(cornerRadius: 11))
+                    Text("健身日历").font(.headline)
+                    Spacer()
+                    Button("先逛逛") { onSkip() }
+                        .font(.subheadline).foregroundStyle(Ink.muted).frame(minHeight: 44)
+                }
+                Color.clear.aspectRatio(1.14, contentMode: .fit)
+                    .background { DiaryPhoto(name: "note-log") }
+                    .overlay {
+                        LinearGradient(colors: [.clear, .black.opacity(0.08), .black.opacity(0.80)],
+                                       startPoint: .top, endPoint: .bottom)
                     }
-                }.buttonStyle(.plain)
-                Button {
-                    path = .own
-                } label: {
-                    Panel {
-                        ChoiceRow(title: "我有自己的计划", subtitle: "录入训练日，支持固定星期和轮转", icon: "square.and.pencil")
+                    .overlay(alignment: .bottomLeading) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("这周，").font(.title2.weight(.medium))
+                            Text("哪几天有空练？").font(.largeTitle.bold())
+                        }.padding(21).foregroundStyle(.white)
+                            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                            .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
                     }
-                }.buttonStyle(.plain)
-                Button("先逛逛") { onSkip() }.buttonStyle(ActionButton(prominent: false))
+                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                VStack(alignment: .leading, spacing: 9) {
+                    Text("安排你的第一周").font(.title2.bold())
+                    Text("选好日子和器械，先看看每天练什么。动作、重量和组数都能自己改。")
+                        .font(.subheadline).foregroundStyle(Ink.muted).lineSpacing(4)
+                        .fixedSize(horizontal: false, vertical: true)
+                }.padding(.top, 5)
+                Button("帮我安排") { path = .guided }
+                    .buttonStyle(ActionButton())
+                Button { path = .own } label: {
+                    HStack {
+                        Image(systemName: "square.and.pencil")
+                        Text("我有自己的计划")
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption)
+                    }.font(.headline).contentShape(Rectangle()).frame(minHeight: 48)
+                }
+                .buttonStyle(.plain).padding(.horizontal, 8)
             }
         }
-        .navigationTitle(path == nil ? "开始" : "训练偏好")
+        .navigationTitle("训练偏好")
+        .toolbar(path == nil ? .hidden : .visible, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
     }
 
