@@ -533,8 +533,10 @@ final class TrainingFlowTests: XCTestCase {
         waitForVisibleAction(skip)
         if capture { attachPreview("第一次打开", in: app) }
         skip.tap()
+        // First rendering of a tab hierarchy on the hosted simulator can
+        // block accessibility queries. Verify both sides of the transition.
+        XCTAssertTrue(app.tabBars.buttons["今天"].waitForExistence(timeout: 25))
         XCTAssertTrue(skip.waitForNonExistence(timeout: 10))
-        XCTAssertTrue(app.tabBars.buttons["今天"].waitForExistence(timeout: 10))
     }
 
     @MainActor
