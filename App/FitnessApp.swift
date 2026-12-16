@@ -24,6 +24,25 @@ struct FitnessApp: App {
                 try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try? JSONEncoder().encode(data).write(to: file, options: .atomic)
             }
+            if ProcessInfo.processInfo.environment["FITNESS_UI_TEST_RECAP"] == "1",
+               !FileManager.default.fileExists(atPath: file.path) {
+                let now = Date.now
+                let goals = [Exercise(name: "杠铃卧推", sets: 3, reps: 8, kilograms: 40),
+                             Exercise(name: "坐姿划船", sets: 2, reps: 10, kilograms: 35),
+                             Exercise(name: "平板支撑", sets: 1, reps: 40, timed: true, timeUnit: "秒")]
+                let sets = [SetRecord(exercise: "杠铃卧推", reps: 8, kilograms: 40),
+                            SetRecord(exercise: "杠铃卧推", reps: 7, kilograms: 40),
+                            SetRecord(exercise: "坐姿划船", reps: 10, kilograms: nil),
+                            SetRecord(exercise: "平板支撑", reps: 40, kilograms: nil, timed: true, timeUnit: "秒")]
+                let log = WorkoutLog(date: now.addingTimeInterval(-2520), name: "上肢力量", sets: sets,
+                                     withinPlan: true, finishedAt: now, plannedExercises: goals)
+                let previous = WorkoutLog(date: now.addingTimeInterval(-260000), name: "上肢力量",
+                                          sets: [7, 6].map { SetRecord(exercise: "杠铃卧推", reps: $0, kilograms: 40) },
+                                          withinPlan: true)
+                let data = AppData(didDismissOnboarding: true, logs: [log, previous])
+                try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? JSONEncoder().encode(data).write(to: file, options: .atomic)
+            }
             if ProcessInfo.processInfo.environment["FITNESS_UI_TEST_REPORT"] == "1",
                !FileManager.default.fileExists(atPath: file.path) {
                 // Synthetic metadata only, scoped to an isolated simulator test account.

@@ -4,9 +4,21 @@ struct TrainingReview {
     struct Action: Hashable {
         let name: String
         let unit: String
+        private let key: String
+
         init(_ name: String, _ unit: String) {
-            self.name = LibraryMovement.recordName(name)
+            self.name = LibraryMovement.recordName(name.trimmingCharacters(in: .whitespacesAndNewlines))
+            key = LibraryMovement.nameKey(name)
             self.unit = unit
+        }
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.key == rhs.key && lhs.unit == rhs.unit
+        }
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(key)
+            hasher.combine(unit)
         }
     }
 
@@ -40,6 +52,32 @@ struct TrainingReview {
         let prior: Dose?
         let priorDate: Date?
         let progress: PlanProgress?
+        let comparison: String?
+    }
+
+    private static func comparison(_ actual: Dose, prior: Dose?, unit: String) -> String? {
+        guard actual.sets > 0, let prior, prior.sets > 0 else { return nil }
+        let difference = actual.sets - prior.sets
+        if difference != 0 {
+            return "比上次\(difference > 0 ? "多" : "少")记了 \(abs(difference)) 组"
+        }
+
+        let count = "同为 \(actual.sets) 组"
+        var note = ""
+        if unit == "次" {
+            if actual.loads.isEmpty && prior.loads.isEmpty {
+                note = " · 两次都未填重量"
+            } else if actual.hasUnknownLoad || prior.hasUnknownLoad {
+                return count + " · 重量记录不全，暂不比较次数"
+            } else if actual.loads.count > 1 || prior.loads.count > 1 {
+                return count + " · 有不同重量的组，建议逐组对照"
+            } else if actual.loads != prior.loads {
+                return count + " · 两次负重不同，暂不比较次数"
+            }
+        }
+        let delta = actual.amount - prior.amount
+        if delta == 0 { return count + " · 与上次一样，共 \(actual.amount) \(unit)" + note }
+        return count + " · 比上次\(delta > 0 ? "多" : "少") \(abs(delta)) \(unit)" + note
     }
 
     struct PlanProgress {
@@ -47,6 +85,11 @@ struct TrainingReview {
         var recorded = 0
         var met = 0
         var missingWeight = 0
+        var unrecorded: Int { planned - recorded }
+        var belowTarget: Int { recorded - met - missingWeight }
+
+        fileprivate var firstMissingWeight: Int?
+        fileprivate var firstShortfall: String?
 
         var label: String { "\(met) / \(planned) 组达到目标" }
     }
@@ -97,20 +140,35 @@ struct TrainingReview {
         }
         let end = log.finishedAt ?? log.date
         var previous: [Action: (Dose, Date)] = [:]
-        var needed = Set(order)
-        for old in history.filter({ $0.id != log.id && ($0.finishedAt ?? $0.date) < end })
-            .sorted(by: { ($0.finishedAt ?? $0.date) > ($1.finishedAt ?? $1.date) }) {
-            if needed.isEmpty { break }
-            for (key, dose) in Self.doses(old.sets) where needed.remove(key) != nil {
-                previous[key] = (dose, old.date)
+        let relevant = Set(order)
+        // History may be unsorted. Once every action has a match, skip any
+        // session older than the oldest match without inspecting its sets.
+        var cutoff: Date?
+        for old in history where old.id != log.id && !relevant.isEmpty {
+            let finished = old.finishedAt ?? old.date
+            guard finished < end else { continue }
+            if let cutoff, finished <= cutoff { continue }
+            var matches: [Action: Dose] = [:]
+            for record in old.sets {
+                let key = Action(record.exercise, record.unit)
+                guard relevant.contains(key) else { continue }
+                if let prior = previous[key], prior.1 >= finished { continue }
+                matches[key, default: Dose()].add(sets: 1, amount: record.reps, kilograms: record.kilograms)
+            }
+            for (key, dose) in matches { previous[key] = (dose, finished) }
+            if !matches.isEmpty && previous.count == relevant.count {
+                cutoff = previous.values.lazy.map { $0.1 }.min()
             }
         }
         let comparisons = order.map { key in
             let progress = plannedByAction[key].map {
                 Self.progress(plans: $0, records: recordedByAction[key] ?? [])
             }
-            return Row(id: key, target: targets[key], actual: actual[key] ?? Dose(),
-                       prior: previous[key]?.0, priorDate: previous[key]?.1, progress: progress)
+            let dose = actual[key] ?? Dose()
+            let prior = previous[key]
+            return Row(id: key, target: targets[key], actual: dose,
+                       prior: prior?.0, priorDate: prior?.1, progress: progress,
+                       comparison: Self.comparison(dose, prior: prior?.0, unit: key.unit))
         }
         rows = comparisons
         planProgress = comparisons.compactMap(\.progress).reduce(into: PlanProgress()) { sum, item in
@@ -124,10 +182,12 @@ struct TrainingReview {
             if progress.recorded == 0, let target = row.target {
                 let source = log.referenceDate == nil ? "原定" : "参考"
                 next = "\(row.id.name)\(source) \(target.label(unit: row.id.unit))，本次没有记组。"
-            } else if progress.missingWeight > 0 {
-                next = "\(row.id.name)有 \(progress.missingWeight) 组未填目标要求的重量，下次记组时也填上重量。"
+            } else if let index = progress.firstMissingWeight {
+                next = "\(row.id.name)第 \(index) 组未填目标要求的重量。记得实际负重的话，可以在这组旁点铅笔补上。"
+            } else if let shortfall = progress.firstShortfall {
+                next = "\(row.id.name)\(shortfall)下次可以对照这一组，按当天状态调整。"
             } else {
-                next = "\(row.id.name)本次\(progress.label)。下次开练前，可核对这项的每组目标。"
+                next = "\(row.id.name)记了 \(progress.recorded) 组，还有 \(progress.unrecorded) 组没记。可以先核对记录。"
             }
         } else if let row = comparisons.first(where: { $0.actual.sets > 0 }) {
             next = "下次练\(row.id.name)时，用本次的 \(row.actual.label(unit: row.id.unit)) 作对照，逐组记下实做\(row.id.unit == "次" ? "次数和负重" : "时长")。"
@@ -141,11 +201,28 @@ struct TrainingReview {
         for exercise in plans {
             let count = min(exercise.sets, records.count - offset)
             if count <= 0 { break }
-            for record in records[offset..<(offset + count)] {
-                guard record.reps >= exercise.reps else { continue }
+            for index in offset..<(offset + count) {
+                let record = records[index]
+                // A known shortfall in reps/time is conclusive, even if
+                // weight is also blank. Never count a planned set twice.
+                guard record.reps >= exercise.reps else {
+                    if progress.firstShortfall == nil {
+                        progress.firstShortfall = "第 \(index + 1) 组记录了 \(record.reps) \(record.unit)，目标是 \(exercise.reps) \(record.unit)。"
+                    }
+                    continue
+                }
                 if exercise.unit == "次", let required = exercise.kilograms, required > 0 {
-                    guard let weight = record.kilograms else { progress.missingWeight += 1; continue }
-                    guard weight >= required else { continue }
+                    guard let weight = record.kilograms else {
+                        progress.missingWeight += 1
+                        if progress.firstMissingWeight == nil { progress.firstMissingWeight = index + 1 }
+                        continue
+                    }
+                    guard weight >= required else {
+                        if progress.firstShortfall == nil {
+                            progress.firstShortfall = "第 \(index + 1) 组记录了 \(weight.formatted()) kg，目标是 \(required.formatted()) kg。"
+                        }
+                        continue
+                    }
                 }
                 progress.met += 1
             }

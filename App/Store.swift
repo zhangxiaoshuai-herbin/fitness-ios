@@ -184,6 +184,12 @@ final class FitnessStore: ObservableObject {
         return newWorkout(session, withinPlan: false, referenceDate: source.date)
     }
 
+    func startUnrecorded(_ id: UUID, expecting preview: TrainingSession) -> WorkoutDraft? {
+        guard data.workoutDraft == nil, let source = data.logs.first(where: { $0.id == id }),
+              let session = source.unrecordedSession, session == preview else { return nil }
+        return newWorkout(session, withinPlan: false, referenceDate: source.date)
+    }
+
     private func newWorkout(_ session: TrainingSession, withinPlan: Bool, referenceDate: Date?) -> WorkoutDraft? {
         let draft = WorkoutDraft(id: UUID(), startedAt: .now, session: session, withinPlan: withinPlan,
                                  plannedExercises: withinPlan || referenceDate != nil ? session.exercises : nil,

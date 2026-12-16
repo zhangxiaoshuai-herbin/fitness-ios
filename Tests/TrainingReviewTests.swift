@@ -248,4 +248,91 @@ final class TrainingReviewTests: XCTestCase {
         XCTAssertEqual(report.rows[1].actual.amount, 60)
         XCTAssertTrue(try XCTUnwrap(report.next).contains("未填目标要求的重量"))
     }
+
+    func testReviewNormalizesNamesAndChoosesLatestFinishPerMovementWithoutSortingHistory() throws {
+        let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        func record(_ name: String, _ reps: Int) -> SetRecord {
+            SetRecord(exercise: name, reps: reps, kilograms: 25)
+        }
+        func log(_ start: Double, _ end: Double?, _ sets: [SetRecord]) -> WorkoutLog {
+            WorkoutLog(date: now.addingTimeInterval(start), name: "训练", sets: sets, withinPlan: false,
+                       finishedAt: end.map { now.addingTimeInterval($0) })
+        }
+        var current = log(-20, 0, [record(" ＳＱＵＡＴ ", 10), record("s quat", 8), record(" 提踵 ", 12)])
+        current.plannedExercises = [Exercise(name: "Squat", sets: 2, reps: 8, kilograms: 25)]
+        let old = log(-150, nil, [record("Squat", 7), record("站姿提踵", 10)])
+        let latest = log(-90000, -40, [record("squat", 8), record("Squat", 8)])
+        let middle = log(-91, -65, [record("站姿提踵", 11), record("squat", 8)])
+        let future = log(-200, 2, [record("squat", 99)])
+        let review = TrainingReview(log: current, history: [old, latest, current, middle, future])
+        XCTAssertEqual(review.rows.map(\.id.name), ["Squat", "站姿提踵"])
+        XCTAssertEqual(review.planProgress.met, 2)
+        XCTAssertEqual(review.rows[0].priorDate, latest.finishedAt)
+        XCTAssertEqual(review.rows[0].prior?.amount, 16)
+        XCTAssertEqual(review.rows[0].comparison, "同为 2 组 · 比上次多 2 次")
+        XCTAssertEqual(review.rows[1].priorDate, middle.finishedAt)
+        XCTAssertEqual(review.rows[1].comparison, "同为 1 组 · 比上次多 1 次")
+    }
+
+    func testComparisonSeparatesSetChangesUnknownWeightsAndMixedLoads() {
+        let now = Date.now
+        func comparison(_ current: [Double?], _ previous: [Double?]) -> String? {
+            func log(_ loads: [Double?], _ reps: Int, _ date: Date) -> WorkoutLog {
+                let sets = loads.map { SetRecord(exercise: "腿举", reps: reps, kilograms: $0) }
+                return WorkoutLog(date: date, name: "腿日", sets: sets, withinPlan: false)
+            }
+            return TrainingReview(log: log(current, 8, now),
+                                  history: [log(previous, 9, now.addingTimeInterval(-300))]).rows.first?.comparison
+        }
+        XCTAssertNil(comparison([30], []))
+        XCTAssertEqual(comparison([30, 35], [40]), "比上次多记了 1 组")
+        XCTAssertEqual(comparison([20], [20, 20, 20]), "比上次少记了 2 组")
+        XCTAssertEqual(comparison([nil], [nil]), "同为 1 组 · 比上次少 1 次 · 两次都未填重量")
+        XCTAssertEqual(comparison([0], [0]), "同为 1 组 · 比上次少 1 次")
+        XCTAssertEqual(comparison([nil], [0]), "同为 1 组 · 重量记录不全，暂不比较次数")
+        XCTAssertEqual(comparison([35, nil], [35, 35]), "同为 2 组 · 重量记录不全，暂不比较次数")
+        XCTAssertEqual(comparison([25], [35]), "同为 1 组 · 两次负重不同，暂不比较次数")
+        XCTAssertEqual(comparison([25, 35, 35], [25, 25, 35]), "同为 3 组 · 有不同重量的组，建议逐组对照")
+    }
+
+    func testComparisonKeepsSecondsMinutesAndUnrecordedActionsSeparate() {
+        let now = Date.now
+        func timed(_ amount: Int, _ unit: String) -> SetRecord {
+            SetRecord(exercise: "平板支撑", reps: amount, kilograms: nil, timed: true, timeUnit: unit)
+        }
+        let previous = WorkoutLog(date: now.addingTimeInterval(-1000), name: "核心", sets: [
+            timed(1, "分钟"), timed(33, "秒"), SetRecord(exercise: "卷腹", reps: 8, kilograms: nil)
+        ], withinPlan: true)
+        let current = WorkoutLog(date: now, name: "核心", sets: [timed(30, "秒"), timed(1, "分钟")],
+                                 withinPlan: true, plannedExercises: [Exercise(name: "卷腹")])
+        let review = TrainingReview(log: current, history: [previous])
+        XCTAssertEqual(review.rows.map(\.id.unit), ["次", "秒", "分钟"])
+        XCTAssertNil(review.rows[0].comparison)
+        XCTAssertEqual(review.rows[1].comparison, "同为 1 组 · 比上次少 3 秒")
+        XCTAssertEqual(review.rows[2].comparison, "同为 1 组 · 与上次一样，共 1 分钟")
+    }
+
+    func testEveryPlannedSetHasExactlyOneOutcomeAndNextPointsAtTheSet() throws {
+        let goals = [Exercise(name: "腿举", sets: 5, reps: 8, kilograms: 40)]
+        let records = [
+            SetRecord(exercise: "腿举", reps: 8, kilograms: 40),
+            SetRecord(exercise: "腿举", reps: 5, kilograms: nil),
+            SetRecord(exercise: "腿举", reps: 8, kilograms: 30),
+            SetRecord(exercise: "腿举", reps: 8, kilograms: nil),
+            SetRecord(exercise: "其他动作", reps: 20, kilograms: 40)
+        ]
+        func report(_ sets: [SetRecord]) -> TrainingReview {
+            TrainingReview(log: WorkoutLog(date: .now, name: "腿日", sets: sets, withinPlan: true,
+                                           plannedExercises: goals), history: [])
+        }
+        let review = report(records)
+        let p = review.planProgress
+        XCTAssertEqual([p.met, p.belowTarget, p.missingWeight, p.unrecorded], [1, 2, 1, 1])
+        XCTAssertEqual(p.met + p.belowTarget + p.missingWeight + p.unrecorded, p.planned)
+        XCTAssertTrue(try XCTUnwrap(review.next).contains("第 4 组未填"))
+        XCTAssertTrue(try XCTUnwrap(report([records[0], records[1]]).next).contains("第 2 组记录了 5 次"))
+        XCTAssertTrue(try XCTUnwrap(report([records[0], records[2]]).next).contains("第 2 组记录了 30 kg"))
+        XCTAssertTrue(try XCTUnwrap(report([records[0]]).next).contains("还有 4 组没记"))
+        XCTAssertEqual(report([]).planProgress.unrecorded, 5)
+    }
 }

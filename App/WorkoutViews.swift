@@ -18,7 +18,7 @@ struct WorkoutView: View {
     }
 }
 
-private struct WorkoutRecorder: View {
+struct WorkoutRecorder: View {
     @EnvironmentObject private var store: FitnessStore
     @Environment(\.dismiss) private var dismiss
     let draft: WorkoutDraft
@@ -454,6 +454,8 @@ struct ReportView: View {
     @State private var showShare = false
     @State private var correcting: SetRecord?
     @State private var repeating: WorkoutDraft?
+    @State private var unrecorded: TrainingSession?
+    @StateObject private var cache = SessionReviewCache()
     let log: WorkoutLog
     var presented = false
     private var currentLog: WorkoutLog { store.data.logs.first { $0.id == log.id } ?? log }
@@ -461,50 +463,28 @@ struct ReportView: View {
     var body: some View {
         let log = currentLog
         let videos = store.videoReport(for: log.id)
-        let review = TrainingReview(log: log, history: store.data.logs)
+        let snapshot = cache.snapshot(log: log, history: store.data.logs)
+        let review = snapshot.review
         Screen {
-            Panel {
-                Text(log.name).font(.title2.bold())
-                Text(TodayView.dateLabel(log.date)).font(.subheadline).foregroundStyle(Ink.muted)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), alignment: .leading)], alignment: .leading, spacing: 12) {
-                    if !log.sets.isEmpty { metric(log.sets.count, "记录组数") }
-                    if log.repetitions > 0 { metric(log.repetitions, "记录次数") }
-                    if log.activityMinutes > 0 { metric(log.activityMinutes, "活动分钟") }
-                    if log.activitySeconds > 0 { metric(log.activitySeconds, "活动秒数") }
-                    if !videos.items.isEmpty { metric(videos.items.count, "本机录像") }
-                }
-                if let saved = log.capturedClips, saved > 0, videos.items.isEmpty, videos.unsaved == 0 {
-                    Text("本次录像已从本机移除。").font(.footnote).foregroundStyle(Ink.muted)
-                }
-                if !log.sets.isEmpty {
-                    if log.weightedVolume > 0 {
-                        Text("已填负重的训练容量 · \(log.weightedVolume.formatted()) kg").font(.subheadline)
-                    }
-                    Label(log.sets.contains(where: { $0.videoClipID != nil }) ? "含录像核对后计入的组次。" : "组次和重量来自手动记录。", systemImage: "pencil")
-                        .font(.footnote).foregroundStyle(Ink.muted)
-                }
+            SessionRecapCard(log: log, clips: videos.items.count)
+            if let saved = log.capturedClips, saved > 0, videos.items.isEmpty, videos.unsaved == 0 {
+                Text("本次录像已从本机移除。").font(.footnote).foregroundStyle(Ink.muted)
             }
             if !videos.items.isEmpty || videos.unsaved > 0 {
                 WorkoutVideoPanel(workoutID: log.id, report: videos)
             }
             if review.planProgress.planned > 0 {
-                Panel {
-                    Text(log.referenceDate == nil ? "计划对照" : "参考训练对照").font(.headline)
-                    Text(review.planProgress.label).font(.title3.bold())
-                    Text("已记 \(review.planProgress.recorded) / \(review.planProgress.planned) " +
-                         (log.referenceDate == nil ? "个计划组" : "个参考组") + " · 按组逐一核对")
-                        .font(.footnote).foregroundStyle(Ink.muted)
-                    if review.planProgress.missingWeight > 0 {
-                        Text("\(review.planProgress.missingWeight) 组缺少用于对照的重量")
-                            .font(.footnote).foregroundStyle(Ink.muted)
-                    }
-                }
+                SessionTargets(progress: review.planProgress, isReference: log.referenceDate != nil,
+                               remaining: snapshot.remaining) { unrecorded = $0 }
             }
             if let next = review.next {
-                Panel {
-                    Text("下次训练参考").font(.headline)
-                    Text(next).font(.subheadline)
+                VStack(alignment: .leading, spacing: 7) {
+                    Label("练后小记", systemImage: "pencil.line")
+                        .font(.headline).foregroundStyle(Ink.accent)
+                    Text(next).font(.subheadline).lineSpacing(4)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .padding(.horizontal, 4)
             }
             ForEach(review.rows) { row in
                 Panel {
@@ -521,7 +501,11 @@ struct ReportView: View {
                         Text("上次（" + TodayView.dateLabel(date) + "）· " + previous.label(unit: row.id.unit))
                             .font(.footnote).foregroundStyle(Ink.muted)
                     }
-                    let entries = log.sets.filter { TrainingReview.Action($0.exercise, $0.unit) == row.id }
+                    if let comparison = row.comparison {
+                        Text(comparison).font(.subheadline.weight(.medium)).foregroundStyle(Ink.accent)
+                            .accessibilityIdentifier("report.comparison")
+                    }
+                    let entries = snapshot.sets[row.id] ?? []
                     ForEach(entries.indices, id: \.self) { index in
                         let record = entries[index]
                         HStack {
@@ -572,18 +556,15 @@ struct ReportView: View {
         .sheet(item: $correcting) { record in
             NavigationStack { SetCorrectionView(workoutID: log.id, record: record) }
         }
+        .sheet(item: $unrecorded) { preview in
+            NavigationStack { UnrecordedPreview(source: log.id, selection: preview) }
+        }
         .sheet(item: $repeating) { draft in
             NavigationStack { WorkoutRecorder(draft: draft) }
         }
     }
 
-    private func metric(_ value: Int, _ label: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text("\(value)").font(.system(.largeTitle, design: .rounded, weight: .heavy))
-                .monospacedDigit().foregroundStyle(Ink.accent)
-            Text(label).font(.subheadline).foregroundStyle(Ink.muted)
-        }.accessibilityElement(children: .combine)
-    }
+
 }
 
 private struct SetCorrectionView: View {
