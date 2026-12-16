@@ -195,6 +195,53 @@ final class TrainingFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testCompareTwoRepsScrubBothAndReturnToOneLoop() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
+        app.launchEnvironment["FITNESS_UI_TEST_WINDOW"] = "1"
+        app.launchEnvironment["FITNESS_UI_TEST_TEMPO"] = "1"
+        app.launch()
+        let report = app.buttons["today.sessionReport"]
+        XCTAssertTrue(report.waitForExistence(timeout: 20))
+        if !report.isHittable { app.swipeUp() }
+        report.tap()
+        let link = app.descendants(matching: .any)["tempo.open"].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 12))
+        if !link.isHittable { app.swipeUp() }
+        link.tap()
+        let compare = app.segmentedControls.buttons["两次对照"]
+        XCTAssertTrue(compare.waitForExistence(timeout: 12))
+        compare.tap()
+        let first = app.buttons["compare.rep.1"], last = app.buttons["compare.rep.3"]
+        XCTAssertTrue(first.waitForExistence(timeout: 15))
+        XCTAssertTrue(last.waitForExistence(timeout: 10))
+        let beforeFirst = first.label, beforeLast = last.label
+        let slider = app.sliders["compare.progress"]
+        XCTAssertTrue(slider.waitForExistence(timeout: 10))
+        if !slider.isHittable { app.swipeUp() }
+        slider.adjust(toNormalizedSliderPosition: 0.25)
+        func waitForLabel(_ view: XCUIElement, _ format: String, _ text: String) {
+            let predicate = NSPredicate(format: format, text)
+            let ready = XCTNSPredicateExpectation(predicate: predicate, object: view)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed)
+        }
+        waitForLabel(first, "exists == true AND label != %@", beforeFirst)
+        waitForLabel(last, "exists == true AND label != %@", beforeLast)
+        attachPreview("两次动作对照", in: app)
+        let bend = app.buttons["compare.bend"]
+        if !bend.isHittable { app.swipeDown() }
+        bend.tap()
+        waitForLabel(first, "exists == true AND label CONTAINS %@", "61°")
+        waitForLabel(last, "exists == true AND label CONTAINS %@", "59°")
+        XCTAssertFalse(slider.exists)
+        attachPreview("两次弯曲定格", in: app)
+        last.tap()
+        waitForLabel(app.staticTexts["tempo.current"], "exists == true AND label CONTAINS %@", "第 3 次")
+        XCTAssertFalse(first.exists)
+    }
+
+    @MainActor
     func testReportOpensLoopForEachRepetitionAndChangesSpeed() {
         continueAfterFailure = false
         let app = XCUIApplication()

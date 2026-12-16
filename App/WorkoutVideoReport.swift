@@ -69,7 +69,7 @@ struct WorkoutVideoReport {
     /// A completed analysis or a verified count never writes a training set.
     /// Rebuild this state from the current workout each time the report opens.
     enum Accounting: Equatable {
-        case unavailable, unconfirmed, zero
+        case unavailable, invalidLink, unconfirmed, zero
         case notRecorded(confirmed: Int)
         case recorded(reps: Int)
         case mismatch(confirmed: Int, recorded: Int)
@@ -82,9 +82,13 @@ struct WorkoutVideoReport {
         }
 
         init(clip: TrainingClip, sets: [SetRecord]?) {
-            guard let sets else { self = .unavailable; return }
+            guard let sets, clip.workoutID != nil, clip.recordedExerciseName != nil else { self = .unavailable; return }
             // A later edit or clearing the verification leaves the actual set intact.
-            if let linked = sets.first(where: { $0.videoClipID == clip.id && $0.unit == "次" }) {
+            if sets.contains(where: { $0.videoClipID == clip.id }) {
+                guard let linked = FitnessStore.VideoSetContext(clip: clip, sets: sets)?.linked else {
+                    self = .invalidLink
+                    return
+                }
                 if let count = clip.confirmedRepetitions, count != linked.reps {
                     self = .mismatch(confirmed: count, recorded: linked.reps)
                 } else {
@@ -92,10 +96,16 @@ struct WorkoutVideoReport {
                 }
                 return
             }
-            guard clip.recordedExerciseName != nil else { self = .unavailable; return }
             guard let count = clip.confirmedRepetitions else { self = .unconfirmed; return }
             self = count == 0 ? .zero : .notRecorded(confirmed: count)
         }
+    }
+
+    struct Replay {
+        let tempo: RepTempo?
+        let isExcerpt: Bool
+        let comparison: RepComparison?
+        let showsBends: Bool
     }
 
     struct Item: Identifiable {
@@ -106,10 +116,61 @@ struct WorkoutVideoReport {
         var id: UUID { clip.id }
         var needsAction: Bool { phase.needsAction || accounting.needsAction }
 
+        // A previous review stays on disk for retry/cancel. Never mix its
+        // timestamps with the next subject or range while analysis is pending.
+        var currentReview: MotionReview? {
+            guard phase == .complete || phase == .check else { return nil }
+            return clip.review
+        }
+
+        var replayNotice: String? {
+            if accounting == .invalidLink { return "无法确认这段录像对应的训练组，请核对训练记录。" }
+            guard let motion = currentReview, !motion.completions.isEmpty else { return nil }
+            let automatic = motion.completions.count
+            if let verified = clip.confirmedRepetitions, verified != automatic {
+                return "自动识别 \(automatic) 次，你核对了 \(verified) 次。回看时间点按自动识别标注。"
+            }
+            switch accounting {
+            case let .recorded(recorded), let .mismatch(_, recorded):
+                if recorded != automatic {
+                    return "自动识别 \(automatic) 次，训练里已记 \(recorded) 次。回看时间点按自动识别标注。"
+                }
+            default: break
+            }
+            return nil
+        }
+
+        var replay: Replay? {
+            guard let motion = currentReview, replayNotice == nil,
+                  !clip.isLegPress || clip.confirmedRepetitions != nil else { return nil }
+            let excerpt = motion.startsMidClip || motion.requestedEnd != nil
+            let tempo = motion.comparableTempo(confirmed: clip.confirmedRepetitions)
+            let full = phase == .complete && !motion.needsCountCheck
+            let comparison = full ? RepComparison(review: motion, confirmed: clip.confirmedRepetitions) : nil
+            let hasBothFrames = comparison?.first.frame != nil && comparison?.second.frame != nil
+            let showsBends = full && !hasBothFrames && !motion.bendHighlights.isEmpty
+            guard tempo != nil || showsBends else { return nil }
+            return Replay(tempo: tempo, isExcerpt: excerpt, comparison: comparison, showsBends: showsBends)
+        }
+
         // An automatic count is an optional shortcut, never a recorded set.
         var suggestedCount: Int? {
-            guard phase == .complete, accounting == .unconfirmed else { return nil }
+            guard accounting == .unconfirmed else { return nil }
+            return editorSuggestion
+        }
+
+        // The library also lets a user verify a clip before attaching it.
+        var editorSuggestion: Int? {
+            guard phase == .complete, accounting == .unconfirmed || accounting == .unavailable else { return nil }
             return clip.suggestedCount
+        }
+
+        func canSaveVerification(from snapshot: TrainingClip, prefilled: Int?) -> Bool {
+            guard clip.id == snapshot.id, clip.workoutID == snapshot.workoutID,
+                  clip.confirmedRepetitions == snapshot.confirmedRepetitions else { return false }
+            // Manual entry remains possible while a fresh analysis finishes.
+            guard let prefilled else { return true }
+            return clip == snapshot && editorSuggestion == prefilled
         }
 
         var showsAnalysisSeparately: Bool {
@@ -203,16 +264,28 @@ extension MotionReview {
 }
 
 extension FitnessStore {
+    // Resolve by ID when visiting from the library too. The navigation snapshot
+    // may predate a retry, a changed set, attachment to a workout, or deletion.
+    func videoReportItem(for clipID: UUID) -> WorkoutVideoReport.Item? {
+        guard let index = clips.firstIndex(where: { $0.id == clipID }) else { return nil }
+        let clip = clips[index]
+        let number = clips[index...].lazy.filter { $0.workoutID == clip.workoutID }.count
+        return videoItem(clip, number: number, sets: clip.workoutID.flatMap { videoSets(for: $0) })
+    }
+
+    private func videoItem(_ clip: TrainingClip, number: Int, sets: [SetRecord]?) -> WorkoutVideoReport.Item {
+        let phase = WorkoutVideoReport.phase(for: clip, running: analyzingClip,
+            queued: queuedAnalysisPosition(for: clip.id) != nil, failed: analysisFailures[clip.id] != nil)
+        return WorkoutVideoReport.Item(clip: clip, number: number, phase: phase, sets: sets)
+    }
+
     func videoReport(for workoutID: UUID) -> WorkoutVideoReport {
         let recordings = clips.filter { $0.workoutID == workoutID }
         let unsaved = pendingPhoneClips(for: workoutID).count
         guard !recordings.isEmpty else { return WorkoutVideoReport(items: [], unsaved: unsaved) }
-        let sets = data.workoutDraft.flatMap { $0.id == workoutID ? $0.sets : nil }
-            ?? data.logs.first { $0.id == workoutID }?.sets
+        let sets = videoSets(for: workoutID)
         let items = recordings.enumerated().map { offset, clip in
-            let phase = WorkoutVideoReport.phase(for: clip, running: analyzingClip,
-                queued: queuedAnalysisPosition(for: clip.id) != nil, failed: analysisFailures[clip.id] != nil)
-            return WorkoutVideoReport.Item(clip: clip, number: recordings.count - offset, phase: phase, sets: sets)
+            videoItem(clip, number: recordings.count - offset, sets: sets)
         }
         return WorkoutVideoReport(items: items, unsaved: unsaved)
     }

@@ -7,21 +7,22 @@ struct RepTempoLink: View {
     let station: GymStation
     let url: URL
     let isExcerpt: Bool
+    let comparison: RepComparison?
 
     var body: some View {
         NavigationLink {
-            RepTempoView(tempo: tempo, station: station, url: url, isExcerpt: isExcerpt)
+            RepTempoView(tempo: tempo, station: station, url: url, isExcerpt: isExcerpt, comparison: comparison)
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Label(isExcerpt ? "选段节奏" : "逐次节奏", systemImage: "chart.bar.fill")
+                    Label(isExcerpt ? "选段节奏" : (comparison == nil ? "逐次节奏" : "逐次节奏与对照"), systemImage: "chart.bar.fill")
                         .font(.subheadline.bold()).foregroundStyle(Ink.accent)
                     Spacer()
                     Text("中位 \(seconds(tempo.median)) 秒")
                         .font(.footnote.monospacedDigit()).foregroundStyle(Ink.muted)
                     Image(systemName: "chevron.right").font(.caption).foregroundStyle(Ink.muted)
                 }
-                Text(tempo.summary).font(.subheadline).foregroundStyle(Ink.text)
+                Text(comparison.flatMap { $0.hasContrast ? $0.summary : nil } ?? tempo.summary).font(.subheadline).foregroundStyle(Ink.text)
                     .multilineTextAlignment(.leading)
             }
             .padding(12)
@@ -40,13 +41,16 @@ private struct RepTempoView: View {
     let station: GymStation
     let url: URL
     let isExcerpt: Bool
+    let comparison: RepComparison?
+    @State private var comparing = false
     @State private var selected = 0
     @State private var speed = 0.5
     @StateObject private var playback = RepPlayback()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(tempo: RepTempo, station: GymStation, url: URL, isExcerpt: Bool) {
+    init(tempo: RepTempo, station: GymStation, url: URL, isExcerpt: Bool, comparison: RepComparison?) {
+        self.comparison = comparison
         self.tempo = tempo
         self.station = station
         self.url = url
@@ -66,37 +70,29 @@ private struct RepTempoView: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-        Screen {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(tempo.summary).font(.title3.bold())
-                Text(cue).font(.subheadline).foregroundStyle(Ink.muted)
-                preview.id("repPreview")
-                controls
-            }
-            Panel {
-                HStack {
-                    Text(isExcerpt ? "选段内的往返" : "每次往返用时").font(.headline)
-                    Spacer()
-                    Text("中位 \(seconds(tempo.median)) 秒").font(.footnote.monospacedDigit())
-                        .foregroundStyle(Ink.muted)
+            Screen {
+                if comparison != nil {
+                    Picker("回看方式", selection: $comparing) {
+                        Text("逐次慢放").tag(false)
+                        Text("两次对照").tag(true)
+                    }.pickerStyle(.segmented)
                 }
-                Text("点任一行循环回看，竖线标出中位用时。")
-                    .font(.footnote).foregroundStyle(Ink.muted)
-                VStack(spacing: 3) {
-                    ForEach(tempo.cycles.indices, id: \.self) { index in
-                        row(index)
+                if comparing, let comparison {
+                    RepComparisonView(comparison: comparison, url: url, station: station) { index in
+                        selected = index
+                        comparing = false
                     }
+                } else {
+                    playbackContent
                 }
-                Text("只计入画面中从伸展、弯曲到再次伸展的时间，不含两次之间的等待。计时受机位和采样影响。")
-                    .font(.footnote).foregroundStyle(Ink.muted)
             }
-        }
-        .onChange(of: selected) { _, _ in
-            proxy.scrollTo("repPreview", anchor: .top)
-        }
+            .onChange(of: selected) { _, _ in
+                proxy.scrollTo("repPreview", anchor: .top)
+            }
         }
         .navigationTitle("逐次节奏").navigationBarTitleDisplayMode(.inline)
-        .task(id: selected) {
+        .task(id: comparing ? nil : selected) {
+            guard !comparing else { playback.clear(); return }
             await playback.load(url: url, cycle: tempo.cycles[selected], speed: speed,
                                 autoplay: !reduceMotion && scenePhase == .active)
         }
@@ -104,6 +100,32 @@ private struct RepTempoView: View {
             if value != .active { playback.pause() }
         }
         .onDisappear { playback.clear() }
+    }
+
+    @ViewBuilder private var playbackContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(tempo.summary).font(.title3.bold())
+            Text(cue).font(.subheadline).foregroundStyle(Ink.muted)
+            preview.id("repPreview")
+            controls
+        }
+        Panel {
+            HStack {
+                Text(isExcerpt ? "选段内的往返" : "每次往返用时").font(.headline)
+                Spacer()
+                Text("中位 \(seconds(tempo.median)) 秒").font(.footnote.monospacedDigit())
+                    .foregroundStyle(Ink.muted)
+            }
+            Text("点任一行循环回看，竖线标出中位用时。")
+                .font(.footnote).foregroundStyle(Ink.muted)
+            VStack(spacing: 3) {
+                ForEach(tempo.cycles.indices, id: \.self) { index in
+                    row(index)
+                }
+            }
+            Text("只计入画面中从伸展、弯曲到再次伸展的时间，不含两次之间的等待。计时受机位和采样影响。")
+                .font(.footnote).foregroundStyle(Ink.muted)
+        }
     }
 
     private var preview: some View {
@@ -116,7 +138,7 @@ private struct RepTempoView: View {
             } else if !playback.ready {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            Text("第 \(selected + 1) 次  ·  \(seconds(tempo.durations[selected])) 秒")
+            Text("\(isExcerpt ? "选段内" : "")第 \(selected + 1) 次  ·  \(seconds(tempo.durations[selected])) 秒")
                 .font(.caption.bold().monospacedDigit()).padding(.horizontal, 10).padding(.vertical, 6)
                 .background(.black.opacity(0.75), in: Capsule()).padding(10)
                 .accessibilityIdentifier("tempo.current")

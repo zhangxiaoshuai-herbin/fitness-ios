@@ -718,19 +718,29 @@ final class FitnessStore: ObservableObject {
         let records: [SetRecord]
 
         var linked: SetRecord? { records.first { $0.videoClipID == clipID } }
+
+        init?(clip: TrainingClip, sets: [SetRecord]) {
+            guard let workoutID = clip.workoutID, let exercise = clip.recordedExerciseName else { return nil }
+            let key = LibraryMovement.nameKey(exercise)
+            let matches = sets.filter { $0.unit == "次" && LibraryMovement.nameKey($0.exercise) == key }
+            let links = sets.filter { $0.videoClipID == clip.id }
+            guard links.count <= 1, links.allSatisfy({ matches.contains($0) }) else { return nil }
+            self.workoutID = workoutID
+            self.exercise = exercise
+            self.clipID = clip.id
+            self.records = matches
+        }
+    }
+
+    func videoSets(for workoutID: UUID) -> [SetRecord]? {
+        data.workoutDraft.flatMap { $0.id == workoutID ? $0.sets : nil }
+            ?? data.logs.first { $0.id == workoutID }?.sets
     }
 
     func videoSetContext(for id: UUID) -> VideoSetContext? {
         guard let clip = clips.first(where: { $0.id == id }),
-              let workoutID = clip.workoutID, let exercise = clip.recordedExerciseName else { return nil }
-        let workoutSets = data.workoutDraft.flatMap { $0.id == workoutID ? $0.sets : nil }
-            ?? data.logs.first { $0.id == workoutID }?.sets
-        guard let workoutSets else { return nil }
-        let exerciseKey = LibraryMovement.nameKey(exercise)
-        let matches = workoutSets.filter { $0.unit == "次" && LibraryMovement.nameKey($0.exercise) == exerciseKey }
-        let links = workoutSets.filter { $0.videoClipID == id }
-        guard links.count <= 1, links.allSatisfy({ matches.contains($0) }) else { return nil }
-        return VideoSetContext(workoutID: workoutID, exercise: exercise, clipID: id, records: matches)
+              let workoutID = clip.workoutID, let sets = videoSets(for: workoutID) else { return nil }
+        return VideoSetContext(clip: clip, sets: sets)
     }
 
     func saveVideoSet(for id: UUID, count: Int, replacing previous: SetRecord?, kilograms: Double?,

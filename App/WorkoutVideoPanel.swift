@@ -97,6 +97,7 @@ struct WorkoutVideoPanel: View {
         let analysis = store.analysisLabel(for: item.clip)
         switch item.accounting {
         case .unavailable: return analysis
+        case .invalidLink: return item.replayNotice ?? analysis
         case .unconfirmed:
             if let count = item.suggestedCount { return "自动识别 \(count) 次 · 还没记组" }
             return item.phase == .complete ? analysis + " · 还没记组" : analysis
@@ -150,14 +151,13 @@ struct WorkoutVideoPanel: View {
             NavigationLink(target.label) {
                 ClipPlayer(url: store.clipURL(clip), startTime: target.time)
             }.accessibilityHint(title)
-        } else if item.phase == .complete, let motion = clip.review,
-                  let station = GymStation(rawValue: clip.station),
-                  clip.confirmedRepetitions == nil || clip.confirmedRepetitions == motion.completions.count {
-            if let tempo = motion.comparableTempo(confirmed: clip.confirmedRepetitions) {
+        } else if item.phase == .complete, let motion = item.currentReview,
+                  let station = GymStation(rawValue: clip.station), let replay = item.replay {
+            if let tempo = replay.tempo {
                 RepTempoLink(tempo: tempo, station: station, url: store.clipURL(clip),
-                             isExcerpt: motion.startsMidClip || motion.requestedEnd != nil)
+                             isExcerpt: replay.isExcerpt, comparison: replay.comparison)
             }
-            if !motion.needsCountCheck && !motion.bendHighlights.isEmpty {
+            if replay.showsBends {
                 BendReviewLink(station: station, review: motion, url: store.clipURL(clip))
             }
         }

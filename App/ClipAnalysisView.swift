@@ -9,17 +9,23 @@ struct ClipAnalysisView: View {
     private var queuePosition: Int? { store.queuedAnalysisPosition(for: clip.id) }
     @State private var checking: TrainingClip?
     @State private var pendingSet: VideoSetRequest?
-    private var confirmed: Int? { store.clips.first { $0.id == clip.id }?.confirmedRepetitions }
-    private var failure: ClipAnalysisFailure? { store.clips.first { $0.id == clip.id }?.analysisFailure }
-    private var current: TrainingClip { store.clips.first { $0.id == clip.id } ?? clip }
-    private var review: MotionReview? { current.review }
     var body: some View {
-        Screen {
-            if let review {
+        if let item = store.videoReportItem(for: clip.id) {
+            analysisScreen(item)
+        } else {
+            ContentUnavailableView("录像已移除", systemImage: "film")
+        }
+    }
+
+    private func analysisScreen(_ item: WorkoutVideoReport.Item) -> some View {
+        let current = item.clip
+        let confirmed = current.confirmedRepetitions
+        let failure = current.analysisFailure
+        let review = current.review
+        return Screen {
+            if let review = item.currentReview {
                 Panel {
-                    if analyzing || queuePosition != nil || failure != nil {
-                        Text("上次完成的分析").font(.footnote).foregroundStyle(Ink.muted)
-                    }
+                    let replay = item.replay
                     Text(current.countingHeadline ?? review.headline).font(.title2.bold())
                     Text("片段 \(stamp(review.start))–\(stamp(review.end)) · 关节可见 \(review.visibleSamples)/\(review.samples) 帧")
                         .font(.footnote).foregroundStyle(Ink.muted)
@@ -50,17 +56,16 @@ struct ClipAnalysisView: View {
                         Text("本机分析用时 " + seconds.formatted(.number.precision(.fractionLength(1))) + " 秒")
                             .font(.footnote).foregroundStyle(Ink.muted)
                     }
-                    if let station = GymStation(rawValue: clip.station), !review.bendHighlights.isEmpty,
-                       confirmed == nil || confirmed == review.completions.count {
-                        BendReviewLink(station: station, review: review, url: store.clipURL(clip))
-                    }
-                    if let station = GymStation(rawValue: clip.station),
-                       let tempo = review.comparableTempo(confirmed: confirmed) {
-                        RepTempoLink(tempo: tempo, station: station, url: store.clipURL(clip),
-                                     isExcerpt: review.startsMidClip || review.requestedEnd != nil)
-                    } else if let confirmed, confirmed != review.completions.count, !review.completions.isEmpty {
-                        Text("核对次数与自动计数不同。以下时间点只对应自动识别的动作。")
-                            .font(.footnote).foregroundStyle(Ink.muted)
+                    if let station = GymStation(rawValue: current.station), let replay {
+                        if let tempo = replay.tempo {
+                            RepTempoLink(tempo: tempo, station: station, url: store.clipURL(current),
+                                         isExcerpt: replay.isExcerpt, comparison: replay.comparison)
+                        }
+                        if replay.showsBends {
+                            BendReviewLink(station: station, review: review, url: store.clipURL(current))
+                        }
+                    } else if let notice = item.replayNotice {
+                        Text(notice).font(.footnote).foregroundStyle(Ink.muted)
                     }
                     if !review.hasUsableCoverage {
                         if let station = GymStation(rawValue: clip.station) {
@@ -68,9 +73,8 @@ struct ClipAnalysisView: View {
                                 .font(.subheadline)
                         }
                     }
-                    if review.hasUsableCoverage && !review.completions.isEmpty &&
-                        review.comparableTempo(confirmed: confirmed) == nil {
-                        DisclosureGroup("逐次回看 · \(review.completions.count) 次") {
+                    if review.hasUsableCoverage && !review.completions.isEmpty && replay?.tempo == nil {
+                        DisclosureGroup("回看自动识别的 \(review.completions.count) 次动作") {
                             ForEach(review.completions.indices, id: \.self) { index in
                                 let time = review.completions[index]
                                 NavigationLink {
@@ -87,15 +91,22 @@ struct ClipAnalysisView: View {
                             }
                         }
                     }
-                    if !review.hasTrackingGaps || review.interrupted {
+                    if review.interrupted || (!review.hasTrackingGaps && review.needsCountCheck) {
                         NavigationLink(review.reviewLink.label) {
                             ClipPlayer(url: store.clipURL(clip), startTime: review.reviewLink.time)
                         }
                     }
                 }
+            } else if review != nil {
+                Text(item.phase == .failed ? "上一次的分析已保留，这次分析没有成功。" : "上一次的分析已保留，当前分析还未完成。")
+                    .font(.footnote).foregroundStyle(Ink.muted)
             }
             if let warning = store.analysisFailures[clip.id] ?? failure?.message {
                 Text(warning).foregroundStyle(Ink.warning)
+                if let review, review.canResumeTracking, current.pendingAnalysis == nil && current.canAnalyze {
+                    Button("从上次的中断处重新选人") { selectionDraft = ClipSelectionDraft(continuing: review) }
+                        .buttonStyle(ActionButton(prominent: false)).accessibilityIdentifier("clip.resumeTracking")
+                }
             }
             Panel {
                 if let confirmed { Text("本人核对 · \(confirmed) 次").font(.headline) }
@@ -173,9 +184,7 @@ struct ClipAnalysisView: View {
             }
         }
         .sheet(item: $checking) { snapshot in
-            let canSuggest = !analyzing && queuePosition == nil && store.analysisFailures[snapshot.id] == nil
-                && store.videoSetContext(for: snapshot.id)?.linked == nil
-            ClipCountEditor(clip: snapshot, suggestion: canSuggest ? snapshot.suggestedCount : nil)
+            ClipCountEditor(clip: snapshot, suggestion: current == snapshot ? item.editorSuggestion : nil)
         }
         .sheet(item: $pendingSet) { request in
             NavigationStack { VideoSetEditor(context: request.context, count: request.count) }
@@ -190,7 +199,7 @@ struct ClipAnalysisView: View {
         } else if !review.hasTrackingGaps {
             Text("已分析至片段结尾。可回看录像核对次数。")
         }
-        if review.canResumeTracking && !analyzing && queuePosition == nil && current.pendingAnalysis == nil && clip.canAnalyze {
+        if review.canResumeTracking && clip.canAnalyze {
             Button("从中断处重新选人") { selectionDraft = ClipSelectionDraft(continuing: review) }
                 .buttonStyle(ActionButton()).accessibilityIdentifier("clip.resumeTracking")
         }
@@ -220,12 +229,14 @@ struct ClipCountEditor: View {
     let number: Int?
     let showsPlayback: Bool
     @State private var enteredCount: String
+    @State private var initialSuggestion: Int?
     @State private var issue: String?
 
     init(clip: TrainingClip, suggestion: Int?, number: Int? = nil, showsPlayback: Bool = false) {
         self.showsPlayback = showsPlayback || number != nil
         self.clip = clip
         self.number = number
+        _initialSuggestion = State(initialValue: suggestion)
         _enteredCount = State(initialValue: (clip.confirmedRepetitions ?? suggestion).map { String($0) } ?? "")
     }
 
@@ -252,9 +263,8 @@ struct ClipCountEditor: View {
     }
 
     private func save(_ count: Int?) {
-        guard let current = store.clips.first(where: { $0.id == clip.id }),
-              current.confirmedRepetitions == clip.confirmedRepetitions,
-              number == nil || current == clip else {
+        guard let item = store.videoReportItem(for: clip.id),
+              item.canSaveVerification(from: clip, prefilled: initialSuggestion) else {
             issue = "录像已有变化，请返回后重新核对。"
             return
         }

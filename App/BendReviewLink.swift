@@ -36,7 +36,7 @@ struct BendReviewLink: View {
                         BendStill(url: url, frame: rep.frame)
                         Text("片内 \(rep.frame.time.formatted(.number.precision(.fractionLength(2)))) 秒")
                             .font(.caption).foregroundStyle(Ink.muted)
-                        NavigationLink("回放第 \(rep.index + 1) 次") {
+                        NavigationLink("从第 \(rep.index + 1) 次开始回看") {
                             ClipPlayer(url: url, startTime: review.playbackStart(for: rep.index))
                         }
                     }
@@ -45,6 +45,26 @@ struct BendReviewLink: View {
         } label: {
             Label(highlights.count == 2 ? "对照两次动作定格" : "查看第 \((highlights.first?.index ?? 0) + 1) 次动作定格",
                   systemImage: "viewfinder")
+        }
+    }
+}
+
+struct BendOverlay: View {
+    let frame: BendFrame
+
+    var body: some View {
+        Canvas { context, size in
+            let points = frame.points.map { CGPoint(x: $0.x * size.width, y: $0.y * size.height) }
+            guard points.count == 3 else { return }
+            var line = Path()
+            line.addLines(points)
+            context.stroke(line, with: .color(.black), lineWidth: 6)
+            context.stroke(line, with: .color(.yellow), lineWidth: 3)
+            for point in points {
+                let dot = Path(ellipseIn: CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8))
+                context.fill(dot, with: .color(.yellow))
+                context.stroke(dot, with: .color(.black), lineWidth: 1.5)
+            }
         }
     }
 }
@@ -59,21 +79,7 @@ private struct BendStill: View {
         Group {
             if let image {
                 Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit)
-                    .overlay {
-                        Canvas { context, size in
-                            let points = frame.points.map { CGPoint(x: $0.x * size.width, y: $0.y * size.height) }
-                            guard points.count == 3 else { return }
-                            var line = Path()
-                            line.addLines(points)
-                            context.stroke(line, with: .color(.black), lineWidth: 6)
-                            context.stroke(line, with: .color(.yellow), lineWidth: 3)
-                            for point in points {
-                                let dot = Path(ellipseIn: CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8))
-                                context.fill(dot, with: .color(.yellow))
-                                context.stroke(dot, with: .color(.black), lineWidth: 1.5)
-                            }
-                        }
-                    }
+                    .overlay { BendOverlay(frame: frame) }
                     .accessibilityLabel("所选训练者的关节连线定格")
             } else if unavailable {
                 Text("这张定格暂时无法读取，可以回放这一遍动作。").font(.footnote)

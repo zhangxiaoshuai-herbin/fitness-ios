@@ -334,7 +334,7 @@ struct MotionReview: Codable, Equatable {
     var requestedEnd: Double?
     var skippedRanges: [TrackingGap]?
 
-    var startsMidClip: Bool { start > 0.25 }
+    var startsMidClip: Bool { (requestedStart ?? 0) > 0 || start > 0.25 }
     var hasTrackingGaps: Bool { skippedRanges?.isEmpty == false }
     var trackingGapRange: ClosedRange<Double>? {
         guard let gap = skippedRanges?.first, gap.start >= start, gap.start < gap.end, gap.end <= end else { return nil }

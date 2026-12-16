@@ -2,6 +2,104 @@ import XCTest
 @testable import Fitness
 
 final class WorkoutVideoReportTests: XCTestCase {
+    private func twoRepetitions(start: Double = 0) -> MotionReview {
+        let points = [CGPoint(x: 0.3, y: 0.2), CGPoint(x: 0.4, y: 0.5), CGPoint(x: 0.7, y: 0.4)]
+        let cycles = [
+            ObservedCycle(start: 0.5, bent: 1, end: 2, bendFrame: BendFrame(time: 1.25, angle: 90, points: points)),
+            ObservedCycle(start: 3, bent: 4, end: 5, bendFrame: BendFrame(time: 4.25, angle: 70, points: points))
+        ]
+        return MotionReview(start: start, end: 6, completions: [2, 5], visibleSamples: 48,
+                            samples: 48, interrupted: false, cycles: cycles)
+    }
+
+    private func reportItem(_ clip: TrainingClip, sets: [SetRecord] = []) -> WorkoutVideoReport.Item {
+        let phase = WorkoutVideoReport.phase(for: clip, running: nil, queued: false, failed: false)
+        return .init(clip: clip, number: 1, phase: phase, sets: sets)
+    }
+
+    func testReplayUsesOneEntryForTwoFramesAndKeepsTheSingleStillFallback() throws {
+        var clip = TrainingClip(station: GymStation.rack.rawValue, workoutID: UUID(), review: twoRepetitions())
+        let full = try XCTUnwrap(reportItem(clip).replay)
+        XCTAssertNotNil(full.tempo)
+        XCTAssertNotNil(full.comparison?.first.frame)
+        XCTAssertNotNil(full.comparison?.second.frame)
+        XCTAssertFalse(full.showsBends)
+        clip.review?.cycles?[1].bendFrame = nil
+        let partial = try XCTUnwrap(reportItem(clip).replay)
+        XCTAssertNotNil(partial.comparison)
+        XCTAssertNil(partial.comparison?.second.frame)
+        XCTAssertTrue(partial.showsBends)
+        clip.review?.cycles?[0].bendFrame = nil
+        XCTAssertEqual(reportItem(clip).replay?.showsBends, false)
+    }
+
+    func testManualConfirmationCannotPromoteAnExcerptOrUncertainMotionToAFullComparison() {
+        var clip = TrainingClip(station: GymStation.rack.rawValue, workoutID: UUID(), review: twoRepetitions(start: 0.25))
+        // A delayed first decoded frame is different from selecting the second quarter-second tick.
+        XCTAssertNotNil(reportItem(clip).replay?.comparison)
+        clip.review?.requestedStart = 0.25
+        XCTAssertEqual(reportItem(clip).phase, .check)
+        XCTAssertNil(reportItem(clip).suggestedCount)
+        XCTAssertEqual(reportItem(clip).reviewTarget?.time, 0)
+        XCTAssertEqual(reportItem(clip).replay?.isExcerpt, true)
+        XCTAssertNil(reportItem(clip).replay?.comparison)
+        clip.confirmedRepetitions = 2
+        XCTAssertEqual(reportItem(clip).phase, .complete)
+        XCTAssertNotNil(reportItem(clip).replay?.tempo)
+        XCTAssertNil(reportItem(clip).replay?.comparison)
+        clip.review = twoRepetitions()
+        clip.review?.requestedEnd = 6.125
+        XCTAssertNotNil(reportItem(clip).replay?.tempo)
+        XCTAssertNil(reportItem(clip).replay?.comparison)
+        clip.review = twoRepetitions()
+        clip.review?.longestJointGap = 0.5
+        XCTAssertNil(reportItem(clip).replay)
+        clip.review = twoRepetitions()
+        clip.review?.stopReason = .uncertainMatch
+        XCTAssertNil(reportItem(clip).replay)
+    }
+
+    func testLegPressAndReanalysisNeverOfferUnverifiedOrStaleComparisons() {
+        var clip = TrainingClip(station: GymStation.legPress.rawValue, workoutID: UUID(), review: twoRepetitions())
+        XCTAssertNil(reportItem(clip).replay)
+        clip.confirmedRepetitions = 2
+        XCTAssertNotNil(reportItem(clip).replay?.comparison)
+        for phase in [WorkoutVideoReport.Phase.running, .queued, .paused, .failed] {
+            let item = WorkoutVideoReport.Item(clip: clip, number: 1, phase: phase, sets: [])
+            XCTAssertNil(item.currentReview)
+            XCTAssertNil(item.replay)
+            XCTAssertNil(item.reviewTarget)
+        }
+        clip.pendingAnalysis = ClipAnalysisSelection(requestedTime: 0, frameTime: 0,
+            torso: TorsoLocation(center: .zero, span: 0.1))
+        XCTAssertNil(reportItem(clip).replay)
+        clip.pendingAnalysis = nil
+        clip.analysisFailure = .choosePerson
+        XCTAssertNil(reportItem(clip).replay)
+        XCTAssertNotNil(clip.review)
+    }
+
+    func testOnlyASingleMatchingExerciseLinkCanValidateTheRecordedCount() throws {
+        var clip = TrainingClip(station: GymStation.rack.rawValue, workoutID: UUID(), review: twoRepetitions())
+        let exercise = try XCTUnwrap(clip.recordedExerciseName)
+        let valid = SetRecord(exercise: exercise, reps: 2, kilograms: nil, videoClipID: clip.id)
+        let wrongName = SetRecord(exercise: "杠铃卧推", reps: 2, kilograms: nil, videoClipID: clip.id)
+        let timed = SetRecord(exercise: exercise, reps: 2, kilograms: nil, timed: true, videoClipID: clip.id)
+        let other = SetRecord(exercise: exercise, reps: 9, kilograms: nil, videoClipID: UUID())
+        for sets in [[wrongName], [timed], [valid, valid], [valid, wrongName]] {
+            let item = reportItem(clip, sets: sets)
+            XCTAssertEqual(item.accounting, .invalidLink)
+            XCTAssertNil(item.replay)
+            XCTAssertNil(item.suggestedCount)
+            XCTAssertNil(FitnessStore.VideoSetContext(clip: clip, sets: sets))
+        }
+        XCTAssertNotNil(reportItem(clip, sets: [valid, other]).replay?.comparison)
+        clip.confirmedRepetitions = 3
+        XCTAssertNil(reportItem(clip, sets: [valid]).replay)
+        clip.confirmedRepetitions = 0
+        XCTAssertNil(reportItem(clip).replay)
+    }
+
     func testRangeEdgesAndLegacyQueuePreserveFractionalFileEnd() throws {
         var range = ClipWindow(start: 2)
         XCTAssertEqual(range.lastTick(duration: 7.08), 7.25)
@@ -149,8 +247,7 @@ final class WorkoutVideoReportTests: XCTestCase {
             return try XCTUnwrap(store.clips.first)
         }
         let earlier = try record(GymStation.rack.rawValue)
-        let review = MotionReview(start: 0, end: 6, completions: [2, 5], visibleSamples: 48,
-                                  samples: 48, interrupted: false)
+        let review = twoRepetitions()
         XCTAssertTrue(store.saveReview(review, for: earlier.id))
         let later = try record(GymStation.rack.rawValue)
         _ = try record("仅保存录像")
@@ -160,11 +257,14 @@ final class WorkoutVideoReportTests: XCTestCase {
         XCTAssertFalse(report.items.prefix(2).contains { $0.id == earlier.id })
         XCTAssertEqual(report.reviewQueue.map(\.id), [later.id, earlier.id])
         XCTAssertEqual(report.reviewQueue.last?.suggestedCount, 2)
+        XCTAssertNotNil(report.reviewQueue.last?.replay?.comparison)
+        XCTAssertNotNil(reopened.videoReportItem(for: earlier.id)?.replay?.comparison)
         XCTAssertTrue(reopened.data.logs[0].sets.isEmpty)
         XCTAssertTrue(reopened.confirmRepetitions(3, for: earlier.id))
         let checked = reopened.videoReport(for: log.id).reviewQueue.last
         XCTAssertNil(checked?.suggestedCount)
         XCTAssertEqual(checked?.accounting, .notRecorded(confirmed: 3))
+        XCTAssertNil(checked?.replay)
         XCTAssertTrue(reopened.data.logs[0].sets.isEmpty)
         XCTAssertTrue(reopened.saveVideoSet(for: earlier.id, count: 3, replacing: nil, kilograms: nil))
         XCTAssertTrue(reopened.confirmRepetitions(nil, for: earlier.id))
@@ -173,7 +273,18 @@ final class WorkoutVideoReportTests: XCTestCase {
         XCTAssertEqual(saved.reviewQueue.map(\.id), [later.id])
         XCTAssertEqual(saved.items.last?.accounting, .recorded(reps: 3))
         XCTAssertNil(saved.items.last?.suggestedCount)
+        XCTAssertNil(saved.items.last?.replay)
+        XCTAssertNotNil(final.videoReportItem(for: earlier.id)?.replayNotice)
+        XCTAssertNil(final.videoReportItem(for: earlier.id)?.replay)
+        XCTAssertTrue(final.confirmRepetitions(2, for: earlier.id))
+        XCTAssertEqual(final.videoReportItem(for: earlier.id)?.accounting, .mismatch(confirmed: 2, recorded: 3))
+        XCTAssertNil(final.videoReportItem(for: earlier.id)?.replay)
         XCTAssertEqual(final.data.logs[0].sets.map(\.reps), [3])
+        let oldSet = try XCTUnwrap(final.data.logs[0].sets.first)
+        XCTAssertTrue(final.correctSet(oldSet, in: log.id, amount: 2, kilograms: nil))
+        XCTAssertNotNil(final.videoReportItem(for: earlier.id)?.replay?.comparison)
+        final.removeClip(earlier)
+        XCTAssertNil(final.videoReportItem(for: earlier.id))
     }
 
     func testOnlyACompleteCurrentAnalysisCanPrefillTheCount() {
@@ -201,7 +312,7 @@ final class WorkoutVideoReportTests: XCTestCase {
 
     func testReanalysisStatusStaysVisibleAlongsideCheckedCounts() {
         var clip = TrainingClip(station: GymStation.rack.rawValue, workoutID: UUID())
-        let linked = SetRecord(exercise: "杠铃深蹲", reps: 7, kilograms: 30, videoClipID: clip.id)
+        let linked = SetRecord(exercise: ImportedExercise.squat.rawValue, reps: 7, kilograms: 30, videoClipID: clip.id)
         for phase in [WorkoutVideoReport.Phase.running, .queued, .paused, .failed] {
             func item(_ sets: [SetRecord]) -> WorkoutVideoReport.Item {
                 .init(clip: clip, number: 1, phase: phase, sets: sets)

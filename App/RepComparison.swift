@@ -1,0 +1,103 @@
+import Foundation
+
+/// Compare two complete movements from one uninterrupted recording.
+struct RepComparison {
+    enum Reason: Equatable { case angle, duration, firstAndLast }
+
+    struct Entry {
+        let index: Int
+        let cycle: ObservedCycle
+        var duration: Double { cycle.end - cycle.start }
+
+        // Align by elapsed time only. The first bend threshold is not a turning point.
+        func time(at fraction: Double) -> Double {
+            guard fraction > 0 else { return cycle.start } // Includes NaN.
+            guard fraction < 1 else { return cycle.end }
+            return min(cycle.end, cycle.start + duration * fraction)
+        }
+
+        var frame: BendFrame? {
+            guard let frame = cycle.bendFrame, frame.hasVisiblePoints,
+                  frame.angle > 0, frame.angle <= 105,
+                  cycle.start < frame.time, frame.time < cycle.end else { return nil }
+            if let request = frame.requestedTime {
+                // A movie edit may put the decoded frame just before the request.
+                // Drawing the overlay still requires matching its actual timestamp.
+                guard request >= 0, abs(request - frame.time) <= 0.08 + 1.0 / 600 else { return nil }
+            }
+            // Normalized coordinates can rule out collapsed lines, but cannot
+            // reproduce a pixel-space angle without the original aspect ratio.
+            let p = frame.points
+            let ax = p[0].x - p[1].x, ay = p[0].y - p[1].y
+            let bx = p[2].x - p[1].x, by = p[2].y - p[1].y
+            guard hypot(ax, ay) > 1.0 / 720, hypot(bx, by) > 1.0 / 720,
+                  abs(ax * by - ay * bx) > 0.000_001 else { return nil }
+            return frame
+        }
+    }
+
+    let first: Entry
+    let second: Entry
+    let reason: Reason
+    let angleDifference: Double?
+    var durationDifference: Double { abs(second.duration - first.duration) }
+    var hasContrast: Bool { reason != .firstAndLast }
+
+    init?(review: MotionReview, confirmed: Int?) {
+        guard !review.startsMidClip, (review.requestedStart ?? 0) == 0, review.requestedEnd == nil,
+              review.end < Double(Int64.max) / 600, review.visibleSamples >= review.completions.count,
+              (review.longestJointGap ?? 0) >= 0,
+              let tempo = review.comparableTempo(confirmed: confirmed) else { return nil }
+        if let start = review.longestJointGapStart {
+            guard let gap = review.longestJointGap, review.start <= start,
+                  start + gap <= review.end + 0.000_001 else { return nil }
+        }
+
+        let entries = tempo.cycles.enumerated().map { Entry(index: $0.offset, cycle: $0.element) }
+        let allFrames = entries.allSatisfy { $0.frame != nil }
+        let highlights = allFrames ? review.bendHighlights : []
+        if highlights.count == 2 {
+            reason = .angle
+            first = entries[highlights[0].index]
+            second = entries[highlights[1].index]
+        } else if tempo.showsContrast {
+            reason = .duration
+            first = entries[min(tempo.shortestIndex, tempo.longestIndex)]
+            second = entries[max(tempo.shortestIndex, tempo.longestIndex)]
+        } else {
+            reason = .firstAndLast
+            first = entries[0]
+            second = entries[entries.count - 1]
+        }
+        if allFrames, let lhs = first.frame, let rhs = second.frame {
+            angleDifference = abs(rhs.angle - lhs.angle)
+        } else {
+            angleDifference = nil
+        }
+    }
+
+    var title: String { "第 \(first.index + 1) 次和第 \(second.index + 1) 次" }
+
+    var summary: String {
+        switch reason {
+        case .angle:
+            guard let lhs = first.frame, let rhs = second.frame, let angleDifference else { return title }
+            let direction = rhs.angle > lhs.angle ? "大" : "小"
+            return "第 \(second.index + 1) 次弯曲时，画面里的关节夹角比第 \(first.index + 1) 次\(direction)约 \(Int(angleDifference.rounded()))°。"
+        case .duration:
+            let (longer, shorter) = first.duration > second.duration ? (first, second) : (second, first)
+            let seconds = String(format: "%.1f", durationDifference)
+            return "第 \(longer.index + 1) 次往返比第 \(shorter.index + 1) 次多用约 \(seconds) 秒。"
+        case .firstAndLast:
+            return "这组动作里，用时最长和最短的两次相差不到半秒。"
+        }
+    }
+
+    var detail: String {
+        switch reason {
+        case .angle: "这两次定格的夹角相差最大。角度会受拍摄位置影响，回放时可以看一看动作轨迹。"
+        case .duration: "选了用时最长和最短的两次。只算动作往返的时间，两次之间的休息不计入。"
+        case .firstAndLast: "把第一遍和最后一遍放在一起，看看收尾时的动作和刚开始有什么不同。"
+        }
+    }
+}

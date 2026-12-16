@@ -90,12 +90,21 @@ struct FitnessApp: App {
                         visibleSamples: 31, samples: 31, interrupted: true, cycles: [cycle],
                         stopReason: .uncertainMatch, requestedEnd: 9.75)
                 } else if !unassigned, ProcessInfo.processInfo.environment["FITNESS_UI_TEST_TEMPO"] == "1" {
-                    // Rounded macOS Vision timestamps for this fixture, run 49540880165.
-                    // The simulator tests playback separately from the native model.
+                    // Actual squat-observed frames from macOS Vision job 153655623863.
+                    // Simulator UI tests replay these samples without running the pose model.
                     let cycles = [
-                        ObservedCycle(start: 1.1243, bent: 1.4993, end: 3.2493),
-                        ObservedCycle(start: 4.3743, bent: 4.7493, end: 6.3743),
-                        ObservedCycle(start: 7.4993, bent: 7.8743, end: 9.2493)
+                        ObservedCycle(start: 1.1243, bent: 1.4993, end: 3.2493, bendFrame:
+                            BendFrame(time: 2.249333, angle: 61.1536, points: [
+                                CGPoint(x: 0.613950, y: 0.745155), CGPoint(x: 0.505133, y: 0.741838),
+                                CGPoint(x: 0.564762, y: 0.941885)], requestedTime: 2.291)),
+                        ObservedCycle(start: 4.3743, bent: 4.7493, end: 6.3743, bendFrame:
+                            BendFrame(time: 5.249333, angle: 63.2044, points: [
+                                CGPoint(x: 0.610662, y: 0.736673), CGPoint(x: 0.504166, y: 0.741561),
+                                CGPoint(x: 0.564683, y: 0.941058)], requestedTime: 5.291)),
+                        ObservedCycle(start: 7.4993, bent: 7.8743, end: 9.2493, bendFrame:
+                            BendFrame(time: 8.249333, angle: 59.1286, points: [
+                                CGPoint(x: 0.599348, y: 0.741169), CGPoint(x: 0.492535, y: 0.750457),
+                                CGPoint(x: 0.563431, y: 0.939128)], requestedTime: 8.291))
                     ]
                     clip.review = MotionReview(start: 0.041, end: 9.8743, completions: cycles.map(\.end),
                                                visibleSamples: 80, samples: 80, interrupted: false, cycles: cycles)
