@@ -1,0 +1,120 @@
+"""Turn a Fitness-xcresult.zip from Actions into an offline iPhone screenshot viewer.
+
+Support the current Xcode result layout. No files are extracted or uploaded. Only
+named, keep-always screenshots from TrainingFlowTests are eligible for display.
+"""
+import argparse
+import base64
+import html
+import io
+from pathlib import Path
+import re
+import struct
+from zipfile import ZipFile
+
+# Names are XCTAttachment values, not inferred from file sizes or timestamps.
+PAGES = [
+    ("首页", "第一次打开", "安排第一周", "按可用时间排课，或带着自己习惯的计划开始。"),
+    ("首页", "首页 · 还没有计划", "第一次来", "先排一周看看，也可以直接开练。右上角是拍摄入口。"),
+    ("首页", "首页 · 计划日", "今天练什么", "点动作名看整堂课的组次。今天有事，可以把这节顺延。"),
+    ("首页", "首页 · 训练中", "上次记到哪儿", "重新打开应用，当前动作和已记组数还在。"),
+    ("首页", "首页 · 已完成", "练完了", "从首页回看刚练完的那一场，或再开始一场自由训练。"),
+    ("首页", "首页 · 休息日", "休息日", "把今天的训练顺延后，重启应用仍能看到调整后的日程。"),
+    ("手记", "示例手记详情", "训练手记", "照片下方可以读全文、查看摄影来源。自己的手记单独保存。"),
+    ("训练", "推荐训练周", "一周安排", "采用计划前，点进某个训练日就能修改动作和组次。"),
+    ("训练", "按历史记录再练", "照上次再练", "带入上次的次数和重量，记录一组后才计入本次训练。"),
+    ("训练", "记组与休息", "记组与休息", "可以临时延长、缩短或跳过这次休息。"),
+    ("训练", "动作负重趋势", "动作历史", "看同一动作最近几次的负重和组次。"),
+    ("录像", "工位录像入口", "健身房工位", "扫码连接或导入已有文件。画面展示连接入口。"),
+    ("录像", "录像归入训练", "先拍再练", "从本机录像开始一场训练。只关联原片，核对后再记组。"),
+    ("录像", "选段与片尾预览", "选段回看", "按四分之一秒微调终点，不会裁掉原片。"),
+    ("录像", "逐次节奏与循环慢放", "逐次节奏", "点选一次深蹲，按原速、半速或四分之一速循环回看。"),
+]
+NAME_REF = re.compile(
+    rb"keepAlways\]K4:name\[S6:StringK2:_vV\d+:([^\]]{1,128})\]K10:payloadRef\["
+    rb"(?:T\[K2:_nV9:Reference\]|S9:Reference)K2:id\[S6:StringK2:_vV\d+:([A-Za-z0-9_~=-]{8,160})\]"
+)
+PNG = b"\x89PNG\r\n\x1a\n"
+MAX_IMAGE = 16 * 1024 * 1024
+
+
+def metadata(blob):
+    if not blob.startswith(b"\x28\xb5\x2f\xfd"):
+        return blob
+    try:
+        from compression.zstd import ZstdFile
+        reader = ZstdFile(io.BytesIO(blob))
+    except ImportError:
+        try:
+            from zstandard import ZstdDecompressor
+        except ImportError:
+            raise SystemExit("请使用 Python 3.14 或运行 python -m pip install zstandard") from None
+        reader = ZstdDecompressor(max_window_size=64 * 1024 * 1024).stream_reader(blob)
+    with reader:
+        return reader.read(12 * 1024 * 1024)
+
+
+def screenshots(path):
+    refs = {}
+    names = {entry[1] for entry in PAGES}
+    with ZipFile(path) as archive:
+        files = {item.filename: item for item in archive.infolist()
+                 if ".xcresult/Data/data." in item.filename and 0 < item.file_size <= MAX_IMAGE}
+        if sum(item.file_size for item in files.values()) > 512 * 1024 * 1024:
+            raise ValueError("测试包过大，请使用单次 iPhone 测试产物。")
+        for filename, info in files.items():
+            if info.file_size > 3 * 1024 * 1024:
+                continue
+            blob = archive.read(info)
+            if blob.startswith(PNG):
+                continue
+            for label, key in NAME_REF.findall(metadata(blob)):
+                name = label.decode("utf8", "replace")
+                if name in names:
+                    source = filename.rsplit("data.", 1)[0] + "data." + key.decode("ascii")
+                    if name in refs and refs[name] != source:
+                        raise ValueError(f"存在多个「{name}」截图，请使用单次 iPhone 测试结果。")
+                    refs[name] = source
+        images = {}
+        for name, filename in refs.items():
+            if filename not in files:
+                continue
+            data = archive.read(files[filename])
+            if not data.startswith(PNG + b"\x00\x00\x00\rIHDR") or len(data) < 24:
+                continue
+            w, h = struct.unpack(">II", data[16:24])
+            if 300 <= w <= 4096 and w < h <= 8192:
+                images[name] = data
+    return images
+
+
+def build(source, output, require_all=False):
+    images = screenshots(source)
+    if not images:
+        raise ValueError("未识别到命名截图。请确认下载的是 iPhone 界面测试结果，并检查 Xcode 格式。")
+    missing = [name for _, name, _, _ in PAGES if name not in images]
+    if missing and require_all:
+        raise ValueError("缺少截图 " + "、".join(missing))
+    pages = []
+    for section, name, title, caption in PAGES:
+        if name not in images:
+            continue
+        png = base64.b64encode(images[name]).decode("ascii")
+        pages.append(f'<figure data-section="{html.escape(section)}">'
+                     f'<button class="shot" aria-label="放大{title}"><img alt="{title}" '
+                     f'src="data:image/png;base64,{png}"></button>'
+                     f'<figcaption><strong>{title}</strong><span>{caption}</span></figcaption></figure>')
+    template = Path(__file__).with_suffix(".html").read_text(encoding="utf8")
+    output.write_text(template.replace("<!--SCREENS-->", "\n".join(pages)), encoding="utf8")
+    print(output.name, len(pages), "张界面截图")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path, help="Fitness-xcresult.zip")
+    parser.add_argument("output", type=Path, help="生成的 .html 文件")
+    parser.add_argument("--require-all", action="store_true")
+    args = parser.parse_args()
+    if args.output.suffix.lower() != ".html" or args.output.resolve() == Path(__file__).with_suffix(".html").resolve():
+        parser.error("请为生成的预览指定单独的 HTML 文件名。")
+    build(args.source, args.output, args.require_all)

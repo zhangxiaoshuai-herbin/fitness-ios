@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>健身日历 · iPhone 实测</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#efeee6;color:#1e251e;font:16px/1.55 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer}button:focus-visible{outline:3px solid #608138;outline-offset:3px}
+main{max-width:1080px;padding:28px 36px;margin:0 auto;display:grid;grid-template-columns:minmax(265px,340px) minmax(0,1fr);gap:5vw;align-items:center;min-height:100dvh}
+h1,p,figure{margin:0}h1{font-size:clamp(24px,3vw,32px);line-height:1.35;letter-spacing:-.04em}h1 svg{height:1.35em;width:1.35em;transform:rotate(-6deg);margin-right:12px;vertical-align:-.25em}
+header p{margin-top:8px;color:#636a60;font-size:14px}nav{max-height:calc(100dvh - 220px);overflow:auto;scrollbar-width:thin;scrollbar-color:#b6baae transparent;margin:23px -6px 0;padding:5px 6px 4px}
+nav button{display:flex;gap:12px;width:100%;align-items:center;min-height:44px;text-align:left;border-radius:10px;padding:8px 14px;margin-bottom:3px}nav button:hover{background:#e1e2d8}nav button[aria-current=true]{background:#262c24;color:#e4f7ba;font-weight:600}
+nav small{font:14px/1.5 ui-monospace,monospace;opacity:.72}nav i{margin-left:auto;font-size:12px;font-style:normal;opacity:.8}
+section{text-align:center;position:relative}figure[hidden]{display:none}.shot{display:block;margin:auto;border-radius:40px;overflow:hidden;cursor:zoom-in;touch-action:pan-y pinch-zoom;box-shadow:0 15px 45px #22291c20,0 0 0 4px #232622;max-width:100%}
+.shot img{display:block;height:clamp(400px,calc(100dvh - 185px),852px);max-width:100%;object-fit:contain;background:#121312}
+figcaption{display:grid;gap:4px;margin:24px auto 0;padding:0 8px}figcaption strong{font-size:20px;letter-spacing:-.02em}
+figcaption span{font-size:14px;color:#535b50;min-height:44px}
+.controls{position:absolute;top:calc(50% - 72px);display:flex;justify-content:space-between;width:100%;pointer-events:none}
+.controls button{pointer-events:auto;font:26px/1.15 sans-serif;border-radius:50%;width:48px;height:48px;border:1px solid #bac2b3;background:#f7f7ef}
+.controls button:hover{background:#daf786}.count{display:none}dialog{border:none;max-width:min(98vw,730px);max-height:96dvh;background:#171914;padding:0;overscroll-behavior:contain}dialog::backdrop{background:#1b211cec}dialog img{display:block;width:100%}dialog button{position:sticky;top:0;display:block;text-align:center;width:100%;background:#22251f;color:#dbf790;min-height:46px}body:has(dialog[open]){overflow:hidden}
+@media(max-width:900px),(max-height:590px){
+main{display:block;width:100%;max-width:640px;min-height:0;padding:18px 14px 28px}header p{font-size:12px}h1{font-size:22px}h1 svg{margin-right:9px}nav{display:flex;gap:8px;max-height:none;margin:10px -6px 14px;scrollbar-width:none}nav button{flex:none;width:auto;white-space:nowrap;padding:6px 12px;gap:7px;margin:0;font-size:14px}nav i{display:none}
+.controls{position:static;align-items:center;justify-content:center;gap:16px}.controls button{height:44px;width:44px;font-size:22px}.count{display:block;font-variant-numeric:tabular-nums;font-size:15px}
+.shot{border-radius:28px}.shot img{height:auto;width:min(87vw,calc(46dvh - 164px));min-width:163px;max-width:402px}
+figcaption{margin:17px auto 7px;gap:2px}figcaption strong{font-size:18px}figcaption span{font-size:13px;min-height:40px}}
+/* File viewers that disable scripts still show every screenshot in order. */
+html:not(.interactive) main{display:block;max-width:660px}
+html:not(.interactive) nav,html:not(.interactive) .controls{display:none}
+html:not(.interactive) figure{margin:28px 0 40px;break-inside:avoid}
+html:not(.interactive) .shot{cursor:default;pointer-events:none}
+html:not(.interactive) .shot img{height:auto;min-width:0;width:min(85vw,390px)}
+</style>
+<main>
+<div>
+<header><h1><svg aria-hidden="true" viewBox="0 0 44 44" fill="none" stroke="#d2f77e" stroke-width="2.5" stroke-linecap="round">
+<rect x="1" y="2" width="42" height="41" rx="13" fill="#242c22" stroke="none"/>
+<path d="M9 16Q17 15 35 16M15 9l-.4 4M29 9l.4 4M28 21C21 18 12 22 13 29S25 35 30 28S26 18 20 22"/>
+</svg>健身日历</h1>
+<p>iPhone 模拟器截图 · 使用示例数据<br><span id="hint">向下滑动，按顺序查看每一页。</span></p></header>
+<nav aria-label="选择页面"></nav>
+</div>
+<section aria-label="实测截图">
+<!--SCREENS-->
+<div class="controls"><button aria-label="上一页">←</button><span class="count"></span><button aria-label="下一页">→</button></div>
+</section>
+</main>
+<dialog aria-label="查看大图"><button>关闭大图</button><img alt=""></dialog>
+<script>
+const nav=document.querySelector("nav"),pages=[...document.querySelectorAll("figure")];
+const zoom=document.querySelector("dialog"),big=zoom.querySelector("img");
+let current=0;
+function show(n){
+  current=(n+pages.length)%pages.length;
+  pages.forEach((page,i)=>{
+    page.hidden=current!==i;
+    nav.children[i].setAttribute("aria-current",String(current===i));
+  });
+  const target=nav.children[current],button=target.getBoundingClientRect(),area=nav.getBoundingClientRect();
+  if(button.top<area.top||button.bottom>area.bottom)nav.scrollTop+=button.top-area.top-(area.height-button.height)/2;
+  if(button.left<area.left||button.right>area.right)nav.scrollLeft+=button.left-area.left-(area.width-button.width)/2;
+  document.querySelector(".count").textContent=(current+1)+" / "+pages.length;
+  document.title=pages[current].querySelector("strong").textContent+" · 健身日历";
+}
+pages.forEach((page,index)=>{
+  const button=document.createElement("button"),number=document.createElement("small"),section=document.createElement("i");
+  number.textContent=String(index+1).padStart(2,"0");
+  section.textContent=page.dataset.section;
+  button.append(number,page.querySelector("strong").textContent,section);
+  button.onclick=()=>show(index);
+  nav.append(button);
+  const img=page.querySelector("img");
+  const shot=page.querySelector(".shot");
+  let touch=null,swiped=false;
+  function enlarge(){
+    if(zoom.open)return;
+    big.alt=img.alt;big.src=img.src;zoom.showModal();zoom.scrollTop=0;
+  }
+  shot.onpointerdown=e=>{
+    swiped=false;
+    touch=e.isPrimary&&e.pointerType==="touch"?{x:e.clientX,y:e.clientY}:null;
+  };
+  shot.onpointercancel=()=>{touch=null};
+  shot.onpointerup=e=>{
+    if(!touch||!e.isPrimary)return;
+    const x=e.clientX-touch.x,y=e.clientY-touch.y;
+    touch=null;
+    if(Math.abs(x)>40&&Math.abs(x)>Math.abs(y)*1.4){
+      swiped=true;show(index+(x<0?1:-1));
+    }else if(Math.hypot(x,y)<10){
+      enlarge();
+    }
+  };
+  shot.onclick=e=>{
+    if(swiped&&e.detail){swiped=false;return}
+    enlarge();
+  };
+});
+zoom.querySelector("button").onclick=()=>zoom.close();
+zoom.onclose=()=>big.removeAttribute("src");
+document.querySelector(".controls button:first-child").onclick=()=>show(current-1);
+document.querySelector(".controls button:last-child").onclick=()=>show(current+1);
+document.addEventListener("keydown",e=>{
+  if(zoom.open||e.altKey||e.metaKey||e.ctrlKey||!["ArrowRight","ArrowLeft"].includes(e.key))return;
+  e.preventDefault();show(current+(e.key==="ArrowRight"?1:-1));
+  if(nav.contains(document.activeElement))nav.children[current].focus({preventScroll:true});
+});
+show(0);
+document.documentElement.classList.add("interactive");
+document.querySelector("#hint").textContent="点图放大，左右滑动或按方向键翻页。";
+</script>
+</html>
