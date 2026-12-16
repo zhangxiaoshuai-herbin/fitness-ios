@@ -66,6 +66,21 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 <label>自己数了几次<input type="number" id="actual" min="0" max="999" step="1" inputmode="numeric" placeholder="实际次数"></label>
 <label>自动数了几次<input type="number" id="auto" min="0" max="999" step="1" inputmode="numeric" placeholder="完整结果" disabled></label>
 </div>
+<div id="reselection" hidden>
+<div class="row">
+<label>重新选人（选填）<select id="resume" disabled>
+<option value="">未记录</option><option>接回本人</option><option>认错人</option><option>未能继续</option><option>没试</option>
+</select></label>
+<label>中断前可见次数<input type="number" id="before" min="0" max="999" step="1" inputmode="numeric" placeholder="可留空" disabled></label>
+</div>
+<div class="row" id="recount" hidden>
+<label>接续后累计次数<input type="number" id="after" min="0" max="999" step="1" inputmode="numeric" placeholder="含中断前次数" disabled></label>
+<label>核对可见次数<select id="verdict" disabled>
+<option value="">未核对</option><option>可见次数正确</option><option>前段漏计</option><option>遮挡时误计</option><option>重复计数</option><option>其他计数问题</option>
+</select></label>
+</div>
+<p class="hint">填 App 显示的次数。只核对看得清的完整动作，跳过被挡住的动作不算漏计。</p>
+</div>
 <p class="hint">只记录在场人员同意拍摄的片段。身份不清时，观察是否停下来让你核对。不要为测试去打断别人训练。</p>
 </fieldset>
 <fieldset><legend>03　练完要等多久</legend>
@@ -96,11 +111,13 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 "use strict";
 const $ = id => document.getElementById(id);
 const key = "fitness.qa.trial.v1";
-const fields = ["model","os","build","exercise","source","scene","state","actual","auto","report","delay","video","saved"];
-const numeric = ["actual","auto","delay","video"];
+const followUp = ["resume","before","after","verdict"];
+const fields = ["model","os","build","exercise","source","scene","state","actual","auto","report","delay","video","saved",...followUp];
+const numeric = ["actual","auto","delay","video","before","after"];
 const choice = (name, i) => $(name).options[i].text;
 const selected = (name, i) => $(name).selectedIndex === i;
 const complete = row => row.state === choice("state",1);
+const paused = row => row.state === choice("state",2);
 const fmt = x => x === null ? "未测" : String(x);
 for (const model of ["iPhone 17","iPhone 17 Pro","iPhone 17 Pro Max","iPhone Air","iPhone 16 系列","iPhone 15 系列","iPhone 14 系列","iPhone 13 系列","iPhone 12 系列","iPhone SE","其他 iPhone"]) $("model").add(new Option(model));
 function update() {
@@ -109,11 +126,19 @@ function update() {
   $("actual").disabled = selected("state",5);
   $("auto").disabled = $("video").disabled = !full;
   $("delay").disabled = !selected("report",1);
+  const stopped = selected("state",2);
+  $("reselection").hidden = $("resume").disabled = $("before").disabled = !stopped;
+  if (!stopped) $("resume").value="";
+  const back = stopped && selected("resume",1);
+  $("recount").hidden = $("after").disabled = $("verdict").disabled = !back;
+  if (!back) $("verdict").value="";
   numeric.forEach(id => { if ($(id).disabled) $(id).value=""; });
 }
 const validRow = row => row && fields.every(id => {
   const value = row[id];
   const el = $(id);
+  // Earlier sheets did not ask about reselection. Missing answers stay unreported.
+  if (followUp.includes(id) && value == null) return true;
   if (el.options) return value && Array.from(el.options).some(opt => opt.value === value);
   if (el.pattern) return typeof value === "string" && new RegExp("^(?:"+el.pattern+")$").test(value);
   if (value === null) return !complete(row) || !["actual","auto"].includes(id);
@@ -132,6 +157,24 @@ function keep() {
     if (rows.length) localStorage.setItem(key,JSON.stringify(rows)); else localStorage.removeItem(key);
   } catch { memoryWarning(); }
   render();
+}
+function reselectionSummary() {
+  const stopped = rows.filter(paused);
+  if (!stopped.length) return [];
+  const counts = (group,id) => {
+    const entries = [];
+    for (const option of $(id).options) {
+      const n = group.filter(r => (r[id] || "") === option.value).length;
+      if (n) entries.push(option.text+" "+n+" 段");
+    }
+    const lines = [];
+    for (let i=0;i<entries.length;i+=2) lines.push(entries.slice(i,i+2).join(" · "));
+    return lines.join("\n");
+  };
+  const back = stopped.filter(r => r.resume === choice("resume",1));
+  const lines = ["","中断后重选（单独统计）",counts(stopped,"resume")];
+  if (back.length) lines.push("接回本人后核对可见次数",counts(back,"verdict"));
+  return lines;
 }
 function summary() {
   if (!rows.length) return "还没录入实测结果。";
@@ -155,7 +198,17 @@ function summary() {
     "分析失败 "+count("state",4)+" 段 · 无法开拍或导入 "+count("state",5)+" 段",
     checks("报告",count("report",2),count("report",3)),
     checks("重启后记组",count("saved",2)+count("saved",3),count("saved",4)),
-    times("delay","报告等待"),times("video","录像等待")].join("\n");
+    times("delay","报告等待"),times("video","录像等待"),...reselectionSummary()].join("\n");
+}
+function reselectionDetail(r) {
+  if (!paused(r)) return "";
+  const parts = ["重新选人", r.resume || "未记录"];
+  if (r.before != null) parts.push("中断前 "+r.before+" 次");
+  if (r.resume === choice("resume",1)) {
+    if (r.after != null) parts.push("接续后累计 "+r.after+" 次");
+    parts.push(r.verdict || "未核对");
+  }
+  return parts.join(" · ");
 }
 function label(r) {
   return r.exercise+" · "+r.scene+" · "+r.state+(complete(r) ? "（实做 "+r.actual+" 次，识别 "+r.auto+" 次）" : "");
@@ -170,6 +223,12 @@ function render() {
     const li = document.createElement("li"), b=document.createElement("button"), text=document.createElement("span");
     text.textContent = label(r);
     if (r.state === choice("state",3)) text.className = "alert";
+    if (paused(r)) {
+      const detail=document.createElement("small");
+      detail.textContent = reselectionDetail(r);
+      if (r.resume === choice("resume",2)) detail.className="alert";
+      text.append(detail);
+    }
     const more=document.createElement("small");
     more.textContent = r.model+" · 构建 "+r.build+" · "+r.source;
     text.append(more);
@@ -183,14 +242,16 @@ function feedback() {
   return ["健身日历 · iPhone 试练反馈",summary(),...rows.map((r,i)=>[
     (i+1)+". "+r.model+" · iOS "+r.os+" · 构建 "+r.build+" · "+r.source,
     label(r)+(complete(r) || r.actual===null ? "" : " · 实做 "+r.actual+" 次"),
+    reselectionDetail(r),
     "报告 "+r.report+" · 报告等待（秒）"+fmt(r.delay)+" · 录像等待（秒）"+fmt(r.video),
-    "重启复查 "+r.saved].join("\n"))].join("\n\n");
+    "重启复查 "+r.saved].filter(Boolean).join("\n"))].join("\n\n");
 }
-for(const id of ["state","report"]) $(id).addEventListener("change",update);
+for(const id of ["state","report","resume"]) $(id).addEventListener("change",update);
 $("trial").onsubmit = event => {
   event.preventDefault();
   const row = Object.fromEntries(fields.map(id => {
     const el=$(id);
+    if (followUp.includes(id) && (el.disabled || !el.value)) return [id,null];
     return [id,numeric.includes(id) ? (el.disabled || el.value==="" ? null : el.valueAsNumber) : el.value];
   }));
   if (!validRow(row)) { $("error").textContent="请检查机型、系统版本和实际次数。"; return; }
