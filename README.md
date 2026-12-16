@@ -4,15 +4,23 @@ SwiftUI 原生工程，最低 iOS 17。采用暖黑背景、荧光绿重点操�
 
 ## 项目入口
 
-- [在线体验网页版](https://fitness-calendar-training.zhw445611.chatgpt.site/)
+- [打开健身日历](https://fitness-calendar-training.zhw445611.chatgpt.site/) · [直接看一份训练报告](https://fitness-calendar-training.zhw445611.chatgpt.site/#result?example=upper)
 - [网页版源码](web/)包含手机界面、社区和扫码工位服务。打开 `web/dist/index.html` 可预览本地界面。服务端构建与部署说明见 [Web README](web/README.md)。
 - [原生 iOS 源码](App/)使用仓库根目录的 [project.yml](project.yml) 生成 Xcode 工程，测试工作流见 [codemagic.yaml](codemagic.yaml)。
 
-网页版第 56 版对应仓库提交 [1caf82d](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commit/1caf82d)，原生 iOS 更新见 [App 提交记录](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commits/main/App)。用手机浏览器打开上方体验链接即可试用网页版。
+网页版第 57 版对应仓库提交 [ef18948](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commit/ef18948)，原生 iOS 更新见 [App 提交记录](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commits/main/App)。用手机浏览器打开上方体验链接即可试用网页版。
 
 首次使用网页版时，在「今天」点「帮我排课」，选每周可练日期、器械、时长和目标，再逐日预览和修改动作。已有安排可点「自己排课」。跳过设置也能直接开练。已有记录的用户从「计划 → 生成计划」进入。选填的身高和体重仅保存在当前浏览器，可在「我的 → 身体资料与高碳日」清除。
 
 网页版首页会随当天的安排和记录变化。休息日显示健身包上的猫。训练中可以查看当前动作和已记组数，点击「继续训练」接着记。练完后显示该次训练的组数、次数和计时，点击「查看训练报告」能回到对应记录。示例手记与用户发布的内容分开展示。
+
+## 从训练结束到下一次开练
+
+- 打开上面的示例报告，点小周的照片可以看完整手记。点「看看没记的 2 组」可核对动作和重量。示例只读，不会写入训练记录，也不会展示个人手记或录像。
+- 完成训练后，先看纸色区域的组数、次数和计时动作。开始到结束的时间包含中途休息。容量只累加有负重的计次动作。网页版手动记组后直接出报告，不必等录像库返回。
+- 动作明细逐组核对开练时的计划。没填重量、低于目标和没记组分开显示。组数相同且负重可比时才比较次数。记录有误时，可以回看录像或更正具体的一组。
+- 如果有几组留到下次，点「看看没记的组」先预览。确认后会单独开一场，从零组开始，保留原报告和排课。已经记录但低于目标的组不会被当成漏练。
+- 在自己的报告里点「写训练手记」（网页版）或「写训练心得」（iPhone）保存文字和照片。网页手记可从对应的报告打开、编辑或删除。发布到社区需要另外确认。如果核对期间别的页面改过照片、文字或昵称，重新打开手记才能发布。
 
 ## iPhone 上的训练日历
 
@@ -24,11 +32,11 @@ SwiftUI 原生工程，最低 iOS 17。采用暖黑背景、荧光绿重点操�
 
 [本版原生录像测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49734710423/job/153208905089)在 Mac 上通过了 16 项检查。选择双人合成片的左侧得到 2 次，选择右侧得到 1 次。该场景没有覆盖所有真实场馆里的遮挡和走动。云端 Mac 处理约 10 秒的深蹲原片用时 27.9 秒，处理约 7 秒的卧推原片用时 11.8 秒。iPhone 的处理时间需要真机测量。
 
-[第 57 版 iPhone 模拟器测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49740776608)通过了 108 项单元测试和 12 项界面测试，14 项因模拟器限制跳过。界面测试包含首次进入、从手记回到首页后打开饮食、计划顺延、接着记组、先拍再练和报告回看。[同一提交的 iPhoneOS 免签归档](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49740794260)已通过发布包检查，尚未签名或上传 TestFlight。
+[第 58 版 iPhone 模拟器测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49772325180)通过了 121 项单元测试和 13 项界面测试，另有 14 项跳过。界面测试包含首次进入、计划顺延、接着记组、先拍再练、不同组次的结果、未记组预览和录像回看。[同版 App 源码的 iPhoneOS 免签归档](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49765516978)已通过发布包检查，尚未签名或上传 TestFlight。
 
 ## 在 Windows 查看模拟器截图
 
-从 [第 57 版 iPhone 测试结果](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49740776608)的 Artifacts 下载 `Fitness-xcresult.zip`，放到仓库根目录。结果保留 7 天，过期后可在 [GitHub Actions](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/workflows/xcode-tests.yml) 选择 iPhone 范围重新运行。在 PowerShell 运行以下命令即可生成单文件预览。用 Python 3.14 可跳过安装依赖的一行。
+从 [第 58 版 iPhone 测试结果，含 17 张界面截图](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49772325180)的 Artifacts 下载 `Fitness-xcresult.zip`，放到仓库根目录。结果保留 7 天，过期后可在 [GitHub Actions](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/workflows/xcode-tests.yml) 选择 iPhone 范围重新运行。在 PowerShell 运行以下命令即可生成单文件预览。用 Python 3.14 可跳过安装依赖的一行。
 
 ```powershell
 python -m pip install zstandard
@@ -73,7 +81,7 @@ python -B -X utf8 scripts/preview_screens.py Fitness-xcresult.zip iPhone.html
 - [原生 Mac 录像验证](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49550596802)的 16 个测试全部通过。在这批样本中，深蹲 3 次的中位用时为 2 秒，卧推 3 次为 1.5 秒，高位下拉 2 次为 3.25 秒，俯卧撑 3 次为 2.125 秒。这些数字仅描述测试录像，不能作为训练目标。日志中可搜索 `FITNESS_TEMPO`。
 - 网页版的手动标记只能量出两次回位之间的间隔。它会包含休息时间，因此不能直接与上述单次往返用时比较。
 
-[iPhone 模拟器复测](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49558799214)通过 96 个单元测试和 8 个界面测试，零失败。14 个依赖姿态模型的测试在模拟器上跳过，同批录像测试在上述原生 Mac 环境执行。[iPhoneOS 免签归档](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49552128128)通过。归档与复测的 App 代码一致，尚未签名，也未验证真机耗时。
+[逐次回看功能加入时的模拟器复测](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49558799214)通过 96 个单元测试和 8 个界面测试，零失败。14 个依赖姿态模型的测试在模拟器上跳过，同批录像测试在上述原生 Mac 环境执行。[iPhoneOS 免签归档](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49552128128)通过。归档与复测的 App 代码一致，尚未签名，也未验证真机耗时。
 
 ### 逐帧读取性能
 
@@ -97,13 +105,13 @@ python -B -X utf8 scripts/preview_screens.py Fitness-xcresult.zip iPhone.html
 
 选段有意保留第 1 次动作，跳过其余两次。耗时是分析循环记录的处理时间，不含用户选人、排队、载入首帧等步骤。时间差反映了少处理的画面，并不表示全片分析也有同样的提速。自动测试同时检查报告提示和原文件字节完全一致。仅在 Debug 模拟器构建中复制深蹲样本，以供选段界面测试。发布包检查会拒绝夹带任何同名实拍样本。
 
-[iPhone 模拟器测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49541586328)覆盖调整终点、取消、确认和恢复片尾等操作。106 项单元测试中 92 项通过、14 项因模拟器缺少姿态能力跳过，7 项界面测试通过。原生 Mac 上 15 项录像测试全部通过。[免签归档](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49548331035)完成了 iPhoneOS 发布包检查，尚未签名或上传 TestFlight。
+[选段功能加入时的模拟器测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49541586328)覆盖调整终点、取消、确认和恢复片尾等操作。106 项单元测试中 92 项通过、14 项因模拟器缺少姿态能力跳过，7 项界面测试通过。原生 Mac 上 15 项录像测试全部通过。[免签归档](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49548331035)完成了 iPhoneOS 发布包检查，尚未签名或上传 TestFlight。
 
 真机验收时，选择同一个人和起点，分别在持续前台、切到其他应用后返回、分析途中强制退出后重开三个条件下比较结果。核对中途暂停的百分比、确定回位时间、遮挡中断位置和下一段排队顺序。记录手机型号、系统版本、片长及前台处理时间。
 
 ## 在 Windows 上用 Codemagic 构建
 
-在 GitHub 查看测试时，进入仓库的 Actions，打开「iOS 编译与录像测试」。先核对运行对应的分支和提交，再点开失败的任务。Fitness 负责编译应用并运行 iPhone 模拟器测试，FitnessMotionMac 使用实拍录像核对计数、遮挡与断帧。仓库维护者可以用 Run workflow 选择分支和测试范围。iPhone 模拟器和原生录像测试使用 Apple 芯片。免签归档默认使用 macos-26，若日志确认机器不足，可单独为归档选择 macos-26-intel。运行详情中的 Artifacts 提供 Xcode 测试结果。选择「发布包」可在没有签名凭据时构建真机 Release 归档，在运行日志中核对包内隐私清单、权限说明、编译后的计数模型、模型许可、动作库和饮食数据。检查也会拦截误打包的测试录像。TestFlight 工作流会在上传前再次检查导出 IPA 中的隐私声明和已配置的发布链接。
+在 GitHub 查看测试时，进入仓库的 Actions，打开「iOS 编译与录像测试」。先核对运行对应的分支和提交，再点开失败的任务。Fitness 负责编译应用并运行 iPhone 模拟器测试，FitnessMotionMac 使用实拍录像核对计数、遮挡与断帧。仓库维护者可以用 Run workflow 选择分支和测试范围。原生录像测试固定使用 Apple 芯片。iPhone 模拟器和免签归档默认使用 macos-26。若 GitHub 提示 Arm 机器不足，可为这两项选择 macos-26-intel。模拟器偶尔无法结束上一个 App 进程。工作流只对失败用例自动重试一次。运行详情中的 Artifacts 提供 Xcode 测试结果，首次失败仍需核对。选择「发布包」可在没有签名凭据时构建真机 Release 归档，在运行日志中核对包内隐私清单、权限说明、编译后的计数模型、模型许可、动作库和饮食数据。检查也会拦截误打包的测试录像。TestFlight 工作流会在上传前再次检查导出 IPA 中的隐私声明和已配置的发布链接。
 
 1. 解压到一个工作目录，将解压后的项目根目录放进自己的 Git 仓库。根目录应直接包含 project.yml 和 codemagic.yaml。
 2. 在 Codemagic 添加这个仓库，选择「iOS 编译与测试（无需签名）」工作流并运行。这个工作流无须 Apple 签名凭据。
@@ -131,7 +139,7 @@ python -B -X utf8 scripts/preview_screens.py Fitness-xcresult.zip iPhone.html
 
 ## 网页版回归测试
 
-进入仓库的 `web/` 目录。准备好 Node.js、Python、Playwright 和 Chromium 后运行以下命令。扫码测试使用模拟摄像头，需要先构建本地服务。导入测试读取 Tests/Fixtures/squat-observed.mp4，使用单独的网页源码时可以用 FITNESS_TEST_SQUAT 指向同一文件。也可以将环境变量 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指向本机 Edge 或 Chrome 的可执行文件。
+进入仓库的 `web/` 目录。准备好 Node.js、Python、Playwright、Chromium、NumPy 和支持 QRCodeDetectorAruco 的 OpenCV 后运行以下命令。扫码测试使用模拟摄像头，需要先构建本地服务。导入测试读取 Tests/Fixtures/squat-observed.mp4，使用单独的网页源码时可以用 FITNESS_TEST_SQUAT 指向同一文件。也可以将环境变量 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指向本机 Edge 或 Chrome 的可执行文件。
 
 ```sh
 node worker/build.mjs
@@ -143,6 +151,10 @@ python tests/workout_rest.py
 python tests/video_sets.py
 python tests/import_clip.py
 python tests/report_navigation.py
+python tests/report_safety.py
+python tests/session_recap.py
+python tests/report_journal.py
+python tests/station_qr.py
 python tests/station_handoff.py
 ```
 
