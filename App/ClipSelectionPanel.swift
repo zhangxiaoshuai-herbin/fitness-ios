@@ -66,6 +66,11 @@ struct ClipSelectionPanel: View {
         let attempt: Int
     }
 
+    private struct Search: Equatable {
+        let request: Request
+        let last: Double
+    }
+    @State private var search: Search?
     @State private var duration = 0.0
     @State private var window: ClipWindow
     @State private var editingEnd = false
@@ -113,6 +118,16 @@ struct ClipSelectionPanel: View {
             if !tooShort {
                 if duration > 0.4 { controls }
                 if current == pending, let seed {
+                    if usable.isEmpty && last > window.start {
+                        HStack {
+                            if search != nil { ProgressView() }
+                            Button(search == nil ? "向后找清晰画面" : "停止查找") {
+                                warning = nil
+                                selection = nil
+                                search = search == nil ? Search(request: pending, last: last) : nil
+                            }.frame(minHeight: 44).accessibilityIdentifier("clip.findFrame")
+                        }
+                    }
                     picker(seed)
                 } else {
                     if current == pending, let still {
@@ -135,6 +150,13 @@ struct ClipSelectionPanel: View {
             }
         }
         .task(id: pending) { await load(pending) }
+        .onChange(of: pending) { _, _ in search = nil }
+        .onChange(of: window.end) { _, _ in search = nil }
+        .onChange(of: editingEnd) { _, editing in if editing { search = nil } }
+        .task(id: search) {
+            guard let search else { return }
+            await seek(search)
+        }
         .sheet(isPresented: $editingEnd) {
             NavigationStack { ClipEndPicker(url: store.clipURL(clip), duration: duration, window: $window) }
         }
@@ -176,6 +198,7 @@ struct ClipSelectionPanel: View {
     @ViewBuilder
     private func picker(_ frame: PoseFrame) -> some View {
         TrainingPersonPicker(frame: frame, selected: selection) { index in
+            search = nil
             selection = index
             warning = nil
         }
@@ -211,6 +234,25 @@ struct ClipSelectionPanel: View {
     }
 
     private func stamp(_ t: Double) -> String { String(format: "%d:%05.2f", Int(t)/60, t.truncatingRemainder(dividingBy: 60)) }
+
+    @MainActor
+    private func seek(_ target: Search) async {
+        let reader = ClipPreviewReader(url: store.clipURL(clip), station: clip.station)
+        do {
+            let found = try await reader.nextStart(after: target.request.time, through: target.last)
+            guard !Task.isCancelled, search == target, request == target.request, last == target.last else { return }
+            search = nil
+            if let found {
+                window.start = found
+            } else {
+                warning = "附近没找到清晰的训练者。拖动时间条，换到准备动作附近再试。"
+            }
+        } catch {
+            guard !Task.isCancelled, search == target, request == target.request else { return }
+            search = nil
+            warning = "暂时找不到合适的画面。可以拖动时间条自己选。"
+        }
+    }
 
     @MainActor
     private func load(_ pending: Request) async {
@@ -262,7 +304,8 @@ struct ClipSelectionPanel: View {
         let selection = ClipAnalysisSelection(requestedTime: window.start, frameTime: frame.time,
             torso: frame.people[index].torso, requestedEnd: window.end, resumeAfter: draft.earlier?.end)
         guard let latest = store.clips.first(where: { $0.id == clip.id }),
-              latest.review == clip.review, draft.earlier == nil || draft.earlier == latest.review,
+              latest.review == clip.review, latest.pendingAnalysis == nil, latest.analysisFailure == clip.analysisFailure,
+              draft.earlier == nil || draft.earlier == latest.review,
               store.enqueueAnalysis(for: clip.id, selection: selection) else {
             warning = "录像状态有变化，请返回录像再选一次。"
             return

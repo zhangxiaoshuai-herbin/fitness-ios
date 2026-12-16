@@ -123,6 +123,12 @@ struct ClipAnalysisView: View {
             } else if let queuePosition {
                 Text("等候分析 · 排在第 \(queuePosition) 段").font(.headline)
                 Button("移出分析队列") { store.cancelAnalysis(for: clip.id) }.buttonStyle(ActionButton(prominent: false))
+            } else if current.pendingAnalysis != nil {
+                Text("已保留选中的训练者和片段，等待恢复分析。")
+                    .font(.subheadline).foregroundStyle(Ink.muted)
+                Button("取消原分析，重新选人") { store.cancelAnalysis(for: clip.id) }
+                    .buttonStyle(ActionButton(prominent: false))
+                    .accessibilityIdentifier("clip.cancelPending")
             } else if let retry = failure?.retrySelection {
                 Button(retry.resumeAfter == nil ? "从上次选定的画面重试" : "从上次选定的位置接着分析") {
                     store.retryAnalysis(for: clip.id)
@@ -176,7 +182,7 @@ struct ClipAnalysisView: View {
         } else if !review.hasTrackingGaps {
             Text("已分析至片段结尾。可回看录像核对次数。")
         }
-        if review.canResumeTracking && !analyzing && queuePosition == nil && clip.canAnalyze {
+        if review.canResumeTracking && !analyzing && queuePosition == nil && current.pendingAnalysis == nil && clip.canAnalyze {
             Button("从中断处重新选人") { selectionDraft = ClipSelectionDraft(continuing: review) }
                 .buttonStyle(ActionButton()).accessibilityIdentifier("clip.resumeTracking")
         }

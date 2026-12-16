@@ -47,6 +47,40 @@ actor ClipPreviewReader {
             reader.angle(person, side: .right, image: frame.image) != nil
     }
 
+    // A tripod often starts on an empty frame. Look ahead only on request,
+    // keeping no person or identity from the search. The user sees the frame
+    // again and must pick a distinct subject before a job can be submitted.
+    func nextStart(after start: Double, through last: Double) async throws -> Double? {
+        for time in Self.searchTimes(after: start, through: last) {
+            try Task.checkCancellation()
+            let frame: PoseFrame
+            do {
+                frame = try await reader.frame(time)
+            } catch let error as AVError where error.code == .noImageAtTime {
+                continue
+            }
+            for i in frame.people.indices {
+                if await canStart(frame, index: i) {
+                    try Task.checkCancellation()
+                    return time
+                }
+            }
+        }
+        try Task.checkCancellation()
+        return nil
+    }
+
+    static func searchTimes(after start: Double, through last: Double) -> [Double] {
+        guard start.isFinite, last.isFinite, start >= 0, last > start else { return [] }
+        var times: [Double] = []
+        for step in 1...8 {
+            let time = min(last, start + Double(step))
+            times.append(time)
+            if time == last { break }
+        }
+        return times
+    }
+
     // Static functions are not isolated to an actor instance. Hop to a separate
     // actor before even creating the asset, independent of in-flight pose work.
     static func endImage(url: URL, cutoff: Double) async throws -> CGImage {

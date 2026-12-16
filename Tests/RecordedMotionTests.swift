@@ -6,6 +6,38 @@ import XCTest
 #endif
 
 final class RecordedMotionTests: XCTestCase {
+    func testPreviewSearchHasNoAuthorityToPickAPersonOrCrossTheSelectedEnd() async throws {
+        XCTAssertEqual(ClipPreviewReader.searchTimes(after: 0.25, through: 2.5), [1.25, 2.25, 2.5])
+        XCTAssertEqual(ClipPreviewReader.searchTimes(after: 1.25, through: 30).last, 9.25)
+        XCTAssertEqual(ClipPreviewReader.searchTimes(after: 4.5, through: 4.5), [])
+        XCTAssertEqual(ClipPreviewReader.searchTimes(after: .nan, through: 2), [])
+        #if os(macOS)
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "squat-two-lanes", withExtension: "mp4"))
+        let reader = ClipPreviewReader(url: url, station: GymStation.rack.rawValue)
+        let length = try await reader.duration()
+        let last = ClipWindow(start: 0, end: 4.75).lastStart(duration: length)
+        let result = try await reader.nextStart(after: 0, through: last)
+        let time = try XCTUnwrap(result)
+        XCTAssertTrue(time > 0 && time <= last)
+        let still = try await reader.decode(at: time)
+        let frame = try await reader.identify(still)
+        let choices = frame.people.indices.filter { frame.association.isDistinct($0) }
+        XCTAssertGreaterThanOrEqual(choices.count, 2)
+        var usable = 0
+        for i in choices {
+            if await reader.canStart(frame, index: i) { usable += 1 }
+        }
+        XCTAssertGreaterThanOrEqual(usable, 1)
+        print("FITNESS_PREVIEW_SEARCH second=\(time) choices=\(choices.count) usable=\(usable)")
+        let cancelled = Task { try await reader.nextStart(after: 0, through: last) }
+        cancelled.cancel()
+        do {
+            _ = try await cancelled.value
+            XCTFail("取消查找后不能交付过期画面")
+        } catch is CancellationError {}
+        #endif
+    }
+
     func testSingleAngleSpikeDoesNotCountOrPolluteOtherCycles() throws {
         func check(_ values: [Double]) -> MotionReview {
             var track = BilateralMovementTrack()
