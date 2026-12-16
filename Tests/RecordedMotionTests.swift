@@ -190,9 +190,18 @@ final class RecordedMotionTests: XCTestCase {
     }
 
     func testLegPressOnASeparateEarlierSet() async throws {
+        // This closer crop cuts off the top of the head. If none of its four
+        // pre-bend positions is selectable, a restored tap must fail as well.
         try await check("legpress-earlier", station: .legPress, target: CGPoint(x: 0.37, y: 0.42),
-                        completionWindows: [3.60...4.40])
+                        completionWindows: [3.60...4.40], setupSteps: 3, allowMissingSubject: true)
     }
+
+    #if os(macOS)
+    func testLegPressOnANonOverlappingLaterReturn() async throws {
+        try await check("legpress-following", station: .legPress, target: CGPoint(x: 0.29, y: 0.44),
+                        completionWindows: [3.66...4.25], setupSteps: 3)
+    }
+    #endif
 
     func testLegPressSetupRejectsStandingSquatAndOffFrameCoordinates() async throws {
         XCTAssertTrue(ClipPoseReader.insideFrame(CGPoint(x: 0, y: 1)))
@@ -300,12 +309,40 @@ final class RecordedMotionTests: XCTestCase {
 
     private func check(_ name: String, station: GymStation, target: CGPoint,
                        completionWindows: [ClosedRange<Double>], interruptedAt: ClosedRange<Double>? = nil,
-                       expectedStop: TrackingStop? = nil, allowExplicitReview: Bool = false) async throws {
+                       expectedStop: TrackingStop? = nil, allowExplicitReview: Bool = false,
+                       setupSteps: Int = 0, allowMissingSubject: Bool = false) async throws {
         let url = try XCTUnwrap(Bundle(for: RecordedMotionTests.self).url(forResource: name, withExtension: "mp4"))
         let asset = AVURLAsset(url: url)
         let duration = try await asset.load(.duration).seconds
         let reader = ClipPoseReader(asset: asset, station: station.rawValue)
-        let seed = try await seedFrame(reader)
+        var seed = try await seedFrame(reader)
+        var requested = 0.0
+        if setupSteps > 0 {
+            let preview = ClipPreviewReader(url: url, station: station.rawValue)
+            var selectable = false
+            // The same quarter-second steps as the picker, only while the
+            // plate is still up. Never start after the real return.
+            for step in 0...setupSteps {
+                requested = Double(step) / 4
+                if step > 0 { seed = try await reader.frame(requested) }
+                for i in seed.people.indices {
+                    if await preview.canStart(seed, index: i) { selectable = true }
+                }
+                print("FITNESS_SETUP_SCAN \(name) t=\(requested) people=\(seed.people.count) usable=\(selectable)")
+                if selectable { break }
+                let box = seed.people.first?.torso ?? TorsoLocation(center: target, span: 0.35)
+                let stale = ClipAnalysisSelection(requestedTime: requested, frameTime: seed.time, torso: box)
+                do {
+                    _ = try await reader.analyze(selection: stale, duration: duration) { _ in }
+                    XCTFail("不可选画面不能通过恢复任务绕过选人")
+                } catch is ClipSelectionLost {}
+            }
+            if !selectable && allowMissingSubject {
+                print("FITNESS_RECORDED_MOTION \(name) declined at all pre-bend positions, manual count required")
+                return
+            }
+            guard selectable else { XCTFail("在准备姿势中没有可选的训练者"); return }
+        }
         // This is the subject selected by a tap, not an automatic choice of
         // whoever moves most. The coordinates refer to the stored crop.
         let choices = seed.people.indices.map { i in
@@ -322,10 +359,10 @@ final class RecordedMotionTests: XCTestCase {
         if station == .legPress {
             XCTAssertEqual(reader.batchSize, 1)
             let preview = ClipPreviewReader(url: url, station: station.rawValue)
-            let still = try await preview.decode(at: 0)
+            let still = try await preview.decode(at: requested)
             let candidate = try await preview.identify(still)
             let targetTorso = seed.people[chosen.index].torso
-            let tap = ClipAnalysisSelection(requestedTime: 0, frameTime: seed.time, torso: targetTorso)
+            let tap = ClipAnalysisSelection(requestedTime: requested, frameTime: seed.time, torso: targetTorso)
             let index = try XCTUnwrap(tap.selectedPerson(at: candidate.time, in: candidate.association))
             let canStart = await preview.canStart(candidate, index: index)
             let joints = candidate.people[index].joints.compactMap { key, value -> String? in
@@ -344,7 +381,7 @@ final class RecordedMotionTests: XCTestCase {
             XCTAssertTrue(canStart, "侧拍实拍必须能从选人界面开始分析")
         }
         if station == .pushup || station == .legPress {
-            let selection = ClipAnalysisSelection(requestedTime: 0, frameTime: seed.time,
+            let selection = ClipAnalysisSelection(requestedTime: requested, frameTime: seed.time,
                                                   torso: seed.people[chosen.index].torso)
             let restored = try JSONDecoder().decode(ClipAnalysisSelection.self, from: JSONEncoder().encode(selection))
             let restartedReader = ClipPoseReader(asset: AVURLAsset(url: url), station: station.rawValue)

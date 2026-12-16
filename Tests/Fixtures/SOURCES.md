@@ -13,12 +13,13 @@
 | pulldown-observed.mp4 | Goulart，[Lat Pull Down (Straight Back)，wger 录像 104](https://wger.de/api/v2/video/104/) | 取原片 2.00 至 10.10 秒，保持全画幅，静音、缩放至宽 640 像素并转为 24 fps H.264。原片与本改编均依 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 提供。 | 前景坐姿训练者完整下拉、上放两次。片内第一次回位在 3.90–4.55 秒，第二次在 7.35–7.95 秒。 |
 | pulldown-occluded.mp4 | 同上 Goulart 的 wger 动作示范，合成前景为上表 DVIDS 深蹲录像 | 从第 4.75 秒起叠入另一名训练者，使其从右侧经过坐姿训练者。改编短片采用 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)。 | 遮挡前可确认一次完整往返。后续跟踪应在遮挡时中止。 |
 | legpress-observed.mp4 | 심으뜸의 마이너스 라이프，[How to leg press，Wikimedia Commons](https://commons.wikimedia.org/wiki/File:뒷벅지와_힙라인을_한번에!_레그프레스_운동법_How_to_leg_press.webm)，[原发布](https://www.youtube.com/watch?v=Ry_qhN5vx6I) | 取 412.90–418.10 秒，连续斜轨腿举侧拍。静音、缩至宽 720 像素、24 fps H.264，按 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) 提供。 | 从已推出的位置开始，完整下放再推回 1 次，片内回位约 4.45–4.95 秒。 |
-| legpress-earlier.mp4 | 同一教学录像中较早的一次侧拍，来源与 legpress-observed 相同，按 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) 提供。 | 取 404.25–408.90 秒，静音、宽 720 像素、24 fps H.264。 | 同一位训练者在另一时段的 1 次完整往返。片内约 3.60–4.40 秒回位。并非另一位受试者。 |
+| legpress-earlier.mp4 | 同一教学录像中较早的一次侧拍，来源与 legpress-observed 相同，按 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) 提供。 | 取 404.25–408.90 秒，静音、宽 720 像素、24 fps H.264。 | 同一位训练者在另一时段的 1 次完整往返。片内约 3.60–4.40 秒回位。并非另一位受试者。近景裁掉头顶，若准备阶段四个候选画面均不能选人，必须拒绝恢复任务并转为手动核对，不计为成功识别。 |
+| legpress-following.mp4 | 同一教学录像中下一次往返，来源与 legpress-observed 相同，按 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) 提供。 | 取 418.15–422.47 秒，静音、宽 720 像素、24 fps H.264。 | 与第一段时间不重叠，1 次完整往返，片内 3.66–4.25 秒到达高位。 |
 | legpress-oblique.mp4 | 同上 심으뜸의 마이너스 라이프 原片 | 取 142.00–151.25 秒，斜侧机位。静音、缩至宽 720 像素、24 fps H.264，按 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) 提供。 | 开头已经在推回途中，此后有 3 次完整的下放后推回，片内回位约在 3.30–4.12、6.10–7.10、8.72–9.23 秒。膝盖在斜侧角度下容易相互遮挡，发生不一致可明确提示复核。 |
 
 次数和时刻来自本项目对连续画面的复核。测试从人工指定的训练者位置进入与 App 相同的读帧、跟踪和计数代码，将结果、采样帧数和处理用时写入 XCTest 附件。这些样本可验证特定录像中的表现，更多机位、训练者和实际 iPhone 的处理速度仍需分别测试。
 
-斜轨腿举的 Windows 交叉检查使用 MediaPipe Pose Landmarker Full，每秒采八帧。连续侧拍的可见侧覆盖 42/42 帧，在 4.375 秒观察到一次完整往返。斜侧样本的两侧膝角分别观察到两次和三次往返。原生测试由 Apple Vision 定位用户选中的训练者。卧推、高位下拉和斜轨腿举在固定取景范围内用 Core ML 估计关节位置，并检查遮挡和人员变化。斜轨腿举的自动计数入口仍待原生和真机验收。
+斜轨腿举的 Windows 交叉检查使用 MediaPipe Pose Landmarker Full，每秒采八帧。连续侧拍的可见侧覆盖 42/42 帧，在 4.375 秒观察到一次完整往返。斜侧样本的两侧膝角分别观察到两次和三次往返。原生测试由 Apple Vision 定位用户选中的训练者。卧推、高位下拉和斜轨腿举在固定取景范围内用 Core ML 估计关节位置，并检查遮挡和人员变化。斜轨腿举用例从预览检查开始，保存选择后重新打开录像、复核训练者。斜侧机位允许在选人时明确拒绝。App 要求用户先人工确认侧拍方向，计数后仍须核对。真机表现待测。
 camera-import.mp4 是本项目生成的 1 秒彩条和测试音，带 90 度显示旋转。它用于验证工位录像交接、去除声音和保留旋转。
 两段 frame-gap 测试录像取自同目录下相应的 observed 样本，沿用其来源与许可。深蹲移除 4.00 至 5.50 秒、卧推移除 2.75 至 4.25 秒之间的画面，保留原时间轴，用于核对中断前的一次往返。
 legpress-occluded.mp4 为合成遮挡样本。底片沿用 legpress-observed 的来源与许可，从第 1.5 秒叠加同目录 squat-observed 中另一名训练者的裁切画面，遮住原训练者座位。
