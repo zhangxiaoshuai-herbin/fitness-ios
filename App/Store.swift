@@ -505,7 +505,7 @@ final class FitnessStore: ObservableObject {
 
     @discardableResult
     func startAnalysis(for id: UUID, operation: @escaping AnalysisOperation) -> Task<Void, Never>? {
-        guard analyzingClip == nil, clips.contains(where: { $0.id == id }) else { return nil }
+        guard analyzingClip == nil, let original = clips.first(where: { $0.id == id }) else { return nil }
         let token = UUID()
         analysisToken = token
         analysisPace = AnalysisPace()
@@ -543,7 +543,19 @@ final class FitnessStore: ObservableObject {
                 }
                 try await analysisActivity.checkpoint()
                 guard !Task.isCancelled, analysisToken == token else { return }
-                if !saveReview(result, for: id) { analysisFailures[id] = storageError ?? "分析结果保存失败，请重试。" }
+                guard let current = clips.first(where: { $0.id == id }),
+                      current.review == original.review, current.pendingAnalysis == original.pendingAnalysis
+                else { return }
+                let review: MotionReview
+                if let selection = original.pendingAnalysis, selection.resumeAfter != nil {
+                    guard let combined = original.review?.continuing(with: result, selection: selection) else {
+                        throw ClipSelectionLost()
+                    }
+                    review = combined
+                } else {
+                    review = result
+                }
+                if !saveReview(review, for: id) { analysisFailures[id] = storageError ?? "分析结果保存失败，请重试。" }
             } catch {
                 if !Task.isCancelled, analysisToken == token {
                     if let index = clips.firstIndex(where: { $0.id == id }) {
@@ -575,6 +587,7 @@ final class FitnessStore: ObservableObject {
     func enqueueAnalysis(for id: UUID, selection: ClipAnalysisSelection) -> Bool {
         guard analyzingClip != id, queuedAnalysisPosition(for: id) == nil,
               let index = clips.firstIndex(where: { $0.id == id && $0.canAnalyze }),
+              selection.resumeAfter == nil || clips[index].review?.acceptsContinuation(selection) == true,
               mutate({
                   $0.clips?[index].pendingAnalysis = selection
                   $0.clips?[index].analysisFailure = nil
@@ -614,11 +627,12 @@ final class FitnessStore: ObservableObject {
         let url = clipURL(clip)
         let activity = analysisActivity
         return enqueueAnalysis(for: clip.id) { progress in
-            let asset = AVURLAsset(url: url)
-            let duration = try await asset.load(.duration).seconds
-            var reader = ClipPoseReader(asset: asset, station: clip.station)
-            reader.activity = activity
-            return try await reader.analyze(selection: selection, duration: duration, progress: progress)
+            // A resumed queue must validate the anchor and the physical file again.
+            if selection.resumeAfter != nil && clip.review?.acceptsContinuation(selection) != true {
+                throw ClipSelectionLost()
+            }
+            return try await ClipAnalysisWorker().analyze(url: url, station: clip.station,
+                selection: selection, activity: activity, progress: progress)
         }
     }
 

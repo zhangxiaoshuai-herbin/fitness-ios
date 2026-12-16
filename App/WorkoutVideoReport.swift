@@ -115,7 +115,8 @@ struct WorkoutVideoReport {
 
         var reviewTarget: (label: String, time: Double)? {
             guard phase == .check, let motion = clip.review else { return nil }
-            if motion.interrupted || motion.stopReason != nil || motion.jointGapRange != nil || motion.unconfirmedBendTime != nil {
+            if motion.interrupted || motion.hasTrackingGaps || motion.stopReason != nil ||
+                motion.jointGapRange != nil || motion.unconfirmedBendTime != nil {
                 return motion.reviewLink
             }
             if motion.startsMidClip { return ("从片头核对次数", 0) }
@@ -160,7 +161,7 @@ struct WorkoutVideoReport {
 
 extension MotionReview {
     var needsCountCheck: Bool {
-        interrupted || stopReason != nil || !hasUsableCoverage || needsCoverageReview ||
+        interrupted || hasTrackingGaps || stopReason != nil || !hasUsableCoverage || needsCoverageReview ||
             startsMidClip || requestedEnd != nil || completions.isEmpty
     }
 }

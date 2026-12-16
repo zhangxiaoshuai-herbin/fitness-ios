@@ -4,26 +4,16 @@ import SwiftUI
 struct ClipAnalysisView: View {
     @EnvironmentObject private var store: FitnessStore
     let clip: TrainingClip
-    @State private var duration = 0.0
-    @State private var window = ClipWindow()
-    @State private var editingEnd = false
-    private var timestamp: Double { window.start }
-    @State private var seedTime = 0.0
-    @State private var seed: PoseFrame?
-    @State private var selection: Int?
+    @State private var selectionDraft: ClipSelectionDraft?
     private var analyzing: Bool { store.analyzingClip == clip.id }
     private var queuePosition: Int? { store.queuedAnalysisPosition(for: clip.id) }
-    @State private var message: String?
-    @State private var reselecting = false
     @State private var editingCount = false
     @State private var pendingSet: VideoSetRequest?
     @State private var enteredCount = ""
     private var confirmed: Int? { store.clips.first { $0.id == clip.id }?.confirmedRepetitions }
     private var failure: ClipAnalysisFailure? { store.clips.first { $0.id == clip.id }?.analysisFailure }
-    private var choosing: Bool {
-        clip.canAnalyze && (reselecting || failure == .choosePerson || (review == nil && failure?.retrySelection == nil))
-    }
-    private var review: MotionReview? { store.clips.first { $0.id == clip.id }?.review }
+    private var current: TrainingClip { store.clips.first { $0.id == clip.id } ?? clip }
+    private var review: MotionReview? { current.review }
     var body: some View {
         Screen {
             if let review {
@@ -34,7 +24,7 @@ struct ClipAnalysisView: View {
                     Text(review.headline).font(.title2.bold())
                     Text("片段 \(stamp(review.start))–\(stamp(review.end)) · 关节可见 \(review.visibleSamples)/\(review.samples) 帧")
                         .font(.footnote).foregroundStyle(Ink.muted)
-                    Text(review.stopReason?.guidance ?? (review.interrupted ? "跟踪到最后一次确认的位置。可回看中断处核对次数。" : "已分析至片段结尾。可回看录像核对次数。"))
+                    trackingStatus(review)
                     if review.startsMidClip {
                         Text("片头至 \(stamp(review.start)) 未参与分析，核对整组次数时可从片头回看。")
                             .font(.footnote).foregroundStyle(Ink.muted)
@@ -53,7 +43,7 @@ struct ClipAnalysisView: View {
                     if let gap = review.jointGapRange {
                         Text("关节连续不清的最长片段 · \(stamp(gap.lowerBound))–\(stamp(gap.upperBound))")
                             .font(.footnote).foregroundStyle(Ink.warning)
-                    } else if review.needsCoverageReview && review.unconfirmedBendTime == nil {
+                    } else if review.needsCoverageReview && !review.hasTrackingGaps && review.unconfirmedBendTime == nil {
                         Text("部分画面中关节位置不清，自动次数只覆盖能确认的往返。可回看整组并保存自己核对的次数。")
                             .font(.footnote).foregroundStyle(Ink.warning)
                     }
@@ -98,8 +88,10 @@ struct ClipAnalysisView: View {
                             }
                         }
                     }
-                    NavigationLink(review.reviewLink.label) {
-                        ClipPlayer(url: store.clipURL(clip), startTime: review.reviewLink.time)
+                    if !review.hasTrackingGaps || review.interrupted {
+                        NavigationLink(review.reviewLink.label) {
+                            ClipPlayer(url: store.clipURL(clip), startTime: review.reviewLink.time)
+                        }
                     }
                 }
             }
@@ -139,77 +131,39 @@ struct ClipAnalysisView: View {
             } else if let queuePosition {
                 Text("等候分析 · 排在第 \(queuePosition) 段").font(.headline)
                 Button("移出分析队列") { store.cancelAnalysis(for: clip.id) }.buttonStyle(ActionButton(prominent: false))
-            } else if failure?.retrySelection != nil && !reselecting {
-                Button("从上次选定的画面重试") { store.retryAnalysis(for: clip.id) }
-                    .buttonStyle(ActionButton())
-                Button("重选范围和训练者") { selectAgain() }.buttonStyle(ActionButton(prominent: false))
-            } else if choosing {
-                Text("把起点调到准备姿势，点选自己的编号。最后一次回位后还有休息画面，可以调整终点。")
-                    .font(.subheadline)
-                if duration > 0.4 {
-                    let last = window.lastStart(duration: duration)
-                    if last > 0 {
-                        HStack {
-                            Button { window.start = max(0, timestamp - 0.25) } label: {
-                                Image(systemName: "chevron.backward").frame(width: 44, height: 44)
-                            }.accessibilityLabel("往前 0.25 秒").disabled(timestamp <= 0)
-                            Slider(value: $window.start, in: 0...last, step: 0.25)
-                                .accessibilityLabel("分析起点")
-                                .accessibilityValue(stamp(timestamp))
-                            Button { window.start = min(last, timestamp + 0.25) } label: {
-                                Image(systemName: "chevron.forward").frame(width: 44, height: 44)
-                            }.accessibilityLabel("往后 0.25 秒").disabled(timestamp >= last)
-                        }
-                    }
-                    if duration > ClipWindow.minimum {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("\(stamp(timestamp)) – \(stamp(window.end ?? duration))")
-                                    .font(.subheadline.monospacedDigit())
-                                    .accessibilityIdentifier("clip.range")
-                                Text("分析 " + secondsLabel((window.end ?? duration) - timestamp) + " · 保留原片")
-                                    .font(.footnote).foregroundStyle(Ink.muted)
-                            }
-                            Spacer()
-                            Button("调整终点") { editingEnd = true }
-                                .frame(minHeight: 44).accessibilityIdentifier("clip.editEnd")
-                        }
-                    }
+            } else if let retry = failure?.retrySelection {
+                Button(retry.resumeAfter == nil ? "从上次选定的画面重试" : "从上次选定的位置接着分析") {
+                    store.retryAnalysis(for: clip.id)
+                }.buttonStyle(ActionButton())
+                if retry.resumeAfter == nil {
+                    Button("重选范围和训练者") { selectionDraft = ClipSelectionDraft(window: retry.window) }
+                        .buttonStyle(ActionButton(prominent: false))
                 }
-                if let seed, seedTime == timestamp {
-                    TrainingPersonPicker(frame: seed, selected: selection) { index in
-                        selection = index
-                        message = nil
-                    }
-                    if clip.station == GymStation.bench.rawValue, selection != nil {
-                        Text("卧推按所选人的肩、肘和手腕计数。建议从起杠后手臂伸直的位置开始。")
-                            .font(.footnote).foregroundStyle(Ink.muted)
-                    }
-                    if clip.station == GymStation.cable.rawValue, selection != nil {
-                        Text("建议从拉杆在高位、手臂伸展的画面开始。一次完整下拉并回到高位记为一次。")
-                            .font(.footnote).foregroundStyle(Ink.muted)
-                    }
-                    if clip.station == GymStation.pushup.rawValue, selection != nil {
-                        Text("从侧面拍到完整身体，在手臂伸展的准备画面点选自己。一次可见的下放和撑回记为一次。")
-                            .font(.footnote).foregroundStyle(Ink.muted)
-                    }
-                    if seed.people.isEmpty { Text("这帧没有清晰的训练者。拖动时间条换一帧。").foregroundStyle(Ink.muted) }
-                } else if message == nil { ProgressView("读取录像画面") }
-                if let message { Text(message).foregroundStyle(Ink.warning) }
-                if let seed, seedTime == timestamp, let selection {
-                    Button(store.analyzingClip == nil
-                           ? (review == nil ? "分析选中的训练者" : "重新分析并替换结果")
-                           : "加入分析队列") {
-                        analyze(seed, selection)
-                    }.buttonStyle(ActionButton())
-                }
-            } else if clip.canAnalyze {
-                Button("重选范围和训练者") { selectAgain() }.buttonStyle(ActionButton(prominent: false))
+            } else if clip.canAnalyze && review == nil {
+                ClipSelectionPanel(clip: current, draft: ClipSelectionDraft()) {}
+            } else if clip.canAnalyze, let review {
+                Button("重新选段分析") {
+                    selectionDraft = ClipSelectionDraft(window: ClipWindow(start: review.requestedStart ?? 0,
+                                                                            end: review.requestedEnd))
+                }.buttonStyle(ActionButton(prominent: false))
             }
         }.navigationTitle(clip.canAnalyze ? "训练录像分析" : "训练录像")
-        .sheet(isPresented: $editingEnd) {
+        .sheet(item: $selectionDraft) { draft in
             NavigationStack {
-                ClipEndPicker(url: store.clipURL(clip), duration: duration, window: $window)
+                Screen {
+                    ClipSelectionPanel(clip: current, draft: draft) { selectionDraft = nil }
+                    if draft.earlier == nil && review != nil {
+                        Text("新分析成功后会替换原来的自动结果。手动核对次数和训练记录不变。")
+                            .font(.footnote).foregroundStyle(Ink.muted)
+                    }
+                }
+                .navigationTitle(draft.earlier == nil ? "重新选段分析" : "中断后继续")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("取消") { selectionDraft = nil }.accessibilityIdentifier("clip.cancelSelection")
+                    }
+                }
             }
         }
         .sheet(isPresented: $editingCount) {
@@ -232,61 +186,39 @@ struct ClipAnalysisView: View {
         .sheet(item: $pendingSet) { request in
             NavigationStack { VideoSetEditor(context: request.context, count: request.count) }
         }
-        .task(id: choosing && !analyzing && queuePosition == nil ? timestamp : nil) {
-            guard choosing && !analyzing && queuePosition == nil else { return }
-            let requested = timestamp
-            selection = nil; seed = nil; message = nil
-            do {
-                // Coalesce slider changes without leaving the previous selection actionable.
-                if duration > 0 { try await Task.sleep(for: .milliseconds(140)) }
-                let asset = AVURLAsset(url: store.clipURL(clip))
-                let length = try await asset.load(.duration).seconds
-                guard length.isFinite, length > 0.25 else { throw CocoaError(.fileReadCorruptFile) }
-                try Task.checkCancellation()
-                duration = length
-                let frame = try await ClipPoseReader(asset: asset, station: clip.station).frame(requested)
-                try Task.checkCancellation()
-                guard requested == timestamp else { return }
-                seedTime = requested
-                seed = frame
-            } catch {
-                if !Task.isCancelled { message = "无法读取这一帧，请换一个时间点或检查本机录像。" }
+    }
+
+    @ViewBuilder private func trackingStatus(_ review: MotionReview) -> some View {
+        if let reason = review.stopReason {
+            Text(reason.guidance)
+        } else if review.interrupted {
+            Text("跟踪到最后一次确认的位置。可回看中断处核对次数。")
+        } else if !review.hasTrackingGaps {
+            Text("已分析至片段结尾。可回看录像核对次数。")
+        }
+        if review.canResumeTracking && !analyzing && queuePosition == nil && clip.canAnalyze {
+            Button("从中断处重新选人") { selectionDraft = ClipSelectionDraft(continuing: review) }
+                .buttonStyle(ActionButton()).accessibilityIdentifier("clip.resumeTracking")
+        }
+        if let gaps = review.skippedRanges, !gaps.isEmpty {
+            Text("以下时段没有计次。请回看后核对整组，训练里原有的记录不会自动更改。")
+                .font(.subheadline).foregroundStyle(Ink.warning)
+            ForEach(gaps.indices, id: \.self) { index in
+                let gap = gaps[index]
+                NavigationLink {
+                    ClipPlayer(url: store.clipURL(clip), startTime: max(review.start, gap.start - 1))
+                } label: {
+                    Label("回看 \(stamp(gap.start)) 至 \(stamp(gap.end))", systemImage: "play.circle")
+                        .monospacedDigit().frame(minHeight: 44)
+                }.accessibilityIdentifier("clip.gap.\(index)")
             }
         }
     }
 
     private func stamp(_ t: Double) -> String { String(format: "%d:%05.2f", Int(t)/60, t.truncatingRemainder(dividingBy: 60)) }
-    private func secondsLabel(_ t: Double) -> String { t.formatted(.number.precision(.fractionLength(1))) + " 秒" }
-
-    private func selectAgain() {
-        window = failure?.retrySelection?.window
-            ?? ClipWindow(start: review?.requestedStart ?? 0, end: review?.requestedEnd)
-        seed = nil
-        selection = nil
-        reselecting = true
-    }
-
-    private func analyze(_ frame: PoseFrame, _ index: Int) {
-        let reader = ClipPoseReader(asset: AVURLAsset(url: store.clipURL(clip)), station: clip.station)
-        guard seedTime == timestamp, frame.association.isDistinct(index) else {
-            message = "你和旁人的身体轮廓重叠了。请换到两人分开的画面，再点选自己。"
-            return
-        }
-        guard reader.usesBench || reader.angle(frame.people[index], side: .left, image: frame.image) != nil ||
-              reader.angle(frame.people[index], side: .right, image: frame.image) != nil else {
-            message = "当前侧面的动作关节不清晰，请换一帧。"; return
-        }
-        let target = ClipAnalysisSelection(requestedTime: seedTime, frameTime: frame.time,
-                                           torso: frame.people[index].torso, requestedEnd: window.end)
-        guard store.enqueueAnalysis(for: clip.id, selection: target) else { return }
-        message = nil
-        reselecting = false
-        seed = nil
-        selection = nil
-    }
 }
 
-private struct ClipEndPicker: View {
+struct ClipEndPicker: View {
     let url: URL
     let duration: Double
     @Binding var window: ClipWindow
@@ -357,14 +289,9 @@ private struct ClipEndPicker: View {
             failed = false
             do {
                 try await Task.sleep(for: .milliseconds(130))
-                let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
-                generator.appliesPreferredTrackTransform = true
-                generator.maximumSize = CGSize(width: 720, height: 720)
-                generator.requestedTimeToleranceBefore = CMTime(seconds: 0.15, preferredTimescale: 600)
-                generator.requestedTimeToleranceAfter = .zero
-                let sample = try await generator.image(at: CMTime(seconds: cutoff - 0.01, preferredTimescale: 600))
+                let image = try await ClipPreviewReader.endImage(url: url, cutoff: cutoff)
                 try Task.checkCancellation()
-                if end == cutoff { still = sample.image }
+                if end == cutoff { still = image }
             } catch {
                 if !Task.isCancelled, end == cutoff { failed = true }
             }

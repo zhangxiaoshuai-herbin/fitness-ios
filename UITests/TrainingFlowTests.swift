@@ -281,6 +281,48 @@ final class TrainingFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testReselectionCannotCrossTheStopAndCancelKeepsTheReview() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
+        app.launchEnvironment["FITNESS_UI_TEST_WINDOW"] = "1"
+        app.launchEnvironment["FITNESS_UI_TEST_STOP"] = "1"
+        app.launch()
+        let report = app.buttons["today.sessionReport"]
+        XCTAssertTrue(report.waitForExistence(timeout: 20))
+        if !report.isHittable { app.swipeUp() }
+        report.tap()
+        let clip = app.buttons["report.clip.1"]
+        XCTAssertTrue(clip.waitForExistence(timeout: 12))
+        if !clip.isHittable { app.swipeUp() }
+        clip.tap()
+        let resume = app.buttons["clip.resumeTracking"]
+        waitForVisibleAction(resume)
+        let headline = app.staticTexts["中断前确认 1 次完整往返"]
+        XCTAssertTrue(headline.exists)
+        attachPreview("中断后重新选人", in: app)
+        resume.tap()
+        let range = app.staticTexts["clip.range"]
+        XCTAssertTrue(range.waitForExistence(timeout: 20))
+        XCTAssertTrue(range.label.contains("0:04.00"), range.label)
+        XCTAssertTrue(range.label.contains("0:09.75"), range.label)
+        XCTAssertFalse(app.buttons["clip.editEnd"].exists)
+        let earlier = app.buttons["clip.earlier"]
+        XCTAssertFalse(earlier.isEnabled)
+        let later = app.buttons["clip.later"]
+        waitForVisibleAction(later)
+        later.tap()
+        waitForVisibleAction(earlier)
+        XCTAssertTrue(range.label.contains("0:04.25"), range.label)
+        earlier.tap()
+        XCTAssertFalse(earlier.isEnabled)
+        app.buttons["clip.cancelSelection"].tap()
+        waitForVisibleAction(resume)
+        XCTAssertTrue(headline.exists)
+        XCTAssertFalse(app.buttons["videoSet.open"].exists)
+    }
+
+    @MainActor
     func testWorkoutReportCanVerifyHiddenClipAndKeepSelectionAfterFiltering() {
         continueAfterFailure = false
         let app = XCUIApplication()
