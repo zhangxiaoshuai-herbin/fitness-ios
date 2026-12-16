@@ -71,13 +71,15 @@ struct FitnessApp: App {
             }
             let unassigned = ProcessInfo.processInfo.environment["FITNESS_UI_TEST_UNASSIGNED_CLIP"] == "1"
             let sideView = ProcessInfo.processInfo.environment["FITNESS_UI_TEST_LEG_PRESS"] == "1"
-            if unassigned || sideView || ProcessInfo.processInfo.environment["FITNESS_UI_TEST_WINDOW"] == "1",
+            let locating = ProcessInfo.processInfo.environment["FITNESS_UI_TEST_LOCATE"] == "1"
+            let sample = locating ? "bench-occluded" : (sideView ? "legpress-observed" : "squat-observed")
+            if unassigned || sideView || locating || ProcessInfo.processInfo.environment["FITNESS_UI_TEST_WINDOW"] == "1",
                !FileManager.default.fileExists(atPath: file.path),
-               let source = Bundle.main.url(forResource: sideView ? "legpress-observed" : "squat-observed", withExtension: "mp4") {
+               let source = Bundle.main.url(forResource: sample, withExtension: "mp4") {
                 let logs: [WorkoutLog] = unassigned ? [] : [
                     WorkoutLog(id: UUID(), date: .now, name: "录像选段测试", sets: [], withinPlan: false, capturedClips: 1)
                 ]
-                let station: GymStation = sideView ? .legPress : .rack
+                let station: GymStation = locating ? .bench : (sideView ? .legPress : .rack)
                 var clip = TrainingClip(station: station.rawValue, workoutID: logs.first?.id,
                                         source: unassigned ? .phone : nil)
                 if !unassigned, ProcessInfo.processInfo.environment["FITNESS_UI_TEST_STOP"] == "1" {

@@ -178,6 +178,22 @@ struct ClipPoseReader {
 
     func detectPose(image: CGImage, time: Double) throws -> PoseFrame {
         try Task.checkCancellation()
+        #if DEBUG && targetEnvironment(simulator)
+        // The simulator may have no Vision runtime. Replay the first two
+        // observations from the bench fixture only in the isolated UI test.
+        // RecordedMotionTests exercises the actual Vision requests on macOS.
+        let env = ProcessInfo.processInfo.environment
+        if usesBench, env["FITNESS_UI_TEST_LOCATE"] == "1",
+           let token = env["FITNESS_UI_TEST_ID"], let id = UUID(uuidString: token),
+           let url = (generator.asset as? AVURLAsset)?.url,
+           Array(url.deletingLastPathComponent().pathComponents.suffix(3)) == ["FitnessUITests", id.uuidString, "Clips"] {
+            let bystander = PosePerson(joints: [:], torso: TorsoLocation(center: CGPoint(x: 0.20, y: 0.66), span: 0.24),
+                                        box: CGRect(x: 0.12, y: 0.53, width: 0.16, height: 0.26))
+            let lifter = PosePerson(joints: [:], torso: TorsoLocation(center: CGPoint(x: 0.54, y: 0.41), span: 0.21),
+                                    box: CGRect(x: 0.42, y: 0.32, width: 0.24, height: 0.18))
+            return PoseFrame(image: image, people: time < 0.2 ? [bystander] : [bystander, lifter], time: time)
+        }
+        #endif
         return try autoreleasepool {
             guard let source = PoseInput(image) else { return PoseFrame(image: image, people: [], time: time) }
             var people = try detectPeople(in: source)

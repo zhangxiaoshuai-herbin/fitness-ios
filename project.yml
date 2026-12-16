@@ -40,16 +40,19 @@ targets:
         inputFiles:
           - $(SRCROOT)/Tests/Fixtures/squat-observed.mp4
           - $(SRCROOT)/Tests/Fixtures/legpress-observed.mp4
+          - $(SRCROOT)/Tests/Fixtures/bench-occluded.mp4
         outputFiles:
           - $(FITNESS_RANGE_FIXTURE)
           - $(FITNESS_LEG_FIXTURE)
+          - $(FITNESS_LOCATION_FIXTURE)
         script: |
           set -eu
           if [ "$CONFIGURATION" = Debug ] && [ "$PLATFORM_NAME" = iphonesimulator ]; then
             /bin/cat "$SCRIPT_INPUT_FILE_0" > "$SCRIPT_OUTPUT_FILE_0"
             /bin/cat "$SCRIPT_INPUT_FILE_1" > "$SCRIPT_OUTPUT_FILE_1"
+            /bin/cat "$SCRIPT_INPUT_FILE_2" > "$SCRIPT_OUTPUT_FILE_2"
           else
-            /usr/bin/touch "$SCRIPT_OUTPUT_FILE_0" "$SCRIPT_OUTPUT_FILE_1"
+            /usr/bin/touch "$SCRIPT_OUTPUT_FILE_0" "$SCRIPT_OUTPUT_FILE_1" "$SCRIPT_OUTPUT_FILE_2"
           fi
     sources:
       - path: web/dist/hero-life.webp
@@ -77,10 +80,12 @@ targets:
         ENABLE_USER_SCRIPT_SANDBOXING: "YES"
         FITNESS_RANGE_FIXTURE: $(DERIVED_FILE_DIR)/range-fixture-disabled.stamp
         FITNESS_LEG_FIXTURE: $(DERIVED_FILE_DIR)/leg-fixture-disabled.stamp
+        FITNESS_LOCATION_FIXTURE: $(DERIVED_FILE_DIR)/location-fixture-disabled.stamp
       configs:
         Debug:
           "FITNESS_RANGE_FIXTURE[sdk=iphonesimulator*]": $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/squat-observed.mp4
           "FITNESS_LEG_FIXTURE[sdk=iphonesimulator*]": $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/legpress-observed.mp4
+          "FITNESS_LOCATION_FIXTURE[sdk=iphonesimulator*]": $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/bench-occluded.mp4
   FitnessTests:
     type: bundle.unit-test
     platform: iOS

@@ -237,6 +237,82 @@ final class TrainingFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testSearchByPositionRequiresAnotherTapAndUndoRestoresTheOriginalStart() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
+        app.launchEnvironment["FITNESS_UI_TEST_LOCATE"] = "1"
+        app.launch()
+        func reveal(_ control: XCUIElement) {
+            XCTAssertTrue(control.waitForExistence(timeout: 25))
+            if !control.isHittable {
+                if control.frame.midY < app.frame.midY { app.swipeDown() } else { app.swipeUp() }
+            }
+            waitForVisibleAction(control)
+        }
+        let report = app.buttons["today.sessionReport"]
+        reveal(report)
+        report.tap()
+        let row = app.buttons["report.clip.1"]
+        reveal(row)
+        row.tap()
+        let range = app.staticTexts["clip.range"]
+        let bystander = app.buttons["pose.person.1"]
+        let lifter = app.buttons["pose.person.2"]
+        let start = app.buttons["clip.analyzeSelected"]
+        let locate = app.buttons["clip.locate"]
+        reveal(locate)
+        XCTAssertTrue(bystander.exists)
+        XCTAssertFalse(lifter.exists)
+        let original = range.label
+        XCTAssertTrue(original.hasPrefix("0:00.00"))
+        locate.tap()
+        let image = app.descendants(matching: .any)["clip.markImage"].firstMatch
+        let find = app.buttons["clip.findArea"]
+        XCTAssertTrue(image.waitForExistence(timeout: 12))
+        XCTAssertTrue(find.exists)
+        XCTAssertFalse(find.isEnabled)
+        XCTAssertFalse(bystander.exists)
+        // First mark empty background. A perfectly usable person on the
+        // other side must not make this search appear successful.
+        image.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.20)).tap()
+        reveal(find)
+        find.tap()
+        XCTAssertTrue(app.staticTexts["clip.previewWarning"].waitForExistence(timeout: 25))
+        XCTAssertEqual(range.label, original)
+        XCTAssertFalse(start.exists)
+        image.coordinate(withNormalizedOffset: CGVector(dx: 0.54, dy: 0.59)).tap()
+        reveal(find)
+        attachPreview("按位置找人", in: app)
+        find.tap()
+        reveal(lifter)
+        XCTAssertTrue(range.label.hasPrefix("0:00.25"))
+        XCTAssertTrue(bystander.exists)
+        XCTAssertFalse(start.exists)
+        XCTAssertEqual(lifter.value as? String, "未选中")
+        lifter.tap()
+        reveal(start)
+        XCTAssertEqual(lifter.value as? String, "已选中")
+        XCTAssertEqual(bystander.value as? String, "未选中")
+        attachPreview("换帧后确认本人", in: app)
+        let undo = app.buttons["clip.undoSearch"]
+        reveal(undo)
+        undo.tap()
+        XCTAssertTrue(lifter.waitForNonExistence(timeout: 15))
+        reveal(locate)
+        XCTAssertEqual(range.label, original)
+        XCTAssertFalse(start.exists)
+        XCTAssertFalse(undo.exists)
+        locate.tap()
+        let cancel = app.buttons["clip.cancelArea"]
+        reveal(cancel)
+        cancel.tap()
+        XCTAssertTrue(bystander.waitForExistence(timeout: 12))
+        XCTAssertFalse(start.exists)
+        XCTAssertEqual(range.label, original)
+    }
+
+    @MainActor
     func testLegPressRequiresSideConfirmationAndCanStillBeCheckedManually() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -537,13 +613,19 @@ final class TrainingFlowTests: XCTestCase {
         XCTAssertEqual(recommendation.label, "鸡蛋玉米早餐")
         edit()
         XCTAssertFalse(app.buttons["删除这餐记录"].exists)
-        let save = app.buttons["保存用餐记录"]
+        let save = app.buttons["meal.save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
         XCTAssertFalse(save.isEnabled)
-        let field = app.descendants(matching: .any)["meal.actualField"].firstMatch
+        let field = app.textViews["meal.actualField"]
         waitForVisibleAction(field)
         field.tap()
         field.typeText("Oats 42")
         waitForVisibleAction(save)
+        XCTAssertEqual(field.value as? String, "Oats 42")
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists, !keyboard.frame.isEmpty {
+            XCTAssertLessThanOrEqual(save.frame.maxY, keyboard.frame.minY + 1)
+        }
         save.tap()
         XCTAssertTrue(title.waitForNonExistence(timeout: 25))
         XCTAssertTrue(card.waitForExistence(timeout: 20))
@@ -558,6 +640,8 @@ final class TrainingFlowTests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 20))
         XCTAssertEqual(card.label, "Oats 42")
         edit()
+        waitForVisibleAction(field)
+        XCTAssertEqual(field.value as? String, "Oats 42")
         let remove = app.buttons["删除这餐记录"]
         waitForVisibleAction(remove)
         remove.tap()

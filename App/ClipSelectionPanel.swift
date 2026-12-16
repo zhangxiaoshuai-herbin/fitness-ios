@@ -67,10 +67,22 @@ struct ClipSelectionPanel: View {
     }
 
     private struct Search: Equatable {
+        let id = UUID()
         let request: Request
         let last: Double
+        let end: Double?
+        let area: ClipSearchArea?
     }
+
+    private struct Jump {
+        let from: Double
+        let to: Request
+    }
+
     @State private var search: Search?
+    @State private var locating = false
+    @State private var area: ClipSearchArea?
+    @State private var jump: Jump?
     @State private var duration = 0.0
     @State private var window: ClipWindow
     @State private var editingEnd = false
@@ -127,17 +139,27 @@ struct ClipSelectionPanel: View {
             if !tooShort {
                 if duration > 0.4 { controls }
                 if current == pending, let seed {
-                    if usable.isEmpty && last > window.start {
-                        HStack {
-                            if search != nil { ProgressView() }
-                            Button(search == nil ? "向后找清晰画面" : "停止查找") {
-                                warning = nil
-                                selection = nil
-                                search = search == nil ? Search(request: pending, last: last) : nil
-                            }.frame(minHeight: 44).accessibilityIdentifier("clip.findFrame")
+                    if locating {
+                        locate(in: seed)
+                    } else {
+                        if let jump, jump.to == pending {
+                            HStack {
+                                Text("已往后找了 " + String(format: "%.2f", pending.time - jump.from) + " 秒")
+                                    .font(.footnote.monospacedDigit()).foregroundStyle(Ink.muted)
+                                Spacer()
+                                Button("回到原处") {
+                                    resetSearch()
+                                    selection = nil
+                                    self.jump = nil
+                                    window.start = jump.from
+                                }.frame(minHeight: 44).accessibilityIdentifier("clip.undoSearch")
+                            }
+                        }
+                        picker(seed)
+                        if last > window.start && !usable.contains(selection ?? -1) {
+                            searchOptions
                         }
                     }
-                    picker(seed)
                 } else {
                     if current == pending, let still {
                         Image(decorative: still.image, scale: 1)
@@ -151,6 +173,7 @@ struct ClipSelectionPanel: View {
                 }
                 if current == pending, let warning {
                     Text(warning).font(.subheadline).foregroundStyle(Ink.warning)
+                        .accessibilityIdentifier("clip.previewWarning")
                     if seed == nil {
                         Button("重试这一帧") { retry += 1 }.frame(minHeight: 44)
                             .accessibilityIdentifier("clip.retryFrame")
@@ -159,9 +182,14 @@ struct ClipSelectionPanel: View {
             }
         }
         .task(id: pending) { await load(pending) }
-        .onChange(of: pending) { _, _ in search = nil }
-        .onChange(of: window.end) { _, _ in search = nil }
-        .onChange(of: editingEnd) { _, editing in if editing { search = nil } }
+        .onChange(of: pending) { _, next in
+            resetSearch()
+            if jump?.to != next { jump = nil }
+        }
+        .onChange(of: area) { _, next in if next != nil { warning = nil } }
+        .onChange(of: window.end) { _, _ in resetSearch(); jump = nil }
+        .onChange(of: editingEnd) { _, editing in if editing { resetSearch() } }
+        .onDisappear { resetSearch() }
         .task(id: search) {
             guard let search else { return }
             await seek(search)
@@ -169,6 +197,70 @@ struct ClipSelectionPanel: View {
         .sheet(isPresented: $editingEnd) {
             NavigationStack { ClipEndPicker(url: store.clipURL(clip), duration: duration, window: $window) }
         }
+    }
+
+    private func resetSearch() {
+        search = nil
+        locating = false
+        area = nil
+    }
+
+    private func startSearch() {
+        guard current == request, last > window.start, search == nil, !locating || area != nil else { return }
+        warning = nil
+        selection = nil
+        search = Search(request: request, last: last, end: window.end, area: locating ? area : nil)
+    }
+
+    @ViewBuilder private var searchOptions: some View {
+        if search != nil {
+            stopSearch
+        } else {
+            if usable.isEmpty {
+                Button("向后找清晰画面", action: startSearch)
+                    .frame(minHeight: 44).accessibilityIdentifier("clip.findFrame")
+            }
+            Button {
+                warning = nil
+                selection = nil
+                area = nil
+                locating = true
+            } label: {
+                Label("按位置找人", systemImage: "viewfinder").frame(minHeight: 44)
+            }.accessibilityIdentifier("clip.locate")
+        }
+    }
+
+    private var stopSearch: some View {
+        HStack {
+            ProgressView()
+            Text("正在找清晰画面").font(.footnote).foregroundStyle(Ink.muted)
+            Spacer()
+            Button("停止查找") { search = nil }
+                .frame(minHeight: 44).accessibilityIdentifier("clip.stopSearch")
+        }
+    }
+
+    @ViewBuilder private func locate(in frame: PoseFrame) -> some View {
+        Text(area == nil ? "点一下画面里自己的上半身。" : "只找虚线框里的人。可以再点一下，换个位置。")
+            .font(.subheadline.weight(.medium))
+        ClipAreaPicker(frame: frame, area: $area, busy: search != nil)
+        if search != nil {
+            stopSearch
+        } else {
+            HStack(spacing: 18) {
+                Button("取消") {
+                    resetSearch()
+                    warning = nil
+                }.frame(minWidth: 54, minHeight: 44).accessibilityIdentifier("clip.cancelArea")
+                Button("找这个位置", action: startSearch)
+                    .buttonStyle(ActionButton()).disabled(area == nil)
+                    .opacity(area == nil ? 0.45 : 1)
+                    .accessibilityIdentifier("clip.findArea")
+            }
+        }
+        Text("最多往后找 8 秒。找到后请确认是自己，再点编号。")
+            .font(.footnote).foregroundStyle(Ink.muted)
     }
 
     @ViewBuilder private var controls: some View {
@@ -212,7 +304,7 @@ struct ClipSelectionPanel: View {
             warning = nil
         }
         if frame.people.isEmpty {
-            Text("这帧没有清晰的训练者。拖动时间条换一帧。").foregroundStyle(Ink.muted)
+            Text("这帧还没认出人。可以换个起点，或往后找。").font(.footnote).foregroundStyle(Ink.muted)
         }
         if let selection {
             switch GymStation(rawValue: clip.station) {
@@ -254,16 +346,28 @@ struct ClipSelectionPanel: View {
     private func seek(_ target: Search) async {
         let reader = ClipPreviewReader(url: store.clipURL(clip), station: clip.station)
         do {
-            let found = try await reader.nextStart(after: target.request.time, through: target.last)
-            guard !Task.isCancelled, search == target, request == target.request, last == target.last else { return }
+            let found = try await reader.nextStart(after: target.request.time, through: target.last, area: target.area)
+            guard !Task.isCancelled, search == target, request == target.request, last == target.last,
+                  window.end == target.end, !editingEnd else { return }
             search = nil
             if let found {
+                let destination = Request(clipID: clip.id, time: found.requestedTime, attempt: retry)
+                jump = Jump(from: target.request.time, to: destination)
+                resetSearch()
+                selection = nil
+                current = destination
+                seed = found.frame
+                still = nil
+                usable = found.usable
+                warning = nil
                 window.start = found.requestedTime
             } else {
-                warning = "附近没找到清晰的训练者。拖动时间条，换到准备动作附近再试。"
+                warning = target.area == nil ? "没找到清晰画面，试试手动调整起点。"
+                    : "这一区域没找到单独清楚的人。可以换个位置，或手动调整起点。"
             }
         } catch {
-            guard !Task.isCancelled, search == target, request == target.request else { return }
+            guard !Task.isCancelled, search == target, request == target.request, last == target.last,
+                  window.end == target.end, !editingEnd else { return }
             search = nil
             warning = "暂时找不到合适的画面。可以拖动时间条自己选。"
         }
@@ -272,6 +376,9 @@ struct ClipSelectionPanel: View {
     @MainActor
     private func load(_ pending: Request) async {
         guard !Task.isCancelled, pending == request else { return }
+        // A search hands off the decoded frame and all available numbers. Do
+        // not start a second pose request or let a different frame replace it.
+        if current == pending && seed != nil { return }
         current = pending
         selection = nil
         seed = nil
@@ -292,11 +399,7 @@ struct ClipSelectionPanel: View {
             guard !Task.isCancelled, pending == request else { return }
             still = image
             let frame = try await reader.identify(image)
-            var valid = Set<Int>()
-            for index in frame.people.indices {
-                try Task.checkCancellation()
-                if await reader.canStart(frame, index: index) { valid.insert(index) }
-            }
+            let valid = try await reader.usablePeople(in: frame)
             guard !Task.isCancelled, pending == request else { return }
             usable = valid
             seed = frame
@@ -314,7 +417,8 @@ struct ClipSelectionPanel: View {
     }
 
     private func enqueue(_ frame: PoseFrame, index: Int) {
-        guard current == request, usable.contains(index), frame.people.indices.contains(index),
+        guard current == request, search == nil, !locating, !editingEnd, selection == index,
+              seed?.time == frame.time, usable.contains(index), frame.people.indices.contains(index),
               frame.association.isDistinct(index) else { return }
         let selection = ClipAnalysisSelection(requestedTime: window.start, frameTime: frame.time,
             torso: frame.people[index].torso, requestedEnd: window.end, resumeAfter: draft.earlier?.end)

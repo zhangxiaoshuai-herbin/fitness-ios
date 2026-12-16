@@ -346,6 +346,11 @@ private struct EatenMealEditor: View {
     @State private var text: String
     @State private var confirmingRemoval = false
     @State private var message: String?
+    @ScaledMetric(relativeTo: .body) private var editorHeight: CGFloat = 96
+
+    private var canSave: Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text.count <= 120
+    }
 
     init(meal: Meal, day: Date, saved: String?, suggestion: String?) {
         self.meal = meal
@@ -357,21 +362,51 @@ private struct EatenMealEditor: View {
 
     var body: some View {
         Screen {
-            Text(day.formatted(date: .long, time: .omitted)).foregroundStyle(Ink.muted)
-            TextField("实际吃了什么", text: $text, axis: .vertical)
-                .lineLimit(2...5).textFieldStyle(.roundedBorder)
-                .accessibilityIdentifier("meal.actualField")
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(day.formatted(date: .long, time: .omitted)).foregroundStyle(Ink.muted)
+                    Spacer()
+                    Text("\(text.count) / 120 字")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(text.count > 120 ? Ink.warning : Ink.muted)
+                }
+                TextEditor(text: $text)
+                    .font(.body).frame(height: editorHeight)
+                    .scrollContentBackground(.hidden)
+                    .accessibilityLabel("实际吃了什么")
+                    .accessibilityIdentifier("meal.actualField")
+                    .overlay(alignment: .topLeading) {
+                        if text.isEmpty {
+                            Text("实际吃了什么").foregroundStyle(Ink.muted)
+                                .padding(.horizontal, 5).padding(.vertical, 8)
+                                .allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
+                    .padding(8)
+                    .background(Ink.surface, in: RoundedRectangle(cornerRadius: 12))
+            }
             if let suggestion, text.isEmpty {
                 Button("填入推荐餐名 · " + suggestion) { text = suggestion }
                     .frame(minHeight: 44).accessibilityIdentifier("meal.useSuggestion")
             }
             if text.count > 120 { Text("最多可写 120 个字").foregroundStyle(Ink.warning) }
-            Button("保存用餐记录") { save(text) }.buttonStyle(ActionButton())
-                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || text.count > 120)
-            if saved != nil { Button("删除这餐记录", role: .destructive) { confirmingRemoval = true } }
+            if saved != nil {
+                Button("删除这餐记录", role: .destructive) { confirmingRemoval = true }
+                    .frame(minHeight: 44)
+            }
             if let message { Text(message).foregroundStyle(Ink.warning) }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            Button("保存用餐记录") { save(text) }
+                .buttonStyle(ActionButton())
+                .disabled(!canSave)
+                .opacity(canSave ? 1 : 0.45)
+                .accessibilityIdentifier("meal.save")
+                .padding(.horizontal, 20).padding(.vertical, 8)
+                .background(Ink.background)
+        }
         .navigationTitle("记录" + meal.rawValue)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
         .confirmationDialog("删除这餐记录？", isPresented: $confirmingRemoval) {
             Button("删除记录", role: .destructive) { save(nil) }
