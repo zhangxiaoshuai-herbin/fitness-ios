@@ -8,6 +8,11 @@ on:
         type: choice
         default: 全部
         options: [全部, 原生录像, iPhone, 发布包]
+      motion_runner:
+        description: 原生录像测试机（默认 Apple 芯片，排队超时时可单独改用 Intel）
+        type: choice
+        default: macos-15
+        options: [macos-15, macos-15-intel]
       release_runner:
         description: iPhone 模拟器及免签发布包的构建环境（Arm 排队超时时可切换 Intel）
         type: choice
@@ -21,7 +26,7 @@ jobs:
   test:
     if: inputs.suite != '发布包'
     name: ${{ matrix.scheme }}
-    runs-on: ${{ matrix.scheme == 'FitnessMotionMac' && 'macos-15' || inputs.release_runner || 'macos-26' }}
+    runs-on: ${{ matrix.scheme == 'FitnessMotionMac' && (inputs.motion_runner || 'macos-15') || inputs.release_runner || 'macos-26' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -39,8 +44,9 @@ jobs:
       - name: 测试原生录像分析
         if: matrix.scheme == 'FitnessMotionMac'
         run: |
+          echo "Native host: $(uname -m)"
           xcodebuild test -project Fitness.xcodeproj -scheme FitnessMotionMac \
-            -destination 'platform=macOS,arch=arm64' -parallel-testing-enabled NO \
+            -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO \
             -resultBundlePath Motion.xcresult CODE_SIGN_IDENTITY="-"
       - name: 编译 iPhone 应用和测试
         if: matrix.scheme == 'Fitness'
