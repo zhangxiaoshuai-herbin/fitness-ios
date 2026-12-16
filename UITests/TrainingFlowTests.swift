@@ -402,24 +402,65 @@ final class TrainingFlowTests: XCTestCase {
         app.launch()
         skipWelcome(in: app)
         func openBreakfast() {
-            app.tabBars.buttons["饮食"].tap()
-            let entry = app.buttons["mealDiary.早餐"]
-            for _ in 0..<6 where !entry.isHittable { app.swipeUp() }
-            XCTAssertTrue(entry.isHittable)
-            entry.tap()
-            XCTAssertTrue(app.navigationBars["记录早餐"].waitForExistence(timeout: 10))
+            let tab = app.tabBars.buttons["饮食"]
+            waitForVisibleAction(tab)
+            tab.tap()
+            let breakfast = app.buttons["mealTab.早餐"]
+            waitForVisibleAction(breakfast)
+            breakfast.tap()
+            XCTAssertTrue(breakfast.isSelected)
         }
+        func edit() {
+            let entry = app.buttons["mealDiary.早餐"]
+            waitForVisibleAction(entry)
+            entry.tap()
+            XCTAssertTrue(app.navigationBars["记录早餐"].waitForExistence(timeout: 25))
+        }
+        let card = app.staticTexts["meal.actual"]
+        let recommendation = app.staticTexts["meal.suggestion"]
+        let title = app.navigationBars["记录早餐"]
         openBreakfast()
+        XCTAssertTrue(recommendation.waitForExistence(timeout: 15))
+        attachPreview("早餐搭配", in: app)
+        let choose = app.buttons["meal.choose"]
+        waitForVisibleAction(choose)
+        choose.tap()
+        let egg = app.buttons["mealOption.egg"]
+        waitForVisibleAction(egg)
+        egg.tap()
+        XCTAssertTrue(app.navigationBars["换一份早餐"].waitForNonExistence(timeout: 25))
+        XCTAssertEqual(recommendation.label, "鸡蛋玉米早餐")
+        edit()
         XCTAssertFalse(app.buttons["删除这餐记录"].exists)
-        app.buttons["保存用餐记录"].tap()
-        XCTAssertTrue(app.navigationBars["记录早餐"].waitForNonExistence(timeout: 10))
+        let save = app.buttons["保存用餐记录"]
+        XCTAssertFalse(save.isEnabled)
+        let field = app.descendants(matching: .any)["meal.actualField"].firstMatch
+        waitForVisibleAction(field)
+        field.tap()
+        field.typeText("Oats 42")
+        waitForVisibleAction(save)
+        save.tap()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 25))
+        XCTAssertTrue(card.waitForExistence(timeout: 20))
+        XCTAssertEqual(card.label, "Oats 42")
+        XCTAssertFalse(recommendation.exists)
+        XCTAssertFalse(app.staticTexts["meal.protein"].exists)
+        XCTAssertFalse(choose.exists)
+        XCTAssertFalse(app.buttons["北京"].exists)
         app.terminate()
         app.launch()
         openBreakfast()
-        app.buttons["删除这餐记录"].tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 20))
+        XCTAssertEqual(card.label, "Oats 42")
+        edit()
+        let remove = app.buttons["删除这餐记录"]
+        waitForVisibleAction(remove)
+        remove.tap()
         app.buttons["删除记录"].tap()
-        XCTAssertTrue(app.navigationBars["记录早餐"].waitForNonExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["mealDiary.早餐"].label.contains("记录实际用餐"))
+        XCTAssertTrue(title.waitForNonExistence(timeout: 25))
+        XCTAssertTrue(recommendation.waitForExistence(timeout: 20))
+        XCTAssertEqual(recommendation.label, "鸡蛋玉米早餐")
+        XCTAssertFalse(card.exists)
     }
 
     @MainActor

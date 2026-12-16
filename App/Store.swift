@@ -827,7 +827,9 @@ final class FitnessStore: ObservableObject {
     }
 
     func mealChoices(_ meal: Meal, date: Date) -> [MealOption] {
-        Menu.ranked(meal, profile: profile, date: date, afterWorkout: trainingBeforeMeal(meal, on: date) != nil) { item in
+        let recent = MealHistory.recency(before: date) { self.eatenMeal(meal, date: $0) }
+        return Menu.ranked(meal, profile: profile, date: date,
+                           afterWorkout: trainingBeforeMeal(meal, on: date) != nil, recent: recent) { item in
             guard let city = data.mealCity else { return false }
             return MealShops.match(food: item.id, city: city, personal: data.mealShops) != nil
         }
@@ -839,11 +841,19 @@ final class FitnessStore: ObservableObject {
         return choices.first { $0.id == selection } ?? choices.first
     }
 
+    @discardableResult
+    func chooseMeal(_ foodID: String, for meal: Meal, date: Date) -> Bool {
+        guard Calendar.current.startOfDay(for: date) >= Calendar.current.startOfDay(for: .now),
+              eatenMeal(meal, date: date) == nil,
+              mealChoices(meal, date: date).contains(where: { $0.id == foodID }) else { return false }
+        return mutate { $0.mealSelections[mealKey(meal, date)] = foodID }
+    }
+
     func switchMeal(_ meal: Meal, date: Date) {
         let choices = mealChoices(meal, date: date)
         guard choices.count > 1 else { return }
         let current = choices.firstIndex { $0.id == selectedMeal(meal, date: date)?.id } ?? 0
-        mutate { $0.mealSelections[mealKey(meal, date)] = choices[(current + 1) % choices.count].id }
+        chooseMeal(choices[(current + 1) % choices.count].id, for: meal, date: date)
     }
 
     func eatenMeal(_ meal: Meal, date: Date) -> String? {

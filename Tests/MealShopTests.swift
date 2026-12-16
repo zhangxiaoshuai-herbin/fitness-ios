@@ -19,13 +19,57 @@ final class MealShopTests: XCTestCase {
         XCTAssertEqual(chicken.protein.portionGrams, 120)
         XCTAssertEqual(chicken.protein.estimatedGrams, 30)
         XCTAssertEqual(chicken.protein.fdcID, 172388)
-        XCTAssertEqual(Menu.options.count, 9)
-        XCTAssertEqual(Meal.allCases.map { meal in Menu.options.filter { $0.meal == meal }.count }, [3, 3, 3])
-        XCTAssertTrue(Menu.options.allSatisfy { !MealShops.deliveryKeyword(for: $0).isEmpty })
         XCTAssertEqual(MealShops.deliveryPage.scheme, "https")
         XCTAssertEqual(MealShops.deliveryPage.host, "i.waimai.meituan.com")
         XCTAssertNil(MealShops.deliveryPage.query)
     }
+
+    func testCatalogHasSevenDistinctChoicesPerMealAndKeepsOriginalOrder() {
+        // The web diary also uses each item's position within its meal for saved links.
+        let items = Menu.options
+        XCTAssertEqual(items.count, 21)
+        XCTAssertEqual(items.prefix(9).map(\.id),
+                       ["yogurt", "egg", "bean", "chicken", "tofu", "beef", "fish", "turkey", "lentil"])
+        XCTAssertEqual(Set(items.map(\.id)).count, items.count)
+        XCTAssertEqual(Set(items.map(\.name)).count, items.count)
+        for meal in Meal.allCases {
+            let options = items.filter { $0.meal == meal }
+            XCTAssertEqual(options.count, 7)
+            XCTAssertTrue(options.contains { $0.allergens.isEmpty })
+            XCTAssertTrue(options.contains { $0.higherCarbOption })
+            for item in options {
+                XCTAssertFalse(item.id.isEmpty)
+                XCTAssertFalse(item.name.isEmpty)
+                XCTAssertFalse(MealShops.deliveryKeyword(for: item).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                XCTAssertGreaterThan(item.price, 0)
+                XCTAssertLessThanOrEqual(item.price, Athlete().mealBudget)
+            }
+        }
+    }
+
+    func testCatalogUsesTheSameProteinReferencesAndMarksKnownAllergens() throws {
+        let sources: [String: (fdc: Int, grams: Double, ingredient: String)] = [
+            "酸奶": (171284, 3.47, "原味全脂酸奶"), "鸡蛋": (173424, 12.58, "水煮蛋"),
+            "豆浆": (175215, 2.86, "无糖豆浆"), "鸡腿肉": (172388, 24.76, "熟去骨鸡腿肉"),
+            "豆腐": (172476, 8.08, "豆腐"), "牛肉": (168649, 30.09, "熟瘦牛肉"),
+            "鳕鱼": (175178, 20.42, "熟鳕鱼肉"), "鸡胸肉": (171477, 31.02, "熟鸡胸肉"),
+            "小扁豆": (172421, 9.02, "熟小扁豆")
+        ]
+        let allergens = ["水煮蛋": "鸡蛋", "酸奶": "乳制品", "豆浆": "大豆", "豆腐": "大豆", "鳕鱼": "鱼"]
+        for item in Menu.options {
+            let protein = item.protein
+            let reference = try XCTUnwrap(sources[protein.source], item.id)
+            XCTAssertEqual(protein.fdcID, reference.fdc, item.id)
+            XCTAssertEqual(protein.gramsPer100, reference.grams, item.id)
+            XCTAssertGreaterThan(protein.portionGrams, 0, item.id)
+            let firstIngredient = try XCTUnwrap(item.ingredients.components(separatedBy: "、").first)
+            XCTAssertTrue(firstIngredient.contains(reference.ingredient), item.id)
+            XCTAssertTrue(firstIngredient.contains("\(protein.portionGrams) 克"), item.id)
+            let expected = Set(allergens.compactMap { item.ingredients.contains($0.key) ? $0.value : nil })
+            XCTAssertEqual(item.allergens, expected, item.id)
+        }
+    }
+
     @MainActor
     func testMealAfterWorkoutSkipsRecordedLunchAndKeepsItsOriginalSlot() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

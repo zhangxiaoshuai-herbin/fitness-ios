@@ -948,7 +948,7 @@ enum Menu {
     }()
 
     static func ranked(_ meal: Meal, profile: Athlete, date: Date = .now, afterWorkout: Bool = false,
-                       hasShop: (MealOption) -> Bool = { _ in false }) -> [MealOption] {
+                       recent: [String: Int] = [:], hasShop: (MealOption) -> Bool = { _ in false }) -> [MealOption] {
         let high = profile.highCarbDays.contains(Weekday.on(date))
         return options.filter {
             $0.meal == meal && $0.price <= profile.mealBudget && $0.allergens.isDisjoint(with: profile.exclusions)
@@ -956,6 +956,8 @@ enum Menu {
             if high && $0.higherCarbOption != $1.higherCarbOption { return $0.higherCarbOption }
             let leftHasShop = hasShop($0), rightHasShop = hasShop($1)
             if leftHasShop != rightHasShop { return leftHasShop }
+            let left = recent[$0.name, default: 0], right = recent[$1.name, default: 0]
+            if left != right { return left < right }
             if afterWorkout && $0.protein.estimatedGrams != $1.protein.estimatedGrams {
                 return $0.protein.estimatedGrams > $1.protein.estimatedGrams
             }
