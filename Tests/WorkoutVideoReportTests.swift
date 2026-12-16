@@ -100,6 +100,24 @@ final class WorkoutVideoReportTests: XCTestCase {
         XCTAssertNil(reportItem(clip).replay)
     }
 
+    func testPrefilledCountCannotBeSavedAfterAReanalysisOrAChangedLink() throws {
+        let snapshot = TrainingClip(station: GymStation.rack.rawValue, workoutID: UUID(), review: twoRepetitions())
+        let suggestion = try XCTUnwrap(reportItem(snapshot).editorSuggestion)
+        XCTAssertTrue(reportItem(snapshot).canSaveVerification(from: snapshot, prefilled: suggestion))
+        let running = WorkoutVideoReport.Item(clip: snapshot, number: 1, phase: .running, sets: [])
+        XCTAssertFalse(running.canSaveVerification(from: snapshot, prefilled: suggestion))
+        let exercise = try XCTUnwrap(snapshot.recordedExerciseName)
+        let set = SetRecord(exercise: exercise, reps: 2, kilograms: nil, videoClipID: snapshot.id)
+        XCTAssertFalse(reportItem(snapshot, sets: [set]).canSaveVerification(from: snapshot, prefilled: suggestion))
+        var current = snapshot
+        current.review?.processingSeconds = 2
+        XCTAssertEqual(reportItem(current).editorSuggestion, suggestion)
+        XCTAssertFalse(reportItem(current).canSaveVerification(from: snapshot, prefilled: suggestion))
+        XCTAssertTrue(reportItem(current).canSaveVerification(from: snapshot, prefilled: nil))
+        current.workoutID = UUID()
+        XCTAssertFalse(reportItem(current).canSaveVerification(from: snapshot, prefilled: nil))
+    }
+
     func testRangeEdgesAndLegacyQueuePreserveFractionalFileEnd() throws {
         var range = ClipWindow(start: 2)
         XCTAssertEqual(range.lastTick(duration: 7.08), 7.25)
@@ -259,6 +277,7 @@ final class WorkoutVideoReportTests: XCTestCase {
         XCTAssertEqual(report.reviewQueue.last?.suggestedCount, 2)
         XCTAssertNotNil(report.reviewQueue.last?.replay?.comparison)
         XCTAssertNotNil(reopened.videoReportItem(for: earlier.id)?.replay?.comparison)
+        XCTAssertEqual(reopened.videoReportItem(for: later.id)?.number, report.items[1].number)
         XCTAssertTrue(reopened.data.logs[0].sets.isEmpty)
         XCTAssertTrue(reopened.confirmRepetitions(3, for: earlier.id))
         let checked = reopened.videoReport(for: log.id).reviewQueue.last

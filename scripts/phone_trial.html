@@ -32,6 +32,12 @@ summary {font-weight:600;cursor:pointer;padding:8px 0}
 li button {flex-shrink:0;width:auto;font-size:14px;padding:6px 12px}
 #result {white-space:pre-line;font-variant-numeric:tabular-nums;line-height:1.8}
 #note {color:#425d12}
+#reviewList {border-color:#bd7858;background:#faf1e7;padding:5px 14px}
+#reviewList summary {color:#833922}
+#reviewList a {color:#59311c;display:block;padding:10px 0;text-underline-offset:3px;overflow-wrap:anywhere}
+#list li {scroll-margin-top:20px}
+#list li:target {background:#fff2c5}
+#list span {min-width:0;overflow-wrap:anywhere}
 #error,.alert {color:#9b3627}
 #output {margin-top:18px}
 textarea {resize:vertical;line-height:1.65;min-height:220px}
@@ -129,6 +135,11 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 </form>
 <section aria-label="试练记录">
 <h2>这轮试练</h2>
+<label id="filterLabel" hidden>查看和导出<select id="buildFilter"></select></label>
+<details id="reviewList" open hidden>
+<summary id="issueCount"></summary>
+<div id="issueLinks"></div>
+</details>
 <p id="result">还没录入实测结果。</p>
 <small>这里只汇总这轮样本。中断、跟错人和失败会单列，不能用完整片段的结果代表所有情况。</small>
 <ul id="list"></ul>
@@ -227,7 +238,7 @@ function keep() {
   } catch { memoryWarning(); }
   render();
 }
-function reselectionSummary() {
+function reselectionSummary(rows) {
   const stopped = rows.filter(paused);
   if (!stopped.length) return [];
   const counts = (group,id) => {
@@ -266,7 +277,7 @@ function processingDetail(r) {
   if (!complete(r) || (r.duration == null && r.processing == null)) return "";
   return "分析片长（秒）"+fmt(r.duration ?? null)+" · 本机用时（秒）"+fmt(r.processing ?? null);
 }
-function searchSummary() {
+function searchSummary(rows) {
   const group = rows.filter(r => r.searchResult && r.searchAction);
   if (!group.length) return [];
   const count = (id,...indices) => group.filter(r=>indices.some(i=>r[id]===choice(id,i))).length;
@@ -280,14 +291,14 @@ function searchSummary() {
   if (unknown) lines.push("没能验证选人或入队 "+unknown+" 次");
   return lines;
 }
-function summary() {
+function summary(rows) {
   if (!rows.length) return "还没录入实测结果。";
   const camera = rows.filter(r=>r.cameraCase && r.cameraResult);
   const checked = camera.filter(r=>r.cameraResult!==choice("cameraResult",7));
   const issues = checked.filter(r=>r.cameraResult!==choice("cameraResult",1));
   const cameraLines = camera.length ? ["", "相机检查 "+camera.length+" 次 · 异常 "+issues.length+" 次 · 没能验证 "+(camera.length-checked.length)+" 次"] : [];
   const only = rows.filter(r=>r.state===choice("state",6)).length;
-  const extra = [...cameraLines,...searchSummary()];
+  const extra = [...cameraLines,...searchSummary(rows)];
   if (only) extra.push("未做动作分析 "+only+" 次，不计入训练统计");
   if (only===rows.length) return extra.join("\n").trim();
   const done = rows.filter(complete);
@@ -309,7 +320,7 @@ function summary() {
     "分析失败 "+count("state",4)+" 段 · 无法开拍或导入 "+count("state",5)+" 段",
     checks("报告",count("report",2),count("report",3)),
     checks("重启后记组",count("saved",2)+count("saved",3),count("saved",4)),
-    times("delay","报告等待"),times("video","录像等待"),...processingSummary(done),...reselectionSummary(),...extra].join("\n");
+    times("delay","报告等待"),times("video","录像等待"),...processingSummary(done),...reselectionSummary(rows),...extra].join("\n");
 }
 function reselectionDetail(r) {
   if (!paused(r)) return "";
@@ -331,15 +342,55 @@ function label(r) {
   if (r.state===choice("state",6)) return r.searchResult ? r.exercise+" · "+r.scene+" · 没有做分析" : "只测相机";
   return r.exercise+" · "+r.scene+" · "+r.state+(complete(r) ? "（实做 "+r.actual+" 次，识别 "+r.auto+" 次）" : "");
 }
+function issues(r) {
+  const reasons = [];
+  const is = (id,...indices) => indices.some(i => r[id] === choice(id,i));
+  if (is("state",3,4,5)) reasons.push(r.state);
+  if (paused(r) && is("resume",2)) reasons.push("重新选人后认错人");
+  if (paused(r) && is("resume",1) && is("verdict",2,3,4,5)) reasons.push(r.verdict);
+  if (complete(r) && r.actual !== r.auto) reasons.push("次数不一致");
+  if (is("searchAction",3,4,5,7)) reasons.push(r.searchAction);
+  else if (is("searchResult",2)) reasons.push("只找到旁人");
+  if (r.cameraCase && r.cameraResult && !is("cameraResult",1,7)) reasons.push(r.cameraResult);
+  if (!is("state",6)) {
+    if (is("report",2)) reasons.push("报告打不开");
+    if (is("saved",2,3)) reasons.push("重启后记组有误");
+  }
+  return reasons;
+}
+function selection() {
+  const build = $("buildFilter").value;
+  return build ? rows.filter(r=>r.build===build) : rows;
+}
+// Fragment links keep pointing to the same record after a filter or deletion.
+const rowAnchors = new WeakMap();
+let nextAnchor = 0;
 function render() {
+  const picker = $("buildFilter"), previous = picker.value;
+  const builds = [...new Set(rows.map(r=>r.build))].sort((a,b)=>Number(b)-Number(a));
+  picker.replaceChildren(new Option("全部构建",""), ...builds.map(id=>new Option("构建 "+id,id)));
+  $("filterLabel").hidden = builds.length < 2;
+  picker.value = builds.length > 1 && builds.includes(previous) ? previous : "";
+  const visible = selection();
   $("list").replaceChildren();
-  $("result").textContent = summary();
-  $("actions").hidden = !rows.length;
+  $("issueLinks").replaceChildren();
+  $("result").textContent = summary(visible);
+  $("clear").textContent = picker.value ? "清空这版记录" : "清空这轮记录";
+  $("actions").hidden = !visible.length;
   $("output").hidden = true;
   $("feedback").value = "";
-  rows.forEach((r,i) => {
+  visible.forEach((r,i) => {
     const li = document.createElement("li"), b=document.createElement("button"), text=document.createElement("span");
-    text.textContent = label(r);
+    if (!rowAnchors.has(r)) rowAnchors.set(r,"trial-"+(++nextAnchor));
+    li.id=rowAnchors.get(r);
+    const problems = issues(r);
+    if (problems.length) {
+      const jump=document.createElement("a");
+      jump.href="#"+li.id;
+      jump.textContent="构建 "+r.build+" · 第 "+(i+1)+" 段 · "+r.exercise+" · "+problems.join("、");
+      $("issueLinks").append(jump);
+    }
+    text.textContent = (i+1)+". "+label(r);
     if (r.state === choice("state",3)) text.className = "alert";
     if (processingDetail(r)) {
       const detail=document.createElement("small");
@@ -369,14 +420,21 @@ function render() {
     text.append(more);
     b.textContent="移除";
     b.setAttribute("aria-label","移除第 "+(i+1)+" 段");
-    b.onclick = () => { rows.splice(i,1); keep(); $("note").textContent="已移除这一段。"; };
+    b.onclick = () => { rows = rows.filter(row=>row!==r); keep(); $("note").textContent="已移除这一段。"; };
     li.append(text,b); $("list").append(li);
   });
+  const count = $("issueLinks").childElementCount;
+  $("issueCount").textContent = "有 "+count+" 段要复查，点选查看原记录";
+  $("reviewList").hidden = !count;
 }
+$("buildFilter").onchange = render;
 function feedback() {
-  return ["健身日历 · iPhone 试练反馈",summary(),...rows.map((r,i)=>[
+  const visible = selection();
+  const title = "健身日历 · iPhone 试练反馈"+($("buildFilter").value ? " · 构建 "+$("buildFilter").value : "");
+  return [title,summary(visible),...visible.map((r,i)=>[
     (i+1)+". "+r.model+" · iOS "+r.os+" · 构建 "+r.build+" · "+r.source,
     label(r)+(complete(r) || r.actual===null ? "" : " · 实做 "+r.actual+" 次"),
+    issues(r).length ? "需复查 · "+issues(r).join("、") : "",
     cameraDetail(r),searchDetail(r),reselectionDetail(r),processingDetail(r),
     r.state===choice("state",6) ? "" : "报告 "+r.report+" · 报告等待（秒）"+fmt(r.delay)+" · 录像等待（秒）"+fmt(r.video),
     r.state===choice("state",6) ? "" : "重启复查 "+r.saved].filter(Boolean).join("\n"))].join("\n\n");
@@ -395,6 +453,7 @@ $("trial").onsubmit = event => {
     return [id,numeric.includes(id) ? (el.disabled || el.value==="" ? null : el.valueAsNumber) : el.value];
   }));
   if (!validRow(row)) { $("error").textContent="请检查机型、系统版本和实际次数。"; return; }
+  if ($("buildFilter").value !== row.build) $("buildFilter").value="";
   rows.push(row); keep();
   $("error").textContent="";
   $("note").textContent=selected("state",6) ? "已记下检查结果，不计入训练统计。" : "已记下第 "+rows.length+" 段。下一段可沿用机型和动作。";
@@ -402,7 +461,13 @@ $("trial").onsubmit = event => {
   update();
 };
 $("clear").onclick = () => {
-  if (confirm("清空这轮实测记录？清空后无法恢复。")) { rows=[]; keep(); $("note").textContent="已清空这轮记录。"; }
+  const build=$("buildFilter").value;
+  const scope=build ? "构建 "+build+" 的 "+selection().length+" 条记录" : "这轮全部实测记录";
+  if (confirm("清空"+scope+"？清空后无法恢复。")) {
+    rows = build ? rows.filter(r=>r.build!==build) : [];
+    keep();
+    $("note").textContent="已清空"+scope+"。";
+  }
 };
 $("export").onclick = () => {
   const field = $("feedback");

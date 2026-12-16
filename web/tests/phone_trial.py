@@ -238,10 +238,158 @@ def check(browser, width):
     context.close()
 
 
+def check_build_filter(browser, width):
+    """Exercise filtering in its own sheet, mixing records from two builds."""
+    context = browser.new_context(viewport={"width": width, "height": 844}, is_mobile=True,
+                                  has_touch=True, locale="zh-CN", offline=True)
+    page = context.new_page()
+    page.set_default_timeout(4000)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("request", lambda req: errors.append(req.url) if not req.url.startswith("file:") else None)
+    page.goto(TRIAL.as_uri())
+    q = page.locator
+    selector, items = q("#buildFilter"), q("#list li")
+    review, summary = q("#reviewList"), q("#result")
+    q("#model").select_option(label="iPhone 17")
+    q("#os").fill("26.1")
+
+    def record(build, exercise, state, *, mismatch=False, search=False):
+        q("#build").fill(build)
+        q("#exercise").select_option(label=exercise)
+        if search:
+            q("#searchCheck summary").click()
+            q("#searchResult").select_option(label="找到本人所在画面")
+            q("#searchAction").select_option(label="点了自己却选中旁人")
+        q("#state").select_option(label=state)
+        if state == "始终是本人，计数完成":
+            q("#actual").fill("6")
+            q("#auto").fill("4" if mismatch else "6")
+        if state != "没有做分析":
+            q("#report").select_option(label="卡住或闪退" if mismatch else "正常打开")
+            q("#saved").select_option(label="多记或重复记组" if mismatch else "次数、重量和组数都正确")
+        q("button[type=submit]").click()
+
+    def export():
+        q("#export").click()
+        return q("#feedback").input_value()
+
+    # The shorter build number is a prefix of the other. Match whole IDs.
+    record("123", "深蹲", "始终是本人，计数完成")
+    expect(selector).to_be_hidden()
+    expect(review).to_be_hidden()
+    record("1234", "卧推", "跟错了人")
+    record("123", "高位下拉", "目标不清，暂停待核对")
+    record("1234", "俯卧撑", "始终是本人，计数完成", mismatch=True)
+    record("1234", "斜轨腿举（正侧面）", "没有做分析", search=True)
+    page.reload()
+    expect(selector).to_be_visible()
+    expect(selector).to_have_value("")
+    expect(items).to_have_count(5)
+    expect(review).to_be_visible()
+    expect(review.locator("a")).to_have_count(3)
+    for issue in ("跟错了人", "次数不一致", "报告打不开", "重启后记组有误", "点了自己却选中旁人"):
+        expect(review).to_contain_text(issue)
+    expect(review).not_to_contain_text("高位下拉")
+    expect(review).not_to_contain_text("深蹲")
+
+    selector.select_option(value="123")
+    expect(items).to_have_count(2)
+    expect(q("#list")).not_to_contain_text("构建 1234")
+    expect(summary).to_contain_text("实测 2 段，跟对本人且计数完成 1 段")
+    expect(summary).to_contain_text("中断 1 段 · 跟错人 0 段")
+    expect(summary).not_to_contain_text("按位置找人")
+    expect(review).to_be_hidden()
+    clean = export()
+    assert "目标不清，暂停待核对" in clean and "构建 1234" not in clean
+    assert "点了自己却选中旁人" not in clean and "俯卧撑" not in clean
+
+    selector.select_option(value="1234")
+    expect(q("#feedback")).to_have_value("")
+    expect(items).to_have_count(3)
+    expect(q("#list")).not_to_contain_text("高位下拉")
+    expect(summary).to_contain_text("中断 0 段 · 跟错人 1 段")
+    expect(summary).to_contain_text("按位置找人 1 次")
+    expect(review).to_be_visible()
+    # A single trial can have several issues. Its link must still lead to its
+    # own source row, which moved from fourth to second after filtering.
+    expect(review.locator("a")).to_have_count(3)
+    mismatch_link = review.locator("a").filter(has_text="次数不一致")
+    expect(mismatch_link).to_contain_text("报告打不开")
+    expect(mismatch_link).to_contain_text("重启后记组有误")
+    mismatch_link.click()
+    expect(q("#list li:target")).to_contain_text("俯卧撑")
+    expect(q("#list li:target")).to_contain_text("构建 1234")
+    issues = export()
+    assert "构建 1234" in issues and "构建 123 ·" not in issues
+    assert "斜轨腿举" in issues and "目标不清，暂停待核对" not in issues
+    assert issues.count("需复查 ·") == 3 and "重启后记组有误" in issues
+    assert page.evaluate("document.body.scrollWidth <= innerWidth")
+
+    # The selected rows are not at indexes 0, 1 and 2 in persistent storage.
+    for exercise, remaining in [("卧推", 2), ("俯卧撑", 1), ("斜轨腿举", 0)]:
+        items.filter(has_text=exercise).locator("button").click()
+        if remaining:
+            expect(selector).to_have_value("1234")
+            expect(items).to_have_count(remaining)
+            expect(review).not_to_contain_text(exercise)
+            assert exercise not in export()
+    expect(selector).to_be_hidden()
+    expect(review).to_be_hidden()
+    expect(items).to_have_count(2)
+    expect(q("#list")).to_contain_text("高位下拉")
+    expect(q("#list")).to_contain_text("深蹲")
+    expect(summary).to_contain_text("中断 1 段 · 跟错人 0 段")
+    page.reload()
+    expect(items).to_have_count(2)
+    assert "构建 1234" not in export()
+
+    # Cancelling a filtered clear preserves the selection and all records.
+    # Accepting it removes the selected build only, including after reopening.
+    q("#model").select_option(label="iPhone 17")
+    q("#os").fill("26.1")
+    record("124", "卧推", "跟错了人")
+    record("124", "俯卧撑", "始终是本人，计数完成")
+    selector.select_option(value="124")
+    expect(q("#clear")).to_have_text("清空这版记录")
+    before = export()
+    prompts = []
+
+    def answer(dialog, confirmed):
+        prompts.append(dialog.message)
+        dialog.accept() if confirmed else dialog.dismiss()
+
+    page.once("dialog", lambda dialog: answer(dialog, False))
+    q("#clear").click()
+    assert len(prompts) == 1 and "构建 124" in prompts[0] and "2 条" in prompts[0]
+    expect(selector).to_have_value("124")
+    expect(items).to_have_count(2)
+    assert export() == before
+    selector.select_option(value="")
+    expect(items).to_have_count(4)
+    selector.select_option(value="124")
+    page.once("dialog", lambda dialog: answer(dialog, True))
+    q("#clear").click()
+    assert prompts == [prompts[0], prompts[0]]
+    expect(q("#feedback")).to_have_value("")
+    expect(selector).to_be_hidden()
+    expect(review).to_be_hidden()
+    expect(items).to_have_count(2)
+    expect(q("#clear")).to_have_text("清空这轮记录")
+    page.reload()
+    expect(items).to_have_count(2)
+    remaining = export()
+    assert "深蹲" in remaining and "高位下拉" in remaining and "构建 124" not in remaining
+    assert not errors, errors
+    context.close()
+
+
 if __name__ == "__main__":
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE"))
         for width in (320, 390, 430):
             check(browser, width)
             print("PASS offline phone trial", width)
+            check_build_filter(browser, width)
+            print("PASS build filtering and follow-up", width)
         browser.close()
