@@ -9,28 +9,50 @@ struct RepTempoLink: View {
     let isExcerpt: Bool
     let comparison: RepComparison?
 
+    private enum Destination: Hashable { case slowMotion, compare }
+    @State private var destination: Destination?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
-        NavigationLink {
-            RepTempoView(tempo: tempo, station: station, url: url, isExcerpt: isExcerpt, comparison: comparison)
-        } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Label(isExcerpt ? "选段节奏" : (comparison == nil ? "逐次节奏" : "逐次节奏与对照"), systemImage: "chart.bar.fill")
-                        .font(.subheadline.bold()).foregroundStyle(Ink.accent)
-                    Spacer()
-                    Text("中位 \(seconds(tempo.median)) 秒")
-                        .font(.footnote.monospacedDigit()).foregroundStyle(Ink.muted)
-                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(Ink.muted)
-                }
-                Text(comparison.flatMap { $0.hasContrast ? $0.summary : nil } ?? tempo.summary).font(.subheadline).foregroundStyle(Ink.text)
-                    .multilineTextAlignment(.leading)
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Label(isExcerpt ? "选段节奏" : "逐次节奏", systemImage: "chart.bar.fill")
+                    .font(.subheadline.bold())
+                Spacer()
+                Text("中位 \(seconds(tempo.median)) 秒")
+                    .font(.footnote.monospacedDigit()).foregroundStyle(Ink.muted)
             }
-            .padding(12)
-            .background(Ink.background, in: RoundedRectangle(cornerRadius: 14))
-            .contentShape(Rectangle())
+            Text(comparison.flatMap { $0.hasContrast ? $0.summary : nil } ?? tempo.summary)
+                .font(.subheadline).foregroundStyle(Ink.text).fixedSize(horizontal: false, vertical: true)
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 6))
+                : AnyLayout(HStackLayout(spacing: 8))
+            layout {
+                action("逐次慢放", icon: "play.fill", target: .slowMotion)
+                if let comparison {
+                    action("两次对照", icon: "rectangle.split.2x1", target: .compare)
+                        .accessibilityHint("并排查看\(comparison.title)")
+                }
+            }
         }
-        .buttonStyle(.plain).accessibilityHint("选择任意一次动作慢放或循环回看")
-        .accessibilityIdentifier("tempo.open")
+        .padding(12)
+        .background(Ink.background, in: RoundedRectangle(cornerRadius: 14))
+        .navigationDestination(item: $destination) { target in
+            RepTempoView(tempo: tempo, station: station, url: url, isExcerpt: isExcerpt,
+                         comparison: comparison, startsInComparison: target == .compare)
+        }
+    }
+
+    private func action(_ title: String, icon: String, target: Destination) -> some View {
+        Button { destination = target } label: {
+            Label(title, systemImage: icon)
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Ink.accent)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(Ink.surface, in: RoundedRectangle(cornerRadius: 11))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(target == .compare ? "tempo.compare" : "tempo.open")
     }
 }
 
@@ -49,7 +71,8 @@ private struct RepTempoView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(tempo: RepTempo, station: GymStation, url: URL, isExcerpt: Bool, comparison: RepComparison?) {
+    init(tempo: RepTempo, station: GymStation, url: URL, isExcerpt: Bool, comparison: RepComparison?, startsInComparison: Bool) {
+        _comparing = State(initialValue: startsInComparison && comparison != nil)
         self.comparison = comparison
         self.tempo = tempo
         self.station = station
@@ -91,10 +114,21 @@ private struct RepTempoView: View {
             }
         }
         .navigationTitle("逐次节奏").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let exercise = ImportedExercise.allCases.first(where: { $0.cameraStation == station }) {
+                ToolbarItem(placement: .primaryAction) {
+                    MovementReminderButton(action: TrainingReview.Action(exercise.rawValue, "次"),
+                                           placement: .replay, idea: station.reminderIdea)
+                }
+            }
+        }
         .task(id: comparing ? nil : selected) {
-            guard !comparing else { playback.clear(); return }
+            guard !comparing else { return }
             await playback.load(url: url, cycle: tempo.cycles[selected], speed: speed,
                                 autoplay: !reduceMotion && scenePhase == .active)
+        }
+        .onChange(of: comparing) { _, next in
+            if next { playback.clear() }
         }
         .onChange(of: scenePhase) { _, value in
             if value != .active { playback.pause() }

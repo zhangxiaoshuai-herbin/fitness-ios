@@ -177,12 +177,19 @@ struct ClipLibrary: View {
                 Panel {
                     Text(clip.station + " · 待保存").font(.headline)
                     Text(clip.date.formatted(date: .abbreviated, time: .shortened))
+                    if let source = clip.source, source != .phone {
+                        Text("\(source.rawValue) · 只恢复静音画面，无需重新导入。")
+                            .font(.footnote).foregroundStyle(Ink.muted)
+                    }
                     if store.busyPhoneClips.contains(clip.id) {
                         Text("正在录制或整理片段…")
                     } else {
                         Button("恢复可播放的片段") {
                             Task {
-                                retryMessage = await store.recoverPhoneClip(clip) ? "已恢复到本机录像。" : "暂时无法读取片段。"
+                                if await store.recoverPhoneClip(clip) { retryMessage = "已恢复到本机录像。" }
+                                else if clip.source == .gym || clip.source == .owned {
+                                    retryMessage = "还没恢复成功。请解锁设备并检查剩余空间，确认原片仍在后再决定是否重新导入。"
+                                } else { retryMessage = "暂时无法读取片段。" }
                             }
                         }
                         Button("删除未完成录像", role: .destructive) { deleting = clip }

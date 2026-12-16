@@ -76,7 +76,7 @@ struct FitnessApp: App {
             if unassigned || sideView || locating || ProcessInfo.processInfo.environment["FITNESS_UI_TEST_WINDOW"] == "1",
                !FileManager.default.fileExists(atPath: file.path),
                let source = Bundle.main.url(forResource: sample, withExtension: "mp4") {
-                let logs: [WorkoutLog] = unassigned ? [] : [
+                var logs: [WorkoutLog] = unassigned ? [] : [
                     WorkoutLog(id: UUID(), date: .now, name: "录像选段测试", sets: [], withinPlan: false, capturedClips: 1)
                 ]
                 let station: GymStation = locating ? .bench : (sideView ? .legPress : .rack)
@@ -108,6 +108,11 @@ struct FitnessApp: App {
                     ]
                     clip.review = MotionReview(start: 0.041, end: 9.8743, completions: cycles.map(\.end),
                                                visibleSamples: 80, samples: 80, interrupted: false, cycles: cycles)
+                }
+                if !logs.isEmpty, ProcessInfo.processInfo.environment["FITNESS_UI_TEST_REMINDER"] == "1",
+                   let name = clip.recordedExerciseName {
+                    clip.confirmedRepetitions = 3
+                    logs[0].sets = [SetRecord(exercise: name, reps: 3, kilograms: 40, videoClipID: clip.id)]
                 }
                 let data = AppData(didDismissOnboarding: true, logs: logs, clips: [clip])
                 let folder = file.deletingLastPathComponent().appending(path: "Clips")

@@ -103,7 +103,7 @@ final class ClipAnalysisJobTests: XCTestCase {
     }
 
     @MainActor
-    func testLinkingImportedClipAndReopeningCannotReplaceSavedSubjectWithoutCancellation() throws {
+    func testLinkingImportedClipAndReopeningCannotReplaceSavedSubjectWithoutCancellation() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -112,8 +112,9 @@ final class ClipAnalysisJobTests: XCTestCase {
         let movie = folder.appending(path: "movie.mov")
         let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "squat-observed", withExtension: "mp4"))
         try FileManager.default.copyItem(at: fixture, to: movie)
-        let clip = try XCTUnwrap(store.saveImportedClip(file: movie, station: GymStation.rack.rawValue,
-                                                        workoutID: nil, source: .owned))
+        let imported = await store.saveImportedClip(file: movie, station: GymStation.rack.rawValue,
+                                                     workoutID: nil, source: .owned)
+        let clip = try XCTUnwrap(imported)
         let original = ClipAnalysisSelection(requestedTime: 0, frameTime: 0,
             torso: TorsoLocation(center: CGPoint(x: 0.25, y: 0.6), span: 0.2),
             queuedAt: Date(timeIntervalSince1970: 42), requestedEnd: 6.5)

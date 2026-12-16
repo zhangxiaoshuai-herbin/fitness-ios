@@ -17,6 +17,8 @@ struct AppData: Codable {
     var mealCity: MealCity?
     var mealShops: MealShopDirectory?
     var personalMovements: [LibraryMovement]?
+    // Private cues belong to the person, never to a shared log or post.
+    var movementReminders: [MovementReminder]?
     var weeklySchedules: [String: WeeklySchedule]?
 
     mutating func recordWeeklySchedule(on date: Date) {
@@ -52,8 +54,17 @@ final class FitnessStore: ObservableObject {
     init(stateURL: URL = URL.applicationSupportDirectory.appending(path: "PrivateFitness/training-state.json")) {
         self.stateURL = stateURL
         do {
-            if FileManager.default.fileExists(atPath: stateURL.path) {
+            do {
                 data = try JSONDecoder().decode(AppData.self, from: Data(contentsOf: stateURL))
+            } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+                // Never infer a fresh install from fileExists returning false. The index
+                // can be unavailable while protected media are still on this device.
+                if try !managedMedia(folderName: "Clips", ext: "mov").isEmpty ||
+                    !managedMedia(folderName: "PostPhotos", ext: "jpg").isEmpty {
+                    canWrite = false
+                    storageError = "找不到训练记录文件。已保留本机录像和照片，暂时不能保存新记录。请解锁设备后重新打开应用。"
+                }
+                return
             }
             cleanUnusedPhotos()
             cleanUnusedClips()
@@ -349,6 +360,7 @@ final class FitnessStore: ObservableObject {
     }
 
     func reservePhoneClip(station: String, workoutID: UUID?) -> URL? {
+        guard canWrite else { storageError = "现有记录暂时无法读取，请重新打开应用后再拍摄。"; return nil }
         let clip = TrainingClip(station: station, workoutID: workoutID, source: .phone)
         let url = clipURL(clip)
         let folder = url.deletingLastPathComponent()
@@ -381,7 +393,7 @@ final class FitnessStore: ObservableObject {
     }
 
     func recoverPhoneClip(_ clip: TrainingClip) async -> Bool {
-        guard data.pendingPhoneClips?.contains(where: { $0.id == clip.id }) == true,
+        guard data.pendingPhoneClips?.contains(clip) == true,
               busyPhoneClips.insert(clip.id).inserted else { return false }
         defer { busyPhoneClips.remove(clip.id) }
         let url = clipURL(clip)
@@ -396,23 +408,28 @@ final class FitnessStore: ObservableObject {
         do {
             let repaired = try await PhoneRecordingFile.readableCopyIfNeeded(of: url)
             defer { if let repaired { try? FileManager.default.removeItem(at: repaired) } }
-            guard !Task.isCancelled,
-                  data.pendingPhoneClips?.contains(where: { $0.id == clip.id }) == true else { return false }
+            guard !Task.isCancelled, data.pendingPhoneClips?.contains(clip) == true else { return false }
             if let repaired { _ = try FileManager.default.replaceItemAt(url, withItemAt: repaired) }
             try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
-            return mutate { model in
-                model.pendingPhoneClips?.removeAll { $0.id == clip.id }
-                model.clips = [clip] + (model.clips ?? [])
-                if let index = model.logs.firstIndex(where: { $0.id == clip.workoutID }) {
-                    let previous = model.logs[index].capturedClips ?? 0
-                    model.logs[index].capturedClips = max(previous + 1, model.clips?.filter { $0.workoutID == clip.workoutID }.count ?? 0)
-                    for i in model.posts.indices where model.posts[i].workout?.id == clip.workoutID {
-                        model.posts[i].workout = model.logs[index]
-                    }
-                }
-            }
+            return commitRecording(clip)
         } catch {
             return false
+        }
+    }
+
+    private func commitRecording(_ clip: TrainingClip) -> Bool {
+        guard data.pendingPhoneClips?.contains(clip) == true,
+              !clips.contains(where: { $0.id == clip.id }) else { return false }
+        return mutate { model in
+            model.pendingPhoneClips?.removeAll { $0.id == clip.id }
+            model.clips = [clip] + (model.clips ?? [])
+            if let index = model.logs.firstIndex(where: { $0.id == clip.workoutID }) {
+                let previous = model.logs[index].capturedClips ?? 0
+                model.logs[index].capturedClips = max(previous + 1, model.clips?.filter { $0.workoutID == clip.workoutID }.count ?? 0)
+                for i in model.posts.indices where model.posts[i].workout?.id == clip.workoutID {
+                    model.posts[i].workout = model.logs[index]
+                }
+            }
         }
     }
 
@@ -464,31 +481,63 @@ final class FitnessStore: ObservableObject {
         }
     }
 
-    func saveClip(file: URL, station: String, workoutID: UUID?, source: CaptureSource = .phone) -> Bool {
-        saveImportedClip(file: file, station: station, workoutID: workoutID, source: source) != nil
+    func saveClip(file: URL, station: String, workoutID: UUID?) -> Bool {
+        let clip = TrainingClip(station: station, workoutID: workoutID, source: .phone)
+        return stageRecording(file: file, clip: clip) && commitRecording(clip)
     }
 
     // Return the exact, committed recording so callers can present it after a
     // file picker or station disappears, even if a different clip saves next.
-    func saveImportedClip(file: URL, station: String, workoutID: UUID?, source: CaptureSource) -> TrainingClip? {
-        if source != .phone, let workoutID, data.workoutDraft?.id != workoutID {
+    func saveImportedClip(file: URL, station: String, workoutID: UUID?, source: CaptureSource) async -> TrainingClip? {
+        guard let clip = await stageImportedClip(file: file, station: station, workoutID: workoutID, source: source)
+        else { return nil }
+        guard commitRecording(clip) else {
+            storageError = "静音录像已保留。请到「本机录像」恢复这段，暂时不要重复导入。"
+            return nil
+        }
+        return clip
+    }
+
+    // Only the silent export may enter the library, including its recovery queue.
+    func stageImportedClip(file: URL, station: String, workoutID: UUID?, source: CaptureSource) async -> TrainingClip? {
+        guard source != .phone, file.isFileURL, !Task.isCancelled else { return nil }
+        do {
+            try await PhoneRecordingFile.requireSilentVideo(at: file)
+        } catch {
+            storageError = "无法确认静音录像，请重新导入原始视频。"
+            return nil
+        }
+        guard !Task.isCancelled else { return nil }
+        if let workoutID, data.workoutDraft?.id != workoutID {
             storageError = "这次训练已结束。请从录像库入口重新保存这段录像。"
             return nil
         }
         let clip = TrainingClip(station: station, workoutID: workoutID, source: source)
+        return stageRecording(file: file, clip: clip) ? clip : nil
+    }
+
+    // Persist the ticket before moving the file. A crash or failed second state
+    // write leaves the original clip ID, source, owner and file recoverable.
+    private func stageRecording(file: URL, clip: TrainingClip) -> Bool {
+        guard canWrite else { storageError = "现有记录暂时无法读取，请重新打开应用后再保存。"; return false }
         let destination = clipURL(clip)
         do {
             try prepareDirectory(destination.deletingLastPathComponent())
-            try FileManager.default.moveItem(at: file, to: destination)
-            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: destination.path)
+            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: file.path)
         } catch {
-            try? FileManager.default.removeItem(at: destination)
             storageError = "训练录像保存失败，请检查本机可用空间。"
-            return nil
+            return false
         }
-        if mutate({ $0.clips = [clip] + ($0.clips ?? []) }) { return clip }
-        try? FileManager.default.removeItem(at: destination)
-        return nil
+        guard mutate({ $0.pendingPhoneClips = ($0.pendingPhoneClips ?? []) + [clip] }) else { return false }
+        do {
+            try FileManager.default.moveItem(at: file, to: destination)
+            return true
+        } catch {
+            // Do not delete the caller's only copy or someone else's destination.
+            mutate { $0.pendingPhoneClips?.removeAll { $0.id == clip.id } }
+            storageError = "训练录像保存失败，请检查本机可用空间。"
+            return false
+        }
     }
 
     func removeClip(_ clip: TrainingClip) {
@@ -716,15 +765,39 @@ final class FitnessStore: ObservableObject {
         let exercise: String
         let clipID: UUID
         let records: [SetRecord]
+        // A removed clip's ID is still useful provenance. Resolve availability
+        // from the current library without mutating historical sets or posts.
+        private let removedSources: Set<UUID>
 
         var linked: SetRecord? { records.first { $0.videoClipID == clipID } }
 
-        init?(clip: TrainingClip, sets: [SetRecord]) {
+        func canReplace(_ record: SetRecord) -> Bool {
+            guard records.contains(record) else { return false }
+            if let linked { return record == linked }
+            guard let source = record.videoClipID else { return true }
+            return removedSources.contains(source)
+        }
+
+        var hasReplacementChoice: Bool { linked == nil && records.contains(where: canReplace) }
+
+        init?(clip: TrainingClip, sets: [SetRecord], libraryIDs: Set<UUID>? = nil) {
             guard let workoutID = clip.workoutID, let exercise = clip.recordedExerciseName else { return nil }
             let key = LibraryMovement.nameKey(exercise)
             let matches = sets.filter { $0.unit == "次" && LibraryMovement.nameKey($0.exercise) == key }
             let links = sets.filter { $0.videoClipID == clip.id }
-            guard links.count <= 1, links.allSatisfy({ matches.contains($0) }) else { return nil }
+            // The editor and write path both address sets by ID. Refuse an
+            // ambiguous target rather than updating several rows together.
+            guard links.count <= 1, links.allSatisfy({ matches.contains($0) }),
+                  Set(sets.map(\.id)).count == sets.count else { return nil }
+            if let libraryIDs {
+                let sources = sets.compactMap(\.videoClipID)
+                let frequency = Dictionary(grouping: sources, by: { $0 })
+                removedSources = Set(matches.compactMap(\.videoClipID).filter {
+                    $0 != clip.id && !libraryIDs.contains($0) && frequency[$0]?.count == 1
+                })
+            } else {
+                removedSources = []
+            }
             self.workoutID = workoutID
             self.exercise = exercise
             self.clipID = clip.id
@@ -740,7 +813,10 @@ final class FitnessStore: ObservableObject {
     func videoSetContext(for id: UUID) -> VideoSetContext? {
         guard let clip = clips.first(where: { $0.id == id }),
               let workoutID = clip.workoutID, let sets = videoSets(for: workoutID) else { return nil }
-        return VideoSetContext(clip: clip, sets: sets)
+        // Protect live clips even if their file is temporarily unreadable or
+        // they belong to another workout. Pending phone saves are live too.
+        let libraryIDs = Set(clips.map(\.id)).union((data.pendingPhoneClips ?? []).map(\.id)).union(busyPhoneClips)
+        return VideoSetContext(clip: clip, sets: sets, libraryIDs: libraryIDs)
     }
 
     func saveVideoSet(for id: UUID, count: Int, replacing previous: SetRecord?, kilograms: Double?,
@@ -750,9 +826,10 @@ final class FitnessStore: ObservableObject {
               kilograms.map({ (0...1000).contains($0) }) ?? true else { return false }
         let record: SetRecord
         if let previous {
-            guard context.records.contains(previous),
-                  previous.videoClipID == nil || previous.videoClipID == id,
-                  context.linked == nil || context.linked == previous else { return false }
+            guard context.canReplace(previous) else { return false }
+            // Replacing a historical source requires an explicit choice from
+            // the editor that already saw it as removed, never a stale save.
+            if let source = previous.videoClipID, source != id, snapshot == nil { return false }
             record = SetRecord(id: previous.id, exercise: previous.exercise, reps: count,
                                kilograms: previous.kilograms, timed: previous.timed,
                                timeUnit: previous.timeUnit, videoClipID: id)
@@ -795,17 +872,26 @@ final class FitnessStore: ObservableObject {
         cleanMedia(folderName: "PostPhotos", ext: "jpg", keeping: Set(photos.map(\.id)))
     }
 
-    private func cleanMedia(folderName: String, ext: String, keeping ids: Set<UUID>) {
+    private func managedMedia(folderName: String, ext: String) throws -> [(UUID, URL)] {
         let folder = stateURL.deletingLastPathComponent().appending(path: folderName)
         do {
             let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-            for file in files where file.pathExtension == ext {
-                if let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent), !ids.contains(id) {
-                    try FileManager.default.removeItem(at: file)
-                }
+            return files.compactMap { file in
+                guard file.pathExtension == ext, let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent)
+                else { return nil }
+                return (id, file)
             }
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
-            return
+            return []
+        }
+    }
+
+    private func cleanMedia(folderName: String, ext: String, keeping ids: Set<UUID>) {
+        guard canWrite else { return }
+        do {
+            for (id, file) in try managedMedia(folderName: folderName, ext: ext) where !ids.contains(id) {
+                try FileManager.default.removeItem(at: file)
+            }
         } catch {
             storageError = "部分媒体文件未能清理。请解锁设备后重新打开应用，应用会重试。"
         }
@@ -892,6 +978,23 @@ final class FitnessStore: ObservableObject {
             var entries = state.mealDiary ?? [:]
             entries[key] = text
             state.mealDiary = entries.isEmpty ? nil : entries
+        }
+    }
+
+    func reminder(for action: TrainingReview.Action) -> String? {
+        data.movementReminders?.first { $0.action == action }?.text
+    }
+
+    @discardableResult
+    func saveReminder(_ text: String?, for action: TrainingReview.Action, replacing original: String?) -> Bool {
+        guard !LibraryMovement.nameKey(action.name).isEmpty, LibraryMovement.units.contains(action.unit),
+              reminder(for: action) == original else { return false }
+        let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let trimmed, !(1...MovementReminder.limit).contains(trimmed.count) { return false }
+        return mutate { state in
+            var entries = (state.movementReminders ?? []).filter { $0.action != action }
+            if let trimmed { entries.append(MovementReminder(name: action.name, unit: action.unit, text: trimmed)) }
+            state.movementReminders = entries.isEmpty ? nil : entries
         }
     }
 

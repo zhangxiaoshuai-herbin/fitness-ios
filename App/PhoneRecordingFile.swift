@@ -2,6 +2,17 @@ import AVFoundation
 import Foundation
 
 enum PhoneRecordingFile {
+    static func requireSilentVideo(at url: URL) async throws {
+        _ = try await verifiedVideoTrack(in: AVURLAsset(url: url))
+    }
+
+    private static func verifiedVideoTrack(in asset: AVURLAsset) async throws -> AVAssetTrack {
+        guard let track = try await asset.loadTracks(withMediaType: .video).first,
+              try await asset.loadTracks(withMediaType: .audio).isEmpty,
+              try await asset.load(.isPlayable) else { throw CocoaError(.fileReadCorruptFile) }
+        return track
+    }
+
     // Only shorten a fragmented movie when an explicit box length runs past EOF.
     // A normal unfragmented movie may carry its only sample table at the end.
     static func completePrefix(of url: URL) throws -> UInt64? {
@@ -51,8 +62,7 @@ enum PhoneRecordingFile {
                 try file.truncate(atOffset: prefix)
             }
             let asset = AVURLAsset(url: prefix == nil ? url : temporary)
-            guard let track = try await asset.loadTracks(withMediaType: .video).first,
-                  try await asset.load(.isPlayable) else { throw CocoaError(.fileReadCorruptFile) }
+            let track = try await verifiedVideoTrack(in: asset)
             let range = try await track.load(.timeRange)
             let duration = range.duration.seconds
             guard duration.isFinite && duration > 0 else { throw CocoaError(.fileReadCorruptFile) }

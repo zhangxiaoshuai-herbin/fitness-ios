@@ -111,6 +111,10 @@ struct WorkoutRecorder: View {
                         ForEach(["次","秒","分钟"], id: \.self) { Text($0).tag($0) }
                     }
                 }
+                if !exerciseName.isEmpty {
+                    let action = TrainingReview.Action(exerciseName, unit)
+                    MovementReminderButton(action: action, placement: .workout).id(action)
+                }
                 let visits = TrainingReview.visits(for: exerciseName, unit: unit, before: draft.startedAt, in: store.data.logs)
                 if let last = visits.first {
                     let sameSets = records.filter { $0.unit == unit && LibraryMovement.nameKey($0.exercise) == LibraryMovement.nameKey(exerciseName) }
@@ -488,7 +492,16 @@ struct ReportView: View {
             }
             ForEach(review.rows) { row in
                 Panel {
-                    Text(row.id.name).font(.headline)
+                    if store.reminder(for: row.id) == nil {
+                        HStack {
+                            Text(row.id.name).font(.headline)
+                            Spacer(minLength: 8)
+                            MovementReminderButton(action: row.id, placement: .report)
+                        }
+                    } else {
+                        Text(row.id.name).font(.headline)
+                        MovementReminderButton(action: row.id, placement: .report)
+                    }
                     if let target = row.target {
                         Text((log.referenceDate == nil ? "开练时的计划 · " : "参考记录 · ") + target.label(unit: row.id.unit))
                             .font(.subheadline)

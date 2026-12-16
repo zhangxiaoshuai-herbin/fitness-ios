@@ -4,6 +4,69 @@ import XCTest
 
 final class PhoneRecordingRecoveryTests: XCTestCase {
     @MainActor
+    func testMissingOrCorruptIndexCannotEraseUnidentifiedPhotosOrRecordings() async throws {
+        let files = FileManager.default
+        for media in ["Clips", "PostPhotos", "both"] {
+            let root = files.temporaryDirectory.appending(path: UUID().uuidString)
+            defer { try? files.removeItem(at: root) }
+            let state = root.appending(path: "state.json")
+            let store = FitnessStore(stateURL: state)
+            store.skipOnboarding()
+            let bytes = Data([1, 2, 3, 4])
+            var originals: [URL] = []
+            if media != "PostPhotos" {
+                let input = root.appending(path: "clip.mov")
+                try bytes.write(to: input)
+                XCTAssertTrue(store.saveClip(file: input, station: "深蹲架", workoutID: nil))
+                originals.append(store.clipURL(try XCTUnwrap(store.clips.first)))
+            }
+            if media != "Clips" {
+                XCTAssertTrue(store.addPost(text: "练后记录", photo: bytes))
+                originals.append(store.photoURL(for: try XCTUnwrap(store.data.posts.first)))
+            }
+            let good = try Data(contentsOf: state)
+            try files.removeItem(at: state)
+            for broken in [false, true] {
+                let corrupt = Data("bad index".utf8)
+                if broken { try corrupt.write(to: state) }
+                let reopened = FitnessStore(stateURL: state)
+                XCTAssertNotNil(reopened.storageError)
+                XCTAssertTrue(reopened.clips.isEmpty)
+                XCTAssertTrue(reopened.data.posts.isEmpty)
+                XCTAssertFalse(reopened.resetLocalData())
+                reopened.skipOnboarding()
+                XCTAssertFalse(reopened.data.didDismissOnboarding)
+                for original in originals { XCTAssertEqual(try Data(contentsOf: original), bytes) }
+                if broken { XCTAssertEqual(try Data(contentsOf: state), corrupt) }
+                else { XCTAssertFalse(files.fileExists(atPath: state.path)) }
+            }
+            try good.write(to: state)
+            let restored = FitnessStore(stateURL: state)
+            XCTAssertNil(restored.storageError)
+            XCTAssertEqual(restored.clips.map(\.id), store.clips.map(\.id))
+            XCTAssertEqual(restored.data.posts.map(\.id), store.data.posts.map(\.id))
+            XCTAssertTrue(restored.resetLocalData())
+            for original in originals { XCTAssertFalse(files.fileExists(atPath: original.path)) }
+            let cleared = FitnessStore(stateURL: state)
+            XCTAssertNil(cleared.storageError)
+            cleared.skipOnboarding()
+            XCTAssertTrue(cleared.data.didDismissOnboarding)
+        }
+    }
+
+    @MainActor
+    func testFreshInstallWithEmptyMediaDirectoriesAllowsRecording() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for dir in ["Clips", "PostPhotos"] {
+            try FileManager.default.createDirectory(at: root.appending(path: dir), withIntermediateDirectories: true)
+        }
+        let store = FitnessStore(stateURL: root.appending(path: "state.json"))
+        XCTAssertNil(store.storageError)
+        XCTAssertNotNil(store.reservePhoneClip(station: "深蹲架", workoutID: nil))
+    }
+
+    @MainActor
     func testRelaunchRepairsInterruptedMovieAndLinksItOnceToOriginalReport() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

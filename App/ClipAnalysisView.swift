@@ -436,7 +436,7 @@ struct VideoSetEditor: View {
         self.context = context
         self.count = count
         let initial: Target? = context.linked.map { Target.existing($0.id) }
-            ?? (context.records.allSatisfy { $0.videoClipID != nil } ? Target.newSet : nil)
+            ?? (context.hasReplacementChoice ? nil : Target.newSet)
         _target = State(initialValue: initial)
     }
 
@@ -446,13 +446,14 @@ struct VideoSetEditor: View {
                 Text("本人核对 · \(count) 次")
                 if let linked = context.linked {
                     Text("已关联的一组 · " + recordLabel(linked))
-                } else if context.records.contains(where: { $0.videoClipID == nil }) {
+                } else if context.hasReplacementChoice {
                     Picker("计入哪一组", selection: $target) {
                         Text("请选择").tag(nil as Target?)
                         Text("新增一组").tag(Target.newSet as Target?)
                         ForEach(Array(context.records.enumerated()), id: \.element.id) { index, record in
-                            if record.videoClipID == nil {
-                                Text("更新第 \(index + 1) 组 · " + recordLabel(record))
+                            if context.canReplace(record) {
+                                let action = record.videoClipID == nil ? "更新" : "原片已移除，重新关联"
+                                Text("\(action)第 \(index + 1) 组 · " + recordLabel(record))
                                     .tag(Target.existing(record.id) as Target?)
                             }
                         }
@@ -464,8 +465,10 @@ struct VideoSetEditor: View {
                 } else if target == .newSet {
                     TextField("本组重量（kg，选填）", text: $weight).keyboardType(.decimalPad)
                         .accessibilityIdentifier("videoSet.weight")
-                } else if target != nil {
-                    Text("使用本段录像核对的次数，沿用这组原来的负重。").font(.footnote)
+                } else if case .existing(let id) = target {
+                    let relinking = context.linked == nil && context.records.first(where: { $0.id == id })?.videoClipID != nil
+                    Text(relinking ? "将这段录像关联到原来那组，更新次数，保留原来的重量和组数。"
+                         : "使用本段录像核对的次数，沿用这组原来的负重。").font(.footnote)
                 }
             }
             if let issue { Text(issue).foregroundStyle(Ink.warning) }

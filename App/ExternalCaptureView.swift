@@ -203,7 +203,7 @@ struct ExternalCaptureView: View {
             do {
                 let output = try await ExternalRecording.silentMovie(from: input)
                 defer { try? FileManager.default.removeItem(at: output) }
-                if let clip = store.saveImportedClip(file: output, station: station, workoutID: destination, source: source) {
+                if let clip = await store.saveImportedClip(file: output, station: station, workoutID: destination, source: source) {
                     receipt = CaptureReceipt(clip)
                     status = destination == nil ? "录像已存入本机录像库。" : "录像已保存到本次训练。"
                     if temporary { browsing = false; browserProblem = "" }

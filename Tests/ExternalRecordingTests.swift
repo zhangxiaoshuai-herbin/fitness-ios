@@ -5,6 +5,121 @@ import XCTest
 @testable import Fitness
 
 final class ExternalRecordingTests: XCTestCase {
+    @MainActor
+    func testFailedImportReservationLeavesSilentFileAvailableForOneRetry() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let state = root.appending(path: "state.json")
+        let store = FitnessStore(stateURL: state)
+        let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "camera-import", withExtension: "mp4"))
+        let output = try await ExternalRecording.silentMovie(from: fixture)
+        defer { try? files.removeItem(at: output) }
+        let bytes = try Data(contentsOf: output)
+        try files.createDirectory(at: state, withIntermediateDirectories: true)
+        let failed = await store.saveImportedClip(file: output, station: ImportedExercise.pushup.station,
+                                                  workoutID: nil, source: .gym)
+        XCTAssertNil(failed)
+        XCTAssertTrue(store.clips.isEmpty)
+        XCTAssertTrue(store.pendingPhoneClips(for: nil).isEmpty)
+        XCTAssertEqual(try Data(contentsOf: output), bytes)
+        try files.removeItem(at: state)
+        let saved = await store.saveImportedClip(file: output, station: ImportedExercise.pushup.station,
+                                                 workoutID: nil, source: .gym)
+        let clip = try XCTUnwrap(saved)
+        XCTAssertFalse(files.fileExists(atPath: output.path))
+        XCTAssertEqual(FitnessStore(stateURL: state).clips, [clip])
+    }
+
+    @MainActor
+    func testInterruptedExternalSaveRecoversSilentMovieOnceForItsOriginalWorkout() async throws {
+        let files = FileManager.default
+        let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "camera-import", withExtension: "mp4"))
+        for source in [CaptureSource.gym, .owned] {
+            let root = files.temporaryDirectory.appending(path: UUID().uuidString)
+            defer { try? files.removeItem(at: root) }
+            let state = root.appending(path: "state.json")
+            let store = FitnessStore(stateURL: state)
+            let draft = try XCTUnwrap(store.openWorkout(TrainingSession(name: "第一场"), withinPlan: false))
+            XCTAssertTrue(store.addSet(SetRecord(exercise: "杠铃卧推", reps: 5, kilograms: 40),
+                                       to: draft.id, exerciseIndex: 0))
+            let output = try await ExternalRecording.silentMovie(from: fixture)
+            defer { try? files.removeItem(at: output) }
+            let bytes = try Data(contentsOf: output)
+            let staged = await store.stageImportedClip(file: output, station: ImportedExercise.bench.station,
+                                                        workoutID: draft.id, source: source)
+            let ticket = try XCTUnwrap(staged)
+            XCTAssertFalse(files.fileExists(atPath: output.path))
+            XCTAssertTrue(store.clips.isEmpty)
+            let url = store.clipURL(ticket)
+            XCTAssertEqual(try Data(contentsOf: url), bytes)
+            let log = try XCTUnwrap(store.finishWorkout(draft.id))
+            XCTAssertEqual(log.capturedClips, 0)
+            XCTAssertTrue(store.addPost(text: "训练日记", workout: log))
+            let next = try XCTUnwrap(store.openWorkout(TrainingSession(name: "下一场"), withinPlan: false))
+
+            // Simulate relaunch after the file move, then a failed final index write.
+            let reopened = FitnessStore(stateURL: state)
+            XCTAssertEqual(reopened.pendingPhoneClips(for: draft.id), [ticket])
+            let backup = root.appending(path: "saved-state")
+            try files.moveItem(at: state, to: backup)
+            try files.createDirectory(at: state, withIntermediateDirectories: false)
+            await reopened.recoverPendingPhoneClips()
+            XCTAssertTrue(reopened.clips.isEmpty)
+            XCTAssertEqual(reopened.pendingPhoneClips(for: draft.id), [ticket])
+            XCTAssertEqual(try Data(contentsOf: url), bytes)
+            try files.removeItem(at: state)
+            try files.moveItem(at: backup, to: state)
+            let retry = FitnessStore(stateURL: state)
+            await retry.recoverPendingPhoneClips()
+            await retry.recoverPendingPhoneClips()
+            let final = FitnessStore(stateURL: state)
+            XCTAssertEqual(final.clips, [ticket])
+            XCTAssertEqual(final.data.logs.first?.capturedClips, 1)
+            XCTAssertEqual(final.data.posts.first?.workout?.capturedClips, 1)
+            XCTAssertEqual(final.data.workoutDraft?.id, next.id)
+            XCTAssertTrue(final.videoReport(for: next.id).items.isEmpty)
+            XCTAssertTrue(final.pendingPhoneClips(for: nil).isEmpty)
+            XCTAssertEqual(try Data(contentsOf: url), bytes)
+            let audio = try await AVURLAsset(url: url).loadTracks(withMediaType: .audio)
+            XCTAssertTrue(audio.isEmpty)
+        }
+    }
+
+    @MainActor
+    func testUnsilencedExternalFileCannotEnterPendingOrBePublishedOnRecovery() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let state = root.appending(path: "state.json")
+        let store = FitnessStore(stateURL: state)
+        store.skipOnboarding()
+        let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "camera-import", withExtension: "mp4"))
+        let unsafe = root.appending(path: "raw.mp4")
+        try files.copyItem(at: fixture, to: unsafe)
+        let rejected = await store.saveImportedClip(file: unsafe, station: ImportedExercise.squat.station,
+                                                    workoutID: nil, source: .owned)
+        XCTAssertNil(rejected)
+        XCTAssertTrue(files.fileExists(atPath: unsafe.path))
+        XCTAssertTrue(store.pendingPhoneClips(for: nil).isEmpty)
+        XCTAssertTrue(store.clips.isEmpty)
+        let output = try await ExternalRecording.silentMovie(from: fixture)
+        defer { try? files.removeItem(at: output) }
+        let staged = await store.stageImportedClip(file: output, station: ImportedExercise.squat.station,
+                                                    workoutID: nil, source: .gym)
+        let ticket = try XCTUnwrap(staged)
+        try Data(contentsOf: unsafe).write(to: store.clipURL(ticket))
+        let retry = FitnessStore(stateURL: state)
+        await retry.recoverPendingPhoneClips()
+        XCTAssertTrue(retry.clips.isEmpty)
+        XCTAssertEqual(retry.pendingPhoneClips(for: nil), [ticket])
+        retry.removeClip(ticket)
+        let cleared = FitnessStore(stateURL: state)
+        XCTAssertTrue(cleared.clips.isEmpty)
+        XCTAssertTrue(cleared.pendingPhoneClips(for: nil).isEmpty)
+        XCTAssertFalse(files.fileExists(atPath: store.clipURL(ticket).path))
+    }
+
     func testInvitationAcceptsOnlyOneTimeTicketsFromTheConfiguredStation() throws {
         let host = StationInvitation.host
         let path = "/#pair/" + UUID().uuidString.lowercased() + "/" + UUID().uuidString.lowercased()
@@ -118,9 +233,12 @@ final class ExternalRecordingTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: downloaded), bytes)
         let movie = try await ExternalRecording.silentMovie(from: downloaded)
         defer { try? FileManager.default.removeItem(at: movie) }
-        XCTAssertFalse(store.saveClip(file: movie, station: ImportedExercise.bench.station, workoutID: UUID(), source: .gym))
-        let committed = try XCTUnwrap(store.saveImportedClip(file: movie, station: ImportedExercise.bench.station,
-                                                            workoutID: draft.id, source: .gym))
+        let rejected = await store.saveImportedClip(file: movie, station: ImportedExercise.bench.station,
+                                                    workoutID: UUID(), source: .gym)
+        XCTAssertNil(rejected)
+        let savedClip = await store.saveImportedClip(file: movie, station: ImportedExercise.bench.station,
+                                                     workoutID: draft.id, source: .gym)
+        let committed = try XCTUnwrap(savedClip)
         let log = try XCTUnwrap(store.finishWorkout(draft.id))
         let restored = FitnessStore(stateURL: root.appending(path: "state.json"))
         let clip = try XCTUnwrap(restored.clips.first)
@@ -156,26 +274,30 @@ final class ExternalRecordingTests: XCTestCase {
         XCTAssertTrue(store.discardWorkout(old.id))
         let active = try XCTUnwrap(store.openWorkout(TrainingSession(name: "下一次"), withinPlan: false))
         XCTAssertNotEqual(old.id, active.id)
-        XCTAssertNil(store.saveImportedClip(file: staged, station: ImportedExercise.pushup.station,
-                                            workoutID: old.id, source: .owned))
+        let stale = await store.saveImportedClip(file: staged, station: ImportedExercise.pushup.station,
+                                                 workoutID: old.id, source: .owned)
+        XCTAssertNil(stale)
         XCTAssertTrue(store.clips.isEmpty)
         XCTAssertEqual(try Data(contentsOf: staged), bytes)
 
         // An import started in the library stays there even if a draft exists at save time.
-        let library = try XCTUnwrap(store.saveImportedClip(file: staged, station: ImportedExercise.pushup.station,
-                                                          workoutID: nil, source: .owned))
+        let libraryClip = await store.saveImportedClip(file: staged, station: ImportedExercise.pushup.station,
+                                                       workoutID: nil, source: .owned)
+        let library = try XCTUnwrap(libraryClip)
         XCTAssertNil(library.workoutID)
         XCTAssertNil(library.pendingAnalysis)
         XCTAssertNil(store.analyzingClip)
         let next = try await ExternalRecording.silentMovie(from: input)
         defer { try? FileManager.default.removeItem(at: next) }
-        let current = try XCTUnwrap(store.saveImportedClip(file: next, station: ImportedExercise.bench.station,
-                                                          workoutID: active.id, source: .gym))
+        let newClip = await store.saveImportedClip(file: next, station: ImportedExercise.bench.station,
+                                                   workoutID: active.id, source: .gym)
+        let current = try XCTUnwrap(newClip)
         XCTAssertNotEqual(current.id, library.id)
         XCTAssertEqual(current.workoutID, active.id)
         XCTAssertEqual(store.clips.map(\.id), [current.id, library.id])
-        XCTAssertNil(store.saveImportedClip(file: next, station: ImportedExercise.squat.station,
-                                            workoutID: active.id, source: .gym))
+        let duplicate = await store.saveImportedClip(file: next, station: ImportedExercise.squat.station,
+                                                     workoutID: active.id, source: .gym)
+        XCTAssertNil(duplicate)
         let restored = FitnessStore(stateURL: state)
         XCTAssertEqual(restored.clips.map(\.id), [current.id, library.id])
         XCTAssertEqual(try Data(contentsOf: restored.clipURL(library)), bytes)

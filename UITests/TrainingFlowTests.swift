@@ -195,6 +195,68 @@ final class TrainingFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testSaveReminderFromReplayAndSeeItBeforeLoggingTheNextSet() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
+        app.launchEnvironment["FITNESS_UI_TEST_WINDOW"] = "1"
+        app.launchEnvironment["FITNESS_UI_TEST_TEMPO"] = "1"
+        app.launchEnvironment["FITNESS_UI_TEST_REMINDER"] = "1"
+        app.launch()
+        let report = app.buttons["today.sessionReport"]
+        XCTAssertTrue(report.waitForExistence(timeout: 20))
+        if !report.isHittable { app.swipeUp() }
+        waitForVisibleAction(report)
+        report.tap()
+        let compare = app.buttons["tempo.compare"]
+        XCTAssertTrue(compare.waitForExistence(timeout: 15))
+        if !compare.isHittable { app.swipeUp() }
+        waitForVisibleAction(compare)
+        compare.tap()
+        XCTAssertTrue(app.buttons["compare.rep.1"].waitForExistence(timeout: 20))
+        let edit = app.navigationBars.buttons["reminder.open"]
+        waitForVisibleAction(edit)
+        edit.tap()
+        let idea = app.buttons["reminder.idea"], save = app.buttons["reminder.save"]
+        waitForVisibleAction(idea)
+        XCTAssertFalse(save.isEnabled)
+        idea.tap()
+        waitForVisibleAction(save)
+        save.tap()
+        XCTAssertTrue(idea.waitForNonExistence(timeout: 10))
+        let back = app.navigationBars["逐次节奏"].buttons.firstMatch
+        waitForVisibleAction(back)
+        back.tap()
+        let next = app.buttons["report.repeatWorkout"]
+        XCTAssertTrue(next.waitForExistence(timeout: 15))
+        for _ in 0..<4 where !next.isHittable { app.swipeUp() }
+        waitForVisibleAction(next)
+        next.tap()
+        let note = app.buttons["reminder.workout"]
+        XCTAssertTrue(note.waitForExistence(timeout: 15))
+        XCTAssertTrue(note.label.contains("最后一遍脚的位置"))
+        XCTAssertFalse(app.navigationBars.buttons["workout.finish"].isEnabled)
+        app.terminate()
+        app.launch()
+        let resume = app.buttons["workout.resume"]
+        waitForVisibleAction(resume)
+        resume.tap()
+        waitForVisibleAction(note)
+        XCTAssertTrue(note.label.contains("最后一遍脚的位置"))
+        attachPreview("下一次练前提醒", in: app)
+        note.tap()
+        let remove = app.buttons["reminder.remove"]
+        waitForVisibleAction(remove)
+        remove.tap()
+        let confirm = app.buttons["确认移除"]
+        waitForVisibleAction(confirm)
+        confirm.tap()
+        XCTAssertTrue(note.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["训练中"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.navigationBars.buttons["workout.finish"].isEnabled)
+    }
+
+    @MainActor
     func testCompareTwoRepsScrubBothAndReturnToOneLoop() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -206,12 +268,11 @@ final class TrainingFlowTests: XCTestCase {
         XCTAssertTrue(report.waitForExistence(timeout: 20))
         if !report.isHittable { app.swipeUp() }
         report.tap()
-        let link = app.descendants(matching: .any)["tempo.open"].firstMatch
-        XCTAssertTrue(link.waitForExistence(timeout: 12))
-        if !link.isHittable { app.swipeUp() }
-        link.tap()
-        let compare = app.segmentedControls.buttons["两次对照"]
+        let compare = app.buttons["tempo.compare"]
         XCTAssertTrue(compare.waitForExistence(timeout: 12))
+        if !compare.isHittable { app.swipeUp() }
+        waitForVisibleAction(compare)
+        attachPreview("报告直接回看", in: app)
         compare.tap()
         let first = app.buttons["compare.rep.1"], last = app.buttons["compare.rep.3"]
         XCTAssertTrue(first.waitForExistence(timeout: 15))
@@ -253,9 +314,10 @@ final class TrainingFlowTests: XCTestCase {
         XCTAssertTrue(report.waitForExistence(timeout: 20))
         if !report.isHittable { app.swipeUp() }
         report.tap()
-        let link = app.descendants(matching: .any)["tempo.open"].firstMatch
+        let link = app.buttons["tempo.open"]
         XCTAssertTrue(link.waitForExistence(timeout: 12))
         if !link.isHittable { app.swipeUp() }
+        waitForVisibleAction(link)
         link.tap()
         XCTAssertTrue(app.navigationBars["逐次节奏"].waitForExistence(timeout: 12))
         let control = app.buttons["tempo.play"]
