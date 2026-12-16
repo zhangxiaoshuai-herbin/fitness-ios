@@ -1,18 +1,122 @@
 <!doctype html>
 <html lang="zh-CN">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>健身日历支持</title>
-<style>
-  :root { color-scheme: light dark; }
-  body { margin: 3rem auto; max-width: 44rem; padding: 0 1.25rem; font: 1rem/1.7 system-ui,sans-serif; }
-  h1,h2 { line-height: 1.35; }
-</style>
-<main>
-  <h1>健身日历支持</h1>
-  <p>运营者 {{运营者名称}}</p>
-  <p>训练记录、录像、工位连接或社区遇到问题，可以发送邮件至 <a href="mailto:{{支持邮箱}}">{{支持邮箱}}</a>。请注明 App 版本和问题出现的页面。</p>
-  <h2>资料管理</h2>
-  <p>在 App 的「我的 → 隐私与本机数据」管理本机资料，选择「打开社区数据」管理社区内容。关于资料的使用和保留，请阅读<a href="privacy.html">隐私政策</a>。</p>
-</main>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>健身日历支持</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg:#faf8f1; --ink:#22271d; --muted:#535b4d; --link:#345d29;
+      --line:#d4d5c7; --paper:#eee9d9; --pen:#526b3b;
+      font: 100%/1.78 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+    }
+    @media (prefers-color-scheme:dark) {
+      :root {
+        --bg:#151613; --ink:#f5f4ed; --muted:#bdc4b4; --link:#d1ee8e;
+        --line:#43483c; --paper:#24281e; --pen:#c6e184;
+      }
+    }
+    * { box-sizing:border-box }
+    body { background:var(--bg); color:var(--ink); max-width:43rem; margin:0 auto; padding:0 clamp(1rem,5vw,2rem); overflow-wrap:anywhere }
+    header,footer { display:flex; gap:.25rem 1rem; align-items:center; justify-content:space-between; flex-wrap:wrap; padding-block:1rem; }
+    header { border-bottom:1px solid var(--line) }
+    footer { border-top:1px solid var(--line); margin-top:2rem; padding-bottom:calc(1.5rem + env(safe-area-inset-bottom)) }
+    header strong { display:inline-flex; align-items:center; gap:.55rem }
+    header svg { width:1.95rem; height:1.95rem; flex:none }
+    a { color:var(--link); text-decoration-thickness:.08em; text-underline-offset:.22em }
+    header a,footer a,nav a,.email { display:inline-flex; min-height:44px; align-items:center; max-width:100%; }
+    a:focus-visible,summary:focus-visible { outline:3px solid var(--link); outline-offset:3px; border-radius:3px }
+    h1,h2,summary { line-height:1.45; text-wrap:pretty }
+    h1 { margin:1.6rem 0 .4rem; font-size:clamp(1.75rem,5vw,2.15rem) }
+    h2 { font-size:1.22rem; margin:1.85rem 0 .6rem; scroll-margin-top:1rem }
+    p { margin:.55rem 0; }
+    .meta,footer { color:var(--muted); font-size:.93rem }
+    .meta { display:flex; flex-wrap:wrap; gap:.25rem 1.5rem; margin:0 0 1.3rem }
+    .paper { margin:1.25rem 0; padding:.9rem 1.1rem; border-radius:.25rem .9rem .9rem .25rem; border-inline-start:3px solid var(--pen); background:var(--paper) }
+    .paper h2 { margin:0; font-size:1.1rem }
+    .paper p:first-child { margin-top:0 }
+    .paper p:last-child { margin-bottom:0 }
+    @media print {
+      :root { --ink:#000; --link:#000; --bg:white; --muted:#333; --line:#aaa; --paper:white }
+      header,footer,nav { display:none }
+      h2,summary { break-after:avoid }
+      details { break-inside:avoid }
+    }
+    details { border-bottom:1px solid var(--line) }
+    summary { padding:.95rem .2rem; cursor:pointer; font-weight:600; min-height:44px }
+    summary::marker { color:var(--pen) }
+    details[open] summary { padding-bottom:.35rem }
+    details p:last-child { margin-bottom:1.1rem }
+    .email { font-size:1.05rem; font-weight:600 }
+    .paper p { font-size:.97rem }
+  </style>
+</head>
+<body id="top">
+  <header>
+    <strong>
+      <svg viewBox="0 0 38 38" aria-hidden="true" focusable="false">
+        <rect x="1" y="1" width="36" height="36" rx="11" fill="#252c20"/>
+        <path d="M8 15.5Q16 14.5 30 14.6M14 8l-.5 4M24 8v3M23 20c-3-2.6-10-.3-10 4.2s7 5.8 10.7 1.8q2.5-3.4-.7-6" fill="none" stroke="#d6f873" stroke-linecap="round" stroke-width="2.2"/>
+      </svg>
+      健身日历
+    </strong>
+    <a href="privacy.html">隐私政策</a>
+  </header>
+  <main>
+    <h1>健身日历支持</h1>
+    <p class="meta"><span>运营者　{{运营者名称}}</span></p>
+    <div class="paper">
+      <h2>遇到问题？写信给我们</h2>
+      <a class="email" href="mailto:{{支持邮箱}}">{{支持邮箱}}</a>
+      <p>请写明 App 版本、iPhone 机型、出现问题的页面，以及当时做了什么。点邮箱没反应时，可以长按复制地址，在常用邮箱里写信。</p>
+      <p>不用附上原始录像。截图请先遮住人脸、工位二维码、账号和配送地址。</p>
+    </div>
+
+    <h2>拍摄和回看</h2>
+    <details>
+      <summary>手机架好了，怎么开始录像？</summary>
+      <p>在「今天」点右上角的相机，选择用手机拍摄。按画面提示把手机摆正，让器械或训练垫对齐虚线。检查头、脚和动作范围都在画面里，确认取景后再点「开始录像」。</p>
+      <p>没有画面时，先到 iPhone 的「设置」里检查健身日历的相机权限。拍摄前也请留意身后是否有其他人入镜。</p>
+    </details>
+    <details>
+      <summary>扫了健身房的码，为什么连不上？</summary>
+      <p>手机和拍摄设备要连到同一个能让设备互相访问的 Wi-Fi。检查本地网络权限，按提示登录，再扫描设备当前显示的二维码。若健身房的访客网络限制设备互访，请向工作人员确认可用网络。</p>
+      <p>拍完后先点「保存到健身日历」，确认片段已经保存，再点「退出工位」。下次连接请用设备显示的新码。自购设备的连接步骤相同。</p>
+    </details>
+    <details>
+      <summary>拍摄中断了，能找回这一组吗？</summary>
+      <p>从「今天」右上角的相机进入「本机录像」。如果看到了「待保存」，点「恢复可播放的片段」，再回看恢复的内容。文件损坏或尚未写入时，可能无法恢复完整录像。</p>
+    </details>
+    <details>
+      <summary>有人从镜头前经过，次数记错了怎么办？</summary>
+      <p>先回看整段录像，尤其留意遮挡前后跟踪的是否还是你。有「手动核对本段次数」或「修改核对次数」时，填入自己实际完成的次数，再回到训练报告。看到「还没记组」时，点下方按钮，选择新增一组或更新原有的一组。已经从这段录像记过的，只会更新原组。</p>
+      <p>只核对次数不会改变训练记录。核对为 0 次时，可以保留原来的次数和重量，单独解除录像关联。</p>
+      <p>有些录像只能保存和回看。选中训练者用于分析，原片里依然能看到其他人。</p>
+    </details>
+
+    <h2>手记和社区</h2>
+    <details>
+      <summary>写完心得，其他人会看到吗？</summary>
+      <p>点「保存到本机」后，可在「社区 → 本机手记」找到它。要公开给社区用户看，打开心得菜单，点「发到社区」，在编辑器里确认文字、照片和是否附上训练卡，最后点「发布到社区」。</p>
+      <p>如果选择「系统分享」，分享面板会带上手记已有的文字、照片和训练卡摘要。发送前请核对内容和接收方。</p>
+    </details>
+    <details>
+      <summary>怎样撤回笔记，或处理不想看到的内容？</summary>
+      <p>在社区里找到自己的笔记，选择「撤下笔记」。自己的评论也可以单独删除。删除本机手记不会撤下社区笔记，也无法收回别人已保存的副本。</p>
+      <p>遇到不合适的内容，可在相应菜单选择「举报并隐藏」或「屏蔽作者」。</p>
+    </details>
+
+    <h2>管理和删除资料</h2>
+    <p>在「我的 → 训练历史」可删除单次训练，有关联录像时可以选择保留。单独删除录像请从「今天」右上角的相机进入「本机录像」。</p>
+    <p>要清空这台手机上的资料，请到「我的 → 隐私与本机数据」选择「清空本机训练数据」。要删除当前账号的社区内容和互动记录，在同一页选择「打开社区数据」，再点「删除社区数据」。两项操作彼此独立，请确认后再删除。</p>
+    <p>更多细节见<a href="privacy.html">隐私政策</a>。</p>
+
+  </main>
+  <footer>
+    <a href="privacy.html">隐私政策</a>
+    <a href="#top">回到顶部</a>
+  </footer>
+</body>
 </html>

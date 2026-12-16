@@ -1,0 +1,9 @@
+{
+  "bundle_id": "com.example.your-fitness-app",
+  "integration_name": "请填写 Codemagic 集成名称",
+  "pages_base_url": "https://example.com/fitness",
+  "operator": "请填写运营者名称",
+  "support_email": "support@example.com",
+  "effective_date": "YYYY-MM-DD",
+  "last_build_number": 0
+}

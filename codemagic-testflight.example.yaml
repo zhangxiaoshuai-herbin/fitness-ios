@@ -1,17 +1,21 @@
-# 用自己的 Bundle ID 和已创建的 App Store Connect 集成名称替换示例值。
-# 配置完成后，将以下 ios-testflight 工作流合并到 codemagic.yaml 的 workflows 中。
+# 用 scripts/prepare_testflight.py 生成配置。只在 Codemagic 管理签名文件和密钥。
 workflows:
   ios-testflight:
     name: iOS TestFlight 上传
     instance_type: mac_mini_m2
     max_build_duration: 40
     integrations:
-      app_store_connect: Fitness App Store
+      app_store_connect: "{{integration_name}}"
     environment:
       xcode: latest
       ios_signing:
         distribution_type: app_store
-        bundle_identifier: com.example.your-fitness-app
+        bundle_identifier: "{{bundle_id}}"
+      vars:
+        FITNESS_BUNDLE_ID: "{{bundle_id}}"
+        FITNESS_BUILD_OFFSET: "{{last_build_number}}"
+        FITNESS_PRIVACY_POLICY_URL: "{{privacy_url}}"
+        FITNESS_SUPPORT_URL: "{{support_url}}"
     scripts:
       - name: 配置发布版隐私和支持链接
         script: |
@@ -24,16 +28,19 @@ workflows:
             brew install xcodegen
           fi
           xcodegen generate
-      - name: 使用分发签名并构建 IPA
+      - name: 构建 IPA 并核对签名包、构建号和发布链接
         script: |
           set -euo pipefail
-          : "${BUILD_NUMBER:?Codemagic build number is required}"
+          : "${FITNESS_BUNDLE_ID:?请配置正式 App Bundle ID}"
+          [[ "$BUILD_NUMBER" =~ ^[1-9][0-9]*$ && "$FITNESS_BUILD_OFFSET" =~ ^(0|[1-9][0-9]*)$ ]] || {
+            echo "请检查 Codemagic 构建号和上次构建号" >&2
+            exit 1
+          }
+          FITNESS_BUILD_NUMBER=$(python3 -c 'import sys; print(int(sys.argv[1]) + int(sys.argv[2]))' "$BUILD_NUMBER" "$FITNESS_BUILD_OFFSET")
+          export FITNESS_BUILD_NUMBER
           xcode-project use-profiles
           xcode-project build-ipa --project Fitness.xcodeproj --scheme Fitness \
-            --archive-xcargs "CURRENT_PROJECT_VERSION=${BUILD_NUMBER}"
-      - name: 核对导出的隐私清单、权限说明和发布链接
-        script: |
-          set -euo pipefail
+            --archive-xcargs "CURRENT_PROJECT_VERSION=$FITNESS_BUILD_NUMBER"
           python3 scripts/verify_release_bundle.py build/ios/ipa/*.ipa
     publishing:
       app_store_connect:

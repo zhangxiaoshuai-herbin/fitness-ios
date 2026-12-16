@@ -8,7 +8,7 @@ SwiftUI 原生工程，最低 iOS 17。采用暖黑背景、荧光绿重点操�
 - [网页版源码](web/)包含手机界面、社区和扫码工位服务。打开 `web/dist/index.html` 可预览本地界面。服务端构建与部署说明见 [Web README](web/README.md)。
 - [原生 iOS 源码](App/)使用仓库根目录的 [project.yml](project.yml) 生成 Xcode 工程，测试工作流见 [codemagic.yaml](codemagic.yaml)。
 
-网页版第 57 版对应仓库提交 [ef18948](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commit/ef18948)，原生 iOS 更新见 [App 提交记录](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commits/main/App)。用手机浏览器打开上方体验链接即可试用网页版。
+网页版第 58 版对应仓库提交 [60704be](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commit/60704be)，原生 iOS 更新见 [App 提交记录](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commits/main/App)。用手机浏览器打开上方体验链接即可试用网页版。
 
 首次使用网页版时，在「今天」点「帮我排课」，选每周可练日期、器械、时长和目标，再逐日预览和修改动作。已有安排可点「自己排课」。跳过设置也能直接开练。已有记录的用户从「计划 → 生成计划」进入。选填的身高和体重仅保存在当前浏览器，可在「我的 → 身体资料与高碳日」清除。
 
@@ -59,10 +59,10 @@ python -B -X utf8 scripts/preview_screens.py Fitness-xcresult.zip iPhone.html
 - iOS 分析页可以先选起点和训练者，再点「调整终点」查看末帧附近的画面。按 0.25 秒微调，保留最后一次完整回位。选「确定」才应用，点「取消」保留之前的范围。「恢复到片尾」不会改变起点或选人。新选段至少留 1.25 秒，较短原片仍可回看。选段随排队任务一同保存，应用重启或失败重试都沿用该范围。未分析的片头或片尾在报告里单独提示，部分计数需要本人核对。范围不修改原片，也不自动改写已保存的组次。
 - iOS 训练结束后可先看报告。首页和报告分别显示该场训练的录像状态。报告中可筛选待处理的片段，直接回看中断处、关节不清处或未分析的片头。当前片段连续取得进度后才估算剩余时间，不含后续排队录像。切到后台会暂停，短暂切换后保留分析进度、已选训练者和未完成的动作。暂停时不启动队列里的下一段。若系统回收进程、内存不足而释放画面或解码器失效，则从已保存的选人起点重新核对。
 - 网页版在训练中可点「从相册导入」，预览并确认后把浏览器能播放的 MP4、MOV、M4V 或 WebM 保存到本机。外部录像标注为未校准机位，也可以仅用录像结束训练。在「训练报告 → 本次训练录像 → 回看」里可选半速或四分之一速播放，前后微调 0.25 秒。每次回位时点一下「标一次回位」，点时间可定位复看。展开「选段回看」可用当前画面设置起点、终点，循环检查某几次动作。段外标记以虚线显示，点击「填入」只使用选段内的标记数，也可直接手填。保存后保留范围与所有标记，恢复整段可重新核对。核对后保存，标记和组次一同保留在本机。可选择更正同一动作的已有组，或新增一组。每段原片只关联一组。原片保存在当前浏览器，删除录像后保留已确认的训练数据。保存至少两个回位标记后，训练报告按相邻标记显示回位间隔。点一行可循环播放，间隔包含停留时间。标记数与记录不符或间隔不足 0.5 秒时，先提示复核。自动姿态分析需使用原生 iOS 版。
-- iOS 回看录像并核对次数后，可把这段录像计入一组训练记录。可明确选择新增一组或更新同一动作的已有组。已关联的录像可以更新原组，同一段只计入一组。斜轨腿举也可以在回看后手动核对并记组。
+- 核对录像次数后，训练报告会显示「还没记组」「已记」或原组当前的次数。点「只看待处理」可以找到需要核对的片段。确认保存时可以新增一组，或更新同一动作的一组并保留原重量。同一段录像只记一次。核对为 0 次不会自动删组，可保留原记录并解除录像关联。斜轨腿举支持取景、回看和手动记组。
 - 「饮食」独立展示三餐示例。可设置单餐预算、排除示例食材和高碳日，也可以更换餐品。用户可以按日期记录、修改或删除自己实际吃的早餐、午餐和晚餐。菜单与价格均为样例。
 - 在饮食页选择哈尔滨或北京，可按城市和餐品添加、替换或移除个人的门店点餐链接。合作门店目录在 `App/MealPartners.json`，城市下使用餐品 ID 映射到包含 `name` 和 `url` 的对象。两个城市的目录目前均为空。点餐链接打开外部商家页面，是否配送以商家显示为准。
-- 「社区 → 社区动态」与网页版使用同一动态流，登录有访问权限的账号后可以发布图文、点赞、举报、屏蔽和撤下自己的笔记。「本机手记」可离线保存照片、文字和训练卡。选中手记点「发到社区」后，先在发布页核对图文，按需附上训练卡。社区功能的访问与发布取决于站点配置和登录状态。
+- 「社区 → 社区动态」与网页版使用同一动态流，登录有访问权限的账号后可以发布图文、点赞、举报、屏蔽和撤下自己的笔记。「本机手记」可离线保存照片、文字和训练卡。选中手记点「发到社区」后，先在发布页核对图文，按需附上训练卡。只有照片的手记默认标题为「训练日常」，不勾选「附上训练卡」时，发布内容不会自动包含训练摘要。社区功能的访问与发布取决于站点配置和登录状态。
 - 「我的」可修改资料、查看或删除历史报告。删除时可选择保留本机录像，或同时清理关联录像并取消相关分析。档案、计划、记录和心得保存在 App 私有目录。
 - 手机三脚架入口使用后置相机和姿态传感器，提供深蹲架、卧推凳、高位下拉、斜轨腿举机和俯卧撑训练垫五套取景虚线。应用检查画面边缘与模板线段的贴合程度，要求手机摆正、轮廓连续通过及用户确认本人完整入画，才开放静音录像。每段最多三分钟。仅拍录像也可以结束训练并查看报告。斜轨腿举机支持取景和回看，组数和次数手动记录。
 - 本机录像支持按 0.25 秒微调起点。画面中的人从左到右编号。点选本人后核对绿框，黄框表示人物重叠，需要换帧再选。换帧会清空上次选择。深蹲和侧拍俯卧撑使用 Vision。俯卧撑需要同侧肩、肘、腕和脚可见，按观察到的下放和撑回计数。卧推和高位下拉在用户点选本人后，使用固定取景区域与本机 Core ML 肩肘腕模型。高位下拉按手臂长度确定取景区域，结合坐姿躯干、髋部位置、衣物颜色变化与重叠人物检查跟踪。分析保存时间点、耗时与可用帧数，身份匹配有歧义时终止该段。低可见度时提示回看。取景模板由用户选择，器械型号识别、跨品牌适配、运动计数准确率和遮挡处理仍需真机验收。共享工位已接入网页试点，专有设备配对和商户订单仍待接入。
@@ -116,11 +116,42 @@ python -B -X utf8 scripts/preview_screens.py Fitness-xcresult.zip iPhone.html
 1. 解压到一个工作目录，将解压后的项目根目录放进自己的 Git 仓库。根目录应直接包含 project.yml 和 codemagic.yaml。
 2. 在 Codemagic 添加这个仓库，选择「iOS 编译与测试（无需签名）」工作流并运行。这个工作流无须 Apple 签名凭据。
 3. 查看 Xcode 构建结果及 XCTest，包含全部可练日期组合和旧训练记录兼容测试。构建成功后可下载模拟器应用和测试结果。模拟器应用供 Mac 的 iOS 模拟器使用。
-4. 准备 iPhone 内测时，在你自己的 Apple Developer 和 App Store Connect 中注册 Bundle ID 并创建 App。把 project.yml 的 App Bundle ID（以及测试 ID 前缀）改为自己的值。用自己的 Codemagic 项目配置 Apple 签名集成，将 codemagic-testflight.example.yaml 的工作流合并到现有 codemagic.yaml，替换集成名和 Bundle ID。若用过该版本号，先同步构建号或提高它，再上传。构建出现在 App Store Connect 后，从 TestFlight 添加内测人员。不把证书、私钥或密码提交到仓库。
-
-正式发布页面的初稿在 `release-pages`。核对上线版的数据流程和服务条款，填写实际运营者、隐私政策生效日期和有人处理的支持邮箱，再将两个页面放在已获授权、无需登录的 HTTPS 站点。在 Codemagic 设置 `FITNESS_PRIVACY_POLICY_URL` 和 `FITNESS_SUPPORT_URL`，并把同一对链接填到 App Store Connect。签名工作流会将链接写入「我的 → 隐私与本机数据」。
 
 本项目的免签工作流在配置 GitHub Webhook 后会随 `ios-preview/*` 分支推送自动运行。可在 Codemagic 的 Webhooks 页面查看交付，在构建详情核对提交。初次构建或交付异常时，可以手动选同一分支启动免签工作流。
+
+## 从 Windows 准备 TestFlight
+
+[加入 Apple Developer Program](https://developer.apple.com/cn/programs/) 后，用自己的账号注册正式 Bundle ID、创建 App Store Connect 记录，在 Codemagic 建立签名集成。密钥、证书和密码只在相应服务中管理。当前仓库里的标识符用于开发，免签归档无法直接安装到 iPhone。
+
+在项目根目录打开 PowerShell，首次配置时复制一份本机文件。已有配置可以直接修改，避免覆盖。
+
+```powershell
+if (-not (Test-Path -LiteralPath release-config.local.json)) {
+    Copy-Item -LiteralPath release-config.example.json -Destination release-config.local.json
+}
+notepad.exe release-config.local.json
+```
+
+填写已注册的 `bundle_id`、Codemagic 显示的 `integration_name`、发布页面所在 HTTPS 目录 `pages_base_url`、实际运营者 `operator`、支持邮箱 `support_email`、生效日期 `effective_date`。日期格式为 YYYY-MM-DD。首次上传时 `last_build_number` 为 0，已有构建时填写该版本上次使用的整数构建号。签名时将它和工作流的 `BUILD_NUMBER` 相加。不要在这个文件里加入登录凭据。
+
+```powershell
+python -B -X utf8 scripts/prepare_testflight.py
+```
+
+这一步只在 `build/testflight` 生成文件，不修改项目，也不会联网或上传。
+
+1. 核对 `build/testflight/release-pages` 下两页与产品实情是否一致。将两页部署到有权使用的公开目录，保留仓库里的源模板。部署后可运行 `python -B -X utf8 scripts/prepare_testflight.py --check-online`。它只请求所填目录中的 `privacy.html`、`support.html`，检查匿名直达、正文和链接。若站点自动跳转或改写页面，请核对公开地址和实际内容。
+2. 检查 `build/testflight/project.yml` 和 `build/testflight/codemagic.yaml` 的差异。确认后将这两份文件复制回仓库根目录，在发布分支提交并推送。原免签流程会保留。
+3. 在 Codemagic 手动选择「iOS TestFlight 上传」。导出后会核对 Bundle ID、构建号、权限说明、发布链接和签名资源清单等。最终签名与上传结果以 Codemagic 和 Apple 的处理记录为准。
+4. 在 App Store Connect 填入同一对隐私政策和支持链接。等待构建处理完成后，先安排内部测试。[邀请外部测试员](https://developer.apple.com/cn/help/app-store-connect/test-a-beta-version/invite-external-testers) 还要考虑 Beta 版审核。这个流程不提交 App Store 正式审核。
+
+### 第一轮真机试练
+
+下载 [离线试练单](scripts/phone_trial.html) 后用浏览器打开。建议由同伴在另一台设备记时间，这样测试 iPhone 能持续留在前台。先实际数一遍，再看自动结果。单人、旁人经过和遮挡分开测，跟错人和主动中断分开记。测试用的是自愿参与者，反馈文字无需携带录像。
+
+计时从结束训练开始，分别记录打开报告和看到录像结果用了几秒。然后核对一次记录，取消一次、保存一次，重开应用核对组数、次数和重量。试练单只在本地汇总，空值不会算作零秒，点「生成反馈文字」后可以核对内容再复制。若浏览器不支持本机存储，关闭前请先复制。
+
+面向中国大陆提供联网服务时，还需对照[工信部备案通知](https://wap.miit.gov.cn/zwgk/zcwj/wjfb/tz/art/2023/art_920db564162e4312916a01bed6540ad8.html)和 [Apple 中国大陆供应要求](https://developer.apple.com/cn/help/app-store-connect/reference/app-information/app-and-compliance-information/)核对适用的备案信息。开放社区前要确认实际有人处理举报、申诉与删除请求，参见 [App 审核指南](https://developer.apple.com/cn/app-store/review/guidelines/#user-generated-content)。
 
 ## 在 Mac 上打开
 

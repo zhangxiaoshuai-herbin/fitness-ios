@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>健身日历 · 真机试练单</title>
+<style>
+* {box-sizing:border-box}
+body {margin:0;background:#eae9e1;color:#292d25;font:16px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+main {max-width:730px;margin:24px auto 80px;padding:28px clamp(16px,5vw,42px);background:#fffef8;border:1px solid #d1d2c8;box-shadow:0 8px 40px #2f362308}
+header {display:flex;align-items:center;justify-content:space-between;color:#556044;font-weight:650}
+header svg {vertical-align:middle;transform:rotate(-6deg);margin-right:9px}
+h1 {font-size:28px;letter-spacing:.02em;line-height:1.35;margin:22px 0 10px}
+h1 span {background:linear-gradient(175deg,transparent 59%,#dbf5a0 60% 92%,transparent 93%)}
+p {margin:5px 0 10px}
+small,.hint {display:block;color:#626858;font-size:14px;line-height:1.65;font-weight:400}
+fieldset,section {margin:22px 0 0;border:0;padding:0;min-width:0}
+legend,h2 {margin:0 0 10px;padding:0 0 6px;border-bottom:1.5px solid #343d2d;font-size:18px;font-weight:700;width:100%}
+.row {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+label {display:block;font-size:15px;font-weight:580;min-width:0;margin-bottom:12px}
+input,select,button,textarea {font:inherit;font-weight:400;font-size:16px;min-height:46px;color:inherit;border:1px solid #bbbfb3;border-radius:9px;padding:9px;width:100%;background:#fff;margin:5px 0 0}
+input,select {text-overflow:ellipsis}
+button {cursor:pointer;font-weight:600}
+.primary {background:#20281d;color:#d7fa86;border:0;border-radius:12px;padding:13px}
+:focus-visible {outline:3px solid #568521;outline-offset:2px}
+:disabled {opacity:.5;cursor:default}
+ul {padding:0;list-style:none;margin:8px 0 0}
+li {padding:13px 0;border-top:1px solid #d7dacc;display:flex;justify-content:space-between;align-items:center;gap:12px}
+li button {flex-shrink:0;width:auto;font-size:14px;padding:6px 12px}
+#result {white-space:pre-line;font-variant-numeric:tabular-nums;line-height:1.8}
+#note {color:#425d12}
+#error,.alert {color:#9b3627}
+#output {margin-top:18px}
+textarea {resize:vertical;line-height:1.65;min-height:220px}
+[hidden] {display:none!important}
+@media(max-width:740px){main{margin:0;border:0;box-shadow:none;padding-bottom:60px}}
+@media(max-width:370px){.row{grid-template-columns:minmax(0,1fr);gap:0}}
+@media print{main{box-shadow:none;margin:0;border:none;padding:0}button,#output,#memory{display:none}section,fieldset{break-inside:avoid}}
+</style>
+</head>
+<body><main>
+<header><div><svg width="32" height="32" viewBox="0 0 38 38" aria-hidden="true"><rect x="1" y="1" width="36" height="36" rx="10" fill="#252c20"/><path d="M8 15.5Q16 14.5 30 14.6M14 8l-.5 4M24 8v3M23 20c-3-2.6-10-.3-10 4.2s7 5.8 10.7 1.8q2.5-3.4-.7-6" fill="none" stroke="#d6f873" stroke-width="2.2" stroke-linecap="round"/></svg>健身日历</div><small>iPhone 内测</small></header>
+<h1>去健身房，<span>实测一组</span></h1>
+<p>一段录像记一张单。先自己数，再看自动结果。填入修改前的数字，没测到的时间留空。</p>
+<p id="memory" class="hint">不用填姓名、地点，也不用上传录像。试练结果只在这台设备上保存。</p>
+<noscript><p>当前预览不能保存。请用浏览器打开这份文件，或打印后手填。</p></noscript>
+<form id="trial" autocomplete="off">
+<fieldset><legend>01　在哪台手机上练的</legend>
+<label>机型<select id="model" required><option value="">选择测试机型</option></select></label>
+<div class="row">
+<label>iOS 版本<input id="os" placeholder="见系统设置" inputmode="decimal" pattern="[0-9]{1,2}(\.[0-9]{1,2}){0,2}" maxlength="8" required></label>
+<label>构建号<input id="build" placeholder="见 TestFlight" type="text" inputmode="numeric" pattern="[1-9][0-9]{0,9}" maxlength="10" required></label>
+</div>
+</fieldset>
+<fieldset><legend>02　镜头里发生了什么</legend>
+<div class="row">
+<label>动作<select id="exercise"><option>深蹲</option><option>卧推</option><option>高位下拉</option><option>俯卧撑</option></select></label>
+<label>拍摄方式<select id="source"><option>手机三脚架</option><option>健身房工位</option><option>自购设备</option><option>导入录像</option></select></label>
+</div>
+<label>画面<select id="scene"><option>单人完整入镜</option><option>旁人经过，没有遮挡</option><option>两人交叉或遮挡</option><option>器械挡住了部分身体</option><option>光线偏暗</option></select></label>
+<label>跟踪结果<select id="state" required>
+<option value="">选择实际结果</option><option>始终是本人，计数完成</option><option>目标不清，暂停待核对</option><option>跟错了人</option><option>分析失败或没有结果</option><option>无法开拍或导入</option>
+</select></label>
+<div class="row">
+<label>自己数了几次<input type="number" id="actual" min="0" max="999" step="1" inputmode="numeric" placeholder="实际次数"></label>
+<label>自动数了几次<input type="number" id="auto" min="0" max="999" step="1" inputmode="numeric" placeholder="完整结果" disabled></label>
+</div>
+<p class="hint">只记录在场人员同意拍摄的片段。身份不清时，观察是否停下来让你核对。不要为测试去打断别人训练。</p>
+</fieldset>
+<fieldset><legend>03　练完要等多久</legend>
+<label>报告打开了吗<select id="report" required><option value="">选择实际结果</option><option>正常打开</option><option>卡住或闪退</option><option>没有测试</option></select></label>
+<p class="hint">从点「结束训练」开始计时。看到组次和重量记一次，看到这段录像的结果再记一次。已经出结果就填 0。</p>
+<div class="row">
+<label>看到训练报告（秒）<input id="delay" type="number" inputmode="decimal" min="0" max="86400" step="any" placeholder="没测就留空" disabled></label>
+<label>看到录像结果（秒）<input id="video" type="number" inputmode="decimal" min="0" max="86400" step="any" placeholder="没测就留空" disabled></label>
+</div>
+<label>重开 App，检查同一组<select id="saved" required><option value="">选择复查结果</option><option>次数、重量和组数都正确</option><option>多记或重复记组</option><option>漏记或记录变化</option><option>没有测试</option></select></label>
+<button type="submit" class="primary">记下这一段</button>
+<p id="error" role="alert"></p>
+<p id="note" role="status"></p>
+</fieldset>
+</form>
+<section aria-label="试练记录">
+<h2>这轮试练</h2>
+<p id="result">还没录入实测结果。</p>
+<small>这里只汇总这轮样本。中断、跟错人和失败会单列，不能用完整片段的结果代表所有情况。</small>
+<ul id="list"></ul>
+<div id="actions" hidden>
+<div class="row"><button id="export">生成反馈文字</button><button id="clear">清空这轮记录</button></div>
+<div id="output" hidden><label for="feedback">核对后，复制给开发人员</label><textarea id="feedback" readonly></textarea><button id="copy">复制反馈</button></div>
+</div>
+</section>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const key = "fitness.qa.trial.v1";
+const fields = ["model","os","build","exercise","source","scene","state","actual","auto","report","delay","video","saved"];
+const numeric = ["actual","auto","delay","video"];
+const choice = (name, i) => $(name).options[i].text;
+const selected = (name, i) => $(name).selectedIndex === i;
+const complete = row => row.state === choice("state",1);
+const fmt = x => x === null ? "未测" : String(x);
+for (const model of ["iPhone 17","iPhone 17 Pro","iPhone 17 Pro Max","iPhone Air","iPhone 16 系列","iPhone 15 系列","iPhone 14 系列","iPhone 13 系列","iPhone 12 系列","iPhone SE","其他 iPhone"]) $("model").add(new Option(model));
+function update() {
+  const full = selected("state",1);
+  $("actual").required = $("auto").required = full;
+  $("actual").disabled = selected("state",5);
+  $("auto").disabled = $("video").disabled = !full;
+  $("delay").disabled = !selected("report",1);
+  numeric.forEach(id => { if ($(id).disabled) $(id).value=""; });
+}
+const validRow = row => row && fields.every(id => {
+  const value = row[id];
+  const el = $(id);
+  if (el.options) return value && Array.from(el.options).some(opt => opt.value === value);
+  if (el.pattern) return typeof value === "string" && new RegExp("^(?:"+el.pattern+")$").test(value);
+  if (value === null) return !complete(row) || !["actual","auto"].includes(id);
+  return Number.isFinite(value) && value >= 0 && value <= Number(el.max) && (el.step === "any" || Number.isInteger(value));
+});
+let rows = [];
+function memoryWarning() {
+  $("memory").textContent = "当前浏览器无法保存记录。关闭页面前请复制反馈文字，不含照片和录像。";
+}
+try {
+  const stored = JSON.parse(localStorage.getItem(key) || "[]");
+  if (Array.isArray(stored)) rows = stored.filter(validRow);
+} catch { memoryWarning(); }
+function keep() {
+  try {
+    if (rows.length) localStorage.setItem(key,JSON.stringify(rows)); else localStorage.removeItem(key);
+  } catch { memoryWarning(); }
+  render();
+}
+function summary() {
+  if (!rows.length) return "还没录入实测结果。";
+  const done = rows.filter(complete);
+  const exact = done.filter(r => r.actual === r.auto).length;
+  const count = (id,i) => rows.filter(r => r[id] === choice(id,i)).length;
+  const checks = (title,failures,skipped) => {
+    const tested = rows.length-skipped;
+    if (!tested) return title+"未测（"+skipped+" 段）";
+    return title+"异常 "+failures+"/"+tested+" 段"+(skipped ? " · 未测 "+skipped+" 段" : "");
+  };
+  const times = (id,title) => {
+    const values = rows.map(r=>r[id]).filter(Number.isFinite).sort((a,b)=>a-b);
+    if (!values.length) return title+"未计时";
+    const mid = Math.floor(values.length/2);
+    const median = (values[mid]+values[values.length-1-mid])/2;
+    return title+"中位数 "+Number(median.toFixed(2))+" 秒（"+values.length+" 段）";
+  };
+  return ["实测 "+rows.length+" 段，跟对本人且计数完成 "+done.length+" 段"+(done.length ? "\n其中次数完全一致 "+exact+" 段" : ""),
+    "中断 "+count("state",2)+" 段 · 跟错人 "+count("state",3)+" 段",
+    "分析失败 "+count("state",4)+" 段 · 无法开拍或导入 "+count("state",5)+" 段",
+    checks("报告",count("report",2),count("report",3)),
+    checks("重启后记组",count("saved",2)+count("saved",3),count("saved",4)),
+    times("delay","报告等待"),times("video","录像等待")].join("\n");
+}
+function label(r) {
+  return r.exercise+" · "+r.scene+" · "+r.state+(complete(r) ? "（实做 "+r.actual+" 次，识别 "+r.auto+" 次）" : "");
+}
+function render() {
+  $("list").replaceChildren();
+  $("result").textContent = summary();
+  $("actions").hidden = !rows.length;
+  $("output").hidden = true;
+  $("feedback").value = "";
+  rows.forEach((r,i) => {
+    const li = document.createElement("li"), b=document.createElement("button"), text=document.createElement("span");
+    text.textContent = label(r);
+    if (r.state === choice("state",3)) text.className = "alert";
+    const more=document.createElement("small");
+    more.textContent = r.model+" · 构建 "+r.build+" · "+r.source;
+    text.append(more);
+    b.textContent="移除";
+    b.setAttribute("aria-label","移除第 "+(i+1)+" 段");
+    b.onclick = () => { rows.splice(i,1); keep(); $("note").textContent="已移除这一段。"; };
+    li.append(text,b); $("list").append(li);
+  });
+}
+function feedback() {
+  return ["健身日历 · iPhone 试练反馈",summary(),...rows.map((r,i)=>[
+    (i+1)+". "+r.model+" · iOS "+r.os+" · 构建 "+r.build+" · "+r.source,
+    label(r)+(complete(r) || r.actual===null ? "" : " · 实做 "+r.actual+" 次"),
+    "报告 "+r.report+" · 报告等待（秒）"+fmt(r.delay)+" · 录像等待（秒）"+fmt(r.video),
+    "重启复查 "+r.saved].join("\n"))].join("\n\n");
+}
+for(const id of ["state","report"]) $(id).addEventListener("change",update);
+$("trial").onsubmit = event => {
+  event.preventDefault();
+  const row = Object.fromEntries(fields.map(id => {
+    const el=$(id);
+    return [id,numeric.includes(id) ? (el.disabled || el.value==="" ? null : el.valueAsNumber) : el.value];
+  }));
+  if (!validRow(row)) { $("error").textContent="请检查机型、系统版本和实际次数。"; return; }
+  rows.push(row); keep();
+  $("error").textContent="";
+  $("note").textContent="已记下第 "+rows.length+" 段。下一段可沿用机型和动作。";
+  ["state","report","saved",...numeric].forEach(id => $(id).value="");
+  update();
+};
+$("clear").onclick = () => {
+  if (confirm("清空这轮实测记录？清空后无法恢复。")) { rows=[]; keep(); $("note").textContent="已清空这轮记录。"; }
+};
+$("export").onclick = () => {
+  const field = $("feedback");
+  field.value=feedback();
+  $("copy").textContent="复制反馈";
+  $("output").hidden=false;
+  field.focus();
+  field.setSelectionRange(0,0);
+  field.scrollTop=0;
+};
+$("copy").onclick = async () => {
+  const field = $("feedback"), text = field.value;
+  try {
+    await navigator.clipboard.writeText(text);
+    if (field.value===text) $("copy").textContent="已复制";
+  } catch {
+    if (field.value!==text) return;
+    field.focus(); field.select(); $("copy").textContent="已选中，请手动复制";
+  }
+};
+update(); render();
+</script>
+</body></html>

@@ -1,27 +1,112 @@
 <!doctype html>
 <html lang="zh-CN">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>健身日历隐私政策</title>
-<style>
-  :root { color-scheme: light dark; }
-  body { margin: 3rem auto; max-width: 44rem; padding: 0 1.25rem; font: 1rem/1.7 system-ui,sans-serif; }
-  h1,h2 { line-height: 1.35; }
-</style>
-<main>
-  <h1>健身日历隐私政策</h1>
-  <p>运营者 {{运营者名称}}　·　生效日 {{生效日期}}</p>
-  <h2>本机资料</h2>
-  <p>身高、体重、训练目标和饮食偏好用于编排训练与推荐餐食。训练计划、训练记录、实际用餐记录、录像和本机手记保存在 App 私有目录，并排除在 iCloud 备份之外。Apple Vision 和 Core ML 在设备上分析你点选的训练者，原始录像仍会保留镜头拍到的其他人。</p>
-  <h2>相机、相册和拍摄设备</h2>
-  <p>相机用于扫码、取景和静音录像。运动传感器用于判断手机是否摆正。通过系统相册选图时，App 保存选中照片的缩小副本。你可在系统设置中管理相机与本地网络权限。</p>
-  <p>扫码连接合作工位或个人拍摄设备时，服务使用登录身份、临时连接凭证和网络协商信息建立连接。录像画面经本地网络在设备之间传输，保存由你确认。你可主动结束连接，失效的连接信息随工位轮询或后续清理移除。</p>
-  <h2>社区和分享</h2>
-  <p>社区使用 ChatGPT 登录，借助 ChatGPT Sites 托管服务保存社区账号标识及你发表的昵称、图文、评论和主动附上的训练卡。这些内容供有访问权限的用户浏览。点赞、举报和屏蔽记录用于社区功能与内容管理。通过系统分享面板分享时，由你选择接收方。</p>
-  <h2>外卖链接</h2>
-  <p>打开餐品链接会进入外卖平台或商家页面。配送地址、定位权限、订单和支付由你在相应服务中管理。</p>
-  <h2>保留和删除</h2>
-  <p>本机资料保留至你删除它们、清空资料或卸载 App。你可以在训练历史、录像库和本机手记逐项删除，或在「我的 → 隐私与本机数据」清空本机训练资料。在同一页面选择「打开社区数据」，可删除与当前登录身份关联的社区内容及互动记录。ChatGPT 账号本身由 ChatGPT 管理。</p>
-  <p>如需咨询数据处理、撤回授权或请求删除，请<a href="support.html">联系健身日历支持</a>。</p>
-</main>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>健身日历隐私政策</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg:#faf8f1; --ink:#22271d; --muted:#535b4d; --link:#345d29;
+      --line:#d4d5c7; --paper:#eee9d9; --pen:#526b3b;
+      font: 100%/1.78 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+    }
+    @media (prefers-color-scheme:dark) {
+      :root {
+        --bg:#151613; --ink:#f5f4ed; --muted:#bdc4b4; --link:#d1ee8e;
+        --line:#43483c; --paper:#24281e; --pen:#c6e184;
+      }
+    }
+    * { box-sizing:border-box }
+    body { background:var(--bg); color:var(--ink); max-width:43rem; margin:0 auto; padding:0 clamp(1rem,5vw,2rem); overflow-wrap:anywhere }
+    header,footer { display:flex; gap:.25rem 1rem; align-items:center; justify-content:space-between; flex-wrap:wrap; padding-block:1rem; }
+    header { border-bottom:1px solid var(--line) }
+    footer { border-top:1px solid var(--line); margin-top:2rem; padding-bottom:calc(1.5rem + env(safe-area-inset-bottom)) }
+    header strong { display:inline-flex; align-items:center; gap:.55rem }
+    header svg { width:1.95rem; height:1.95rem; flex:none }
+    a { color:var(--link); text-decoration-thickness:.08em; text-underline-offset:.22em }
+    header a,footer a,nav a,.email { display:inline-flex; min-height:44px; align-items:center; max-width:100%; }
+    a:focus-visible,summary:focus-visible { outline:3px solid var(--link); outline-offset:3px; border-radius:3px }
+    h1,h2,summary { line-height:1.45; text-wrap:pretty }
+    h1 { margin:1.6rem 0 .4rem; font-size:clamp(1.75rem,5vw,2.15rem) }
+    h2 { font-size:1.22rem; margin:1.85rem 0 .6rem; scroll-margin-top:1rem }
+    p { margin:.55rem 0; }
+    .meta,footer { color:var(--muted); font-size:.93rem }
+    .meta { display:flex; flex-wrap:wrap; gap:.25rem 1.5rem; margin:0 0 1.3rem }
+    .paper { margin:1.25rem 0; padding:.9rem 1.1rem; border-radius:.25rem .9rem .9rem .25rem; border-inline-start:3px solid var(--pen); background:var(--paper) }
+    .paper h2 { margin:0; font-size:1.1rem }
+    .paper p:first-child { margin-top:0 }
+    .paper p:last-child { margin-bottom:0 }
+    @media print {
+      :root { --ink:#000; --link:#000; --bg:white; --muted:#333; --line:#aaa; --paper:white }
+      header,footer,nav { display:none }
+      h2,summary { break-after:avoid }
+      details { break-inside:avoid }
+    }
+    nav { display:flex; flex-wrap:wrap; gap:0 1.25rem; padding-bottom:.6rem; border-bottom:1px solid var(--line) }
+    ul { padding-inline-start:1.2rem }
+    li { margin:.5rem 0 }
+    li::marker { color:var(--pen) }
+  </style>
+</head>
+<body id="top">
+  <header>
+    <strong>
+      <svg viewBox="0 0 38 38" aria-hidden="true" focusable="false">
+        <rect x="1" y="1" width="36" height="36" rx="11" fill="#252c20"/>
+        <path d="M8 15.5Q16 14.5 30 14.6M14 8l-.5 4M24 8v3M23 20c-3-2.6-10-.3-10 4.2s7 5.8 10.7 1.8q2.5-3.4-.7-6" fill="none" stroke="#d6f873" stroke-linecap="round" stroke-width="2.2"/>
+      </svg>
+      健身日历
+    </strong>
+    <a href="support.html">联系支持</a>
+  </header>
+  <main>
+    <h1>隐私政策</h1>
+    <p class="meta"><span>运营者　{{运营者名称}}</span><span>生效日　{{生效日期}}</span></p>
+    <div class="paper">
+      <p>你用 iPhone 记下的训练、原始录像和本机手记保存在这台设备上。录像分析在设备上完成。扫码连接摄像头、访问社区或打开外卖链接时，会用到相应的网络服务。</p>
+    </div>
+    <nav aria-label="隐私政策目录">
+      <a href="#device">本机资料</a>
+      <a href="#camera">拍摄与扫码</a>
+      <a href="#community">社区和分享</a>
+      <a href="#food">点餐</a>
+      <a href="#manage">保留与删除</a>
+    </nav>
+
+    <h2 id="device">本机保存哪些资料</h2>
+    <p>身高、体重、训练目标、训练经验、可用器械和时间用于安排训练。饮食偏好、高碳日、预算和已记录的用餐情况用于推荐餐食。</p>
+    <p>你的资料、计划、训练和用餐记录、录像与分析结果、本机手记和照片副本保存在 App 私有目录。健身日历将此目录排除在 iCloud 备份之外。换机或删除 App 前，请先确认需要保留的内容。</p>
+
+    <h2 id="camera">拍摄、选人和扫码连接</h2>
+    <p><strong>使用手机拍摄时，</strong>相机用于扫码、取景和静音录像。运动传感器帮助判断手机是否摆正。从「文件」导入录像时，App 只保留视频轨道，生成无声副本。原文件仍在你选择它的位置。</p>
+    <p><strong>分析录像时，</strong>Apple Vision 和 Core ML 在本机识别动作。点选训练者用于确定计数对象，画面里的旁人仍然可见。拍摄前请调整机位，尽量只拍到自己。</p>
+    <p><strong>连接工位或自购设备时，</strong>设备和手机使用同一个可互访的 Wi-Fi。配对服务使用登录账号标识、一次性连接码、临时连接凭证及网络连接信息来建立和维持连接。摄像头画面通过本地网络在设备之间传输。点「保存到健身日历」后，录像才会存入 App。</p>
+    <p>二维码和连接链接只供本次配对，请勿转发。离开前点「退出工位」。服务会在收到断开请求或检测到连接超时后解除配对，失效的连接信息会在工位刷新或下次启用工位时清理。</p>
+
+    <h2 id="community">写手记、发到社区和系统分享</h2>
+    <p><strong>保存到本机。</strong>从系统相册选图时，App 生成缩小的照片副本，保存手记时一并写入本机。你从训练报告写心得时，手记会附上这次训练的训练卡。</p>
+    <p><strong>发到社区。</strong>社区使用 ChatGPT 登录，由 ChatGPT Sites 托管。你在社区编辑器打开待发布手记时，编辑器会读取这条手记的文字、照片和已有训练卡摘要。发布前可调整文字、移除照片，并选择是否附上训练卡。训练录像不会自动附上。</p>
+    <p>你提交后，社区服务会将账号标识与你发布的昵称、话题、图文、所选训练卡摘要及评论关联。已发布的内容对有社区访问权限的用户可见。点赞、举报和屏蔽记录用于显示互动和管理内容。审核人员可查看待审或被举报的内容。</p>
+    <p><strong>系统分享。</strong>分享面板会带上这条手记已有的文字、照片和训练卡摘要。请先核对内容，再选择接收方。对方保存的副本由对方管理。</p>
+
+    <h2 id="food">打开外卖链接</h2>
+    <p>你选择的用餐城市和自行添加的店铺名称、链接会保存在本机。点餐时会跳转至外卖平台或商家页面。请在相应服务中管理定位权限、配送地址、订单和支付。</p>
+
+    <h2 id="manage">保留、撤回授权与删除</h2>
+    <p>你可以在 iPhone 系统设置中管理相机和本地网络等权限。关闭权限会影响相关功能，之前保存的内容仍需单独删除。</p>
+    <ul>
+      <li><strong>训练和录像。</strong>在「我的 → 训练历史」删除一次训练时，可选择保留或删除关联录像。相关训练卡会从本机手记中移除，文字和照片会保留。也可从「今天」右上角的相机进入「本机录像」，逐段删除。</li>
+      <li><strong>本机手记。</strong>在「社区 → 本机手记」打开心得右上角的菜单，点「删除心得」。已发到社区的笔记需单独撤下。</li>
+      <li><strong>全部本机资料。</strong>本机资料会保留到你删除相关内容、在「我的 → 隐私与本机数据」选择「清空本机训练数据」，或从设备删除 App。清空会同时重置计划、身体资料和饮食偏好。</li>
+      <li><strong>社区记录。</strong>可在社区撤下自己的笔记或删除评论。要一次删除当前账号发布的笔记、图片、评论，以及点赞、举报和屏蔽记录，进入「我的 → 隐私与本机数据 → 打开社区数据」，选择「删除社区数据」并确认。此操作不会删除本机资料或 ChatGPT 账号。ChatGPT 账号由其账号设置管理。</li>
+    </ul>
+    <p>如需了解资料的使用方式、撤回授权或请求删除，请<a href="support.html">联系健身日历支持</a>。</p>
+  </main>
+  <footer>
+    <a href="support.html">健身日历支持</a>
+    <a href="#top">回到顶部</a>
+  </footer>
+</body>
 </html>
