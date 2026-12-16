@@ -105,6 +105,14 @@ struct StationBrowser: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
             if (error as NSError).code != NSURLErrorCancelled { problem("工位页面未能打开。请检查网络或用 Safari 打开连接。") }
         }
+        static let disconnected = "工位画面已断开。请点「退出工位」，再扫描设备上的新二维码。"
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            // An invitation is one-use. Never replay it or reopen a live camera
+            // after a process exit. Let the trainee claim a fresh code instead.
+            stop()
+            problem(Self.disconnected)
+        }
         func stop() {
             active?.cancel { _ in }
             clear()

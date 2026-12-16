@@ -48,8 +48,12 @@ final class ExternalRecordingTests: XCTestCase {
         XCTAssertFalse(audio.isEmpty)
         var sent: XCTestExpectation?
         var received: URL?
+        var startupError: String?
         let delegate = StationBrowser.Coordinator(received: { url in received = url; sent?.fulfill() },
-                                                  problem: { XCTFail($0); sent?.fulfill() })
+                                                  problem: { message in
+            if let sent { XCTFail(message); sent.fulfill() }
+            else { startupError = message }
+        })
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive || $0.activationState == .foregroundInactive })
         let originalWindow = scene.keyWindow
@@ -77,16 +81,27 @@ final class ExternalRecordingTests: XCTestCase {
         """
         web.loadSimulatedRequest(URLRequest(url: url), responseHTML: html)
         let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: .seconds(45))
+        var deadline = clock.now.advanced(by: .seconds(60))
         var ready: Bool?
+        var restaged = false
         while clock.now < deadline {
+            if let issue = startupError {
+                // A cold simulator can kill its first WebKit process. Recreate only
+                // the in-memory fixture, once, before any user action or download.
+                guard !restaged, issue == StationBrowser.Coordinator.disconnected else { XCTFail(issue); return }
+                restaged = true
+                startupError = nil
+                web.loadSimulatedRequest(URLRequest(url: url), responseHTML: html)
+                deadline = clock.now.advanced(by: .seconds(60))
+            }
             if let value = try? await web.evaluateJavaScript("document.readyState === 'complete' && document.getElementById('clip')?.href.startsWith('blob:') === true"),
                value as? Bool == true {
                 ready = true; break
             }
             try await Task.sleep(for: .milliseconds(200))
         }
-        try XCTUnwrap(ready, "WebKit did not load the simulated camera page")
+        try XCTUnwrap(ready, startupError ?? "WebKit did not load the simulated camera page")
+        XCTAssertNil(startupError)
         let delivery = expectation(description: "WebKit delivers the recording from the first-party blob")
         sent = delivery
         _ = try await web.evaluateJavaScript("document.getElementById('clip').click(); true")
@@ -116,6 +131,21 @@ final class ExternalRecordingTests: XCTestCase {
         XCTAssertEqual(exportedTransform, originalTransform)
         let duration = try await saved.load(.duration).seconds
         XCTAssertEqual(duration, 1, accuracy: 0.1)
+    }
+
+    @MainActor
+    func testTerminatedStationPromptsForANewCodeWithoutReopeningTheCamera() {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        let web = WKWebView(frame: .zero, configuration: config)
+        var message: String?
+        let delegate = StationBrowser.Coordinator(received: { _ in XCTFail("Unexpected recording") },
+                                                  problem: { message = $0 })
+        delegate.webViewWebContentProcessDidTerminate(web)
+        XCTAssertTrue(message?.contains("退出工位") == true)
+        XCTAssertTrue(message?.contains("新二维码") == true)
+        XCTAssertNil(web.url)
+        XCTAssertFalse(web.isLoading)
     }
 
     func testCorruptRecordingIsRejectedAndOtherExerciseIsPlaybackOnly() async throws {
