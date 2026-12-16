@@ -112,10 +112,12 @@ final class ExternalRecordingTests: XCTestCase {
         let movie = try await ExternalRecording.silentMovie(from: downloaded)
         defer { try? FileManager.default.removeItem(at: movie) }
         XCTAssertFalse(store.saveClip(file: movie, station: ImportedExercise.bench.station, workoutID: UUID(), source: .gym))
-        XCTAssertTrue(store.saveClip(file: movie, station: ImportedExercise.bench.station, workoutID: draft.id, source: .gym))
+        let committed = try XCTUnwrap(store.saveImportedClip(file: movie, station: ImportedExercise.bench.station,
+                                                            workoutID: draft.id, source: .gym))
         let log = try XCTUnwrap(store.finishWorkout(draft.id))
         let restored = FitnessStore(stateURL: root.appending(path: "state.json"))
         let clip = try XCTUnwrap(restored.clips.first)
+        XCTAssertEqual(clip.id, committed.id)
         XCTAssertEqual(clip.source, .gym)
         XCTAssertTrue(clip.canAnalyze)
         XCTAssertEqual(clip.workoutID, log.id)
@@ -131,6 +133,48 @@ final class ExternalRecordingTests: XCTestCase {
         XCTAssertEqual(exportedTransform, originalTransform)
         let duration = try await saved.load(.duration).seconds
         XCTAssertEqual(duration, 1, accuracy: 0.1)
+    }
+
+    @MainActor
+    func testLateImportDoesNotMoveToAnotherWorkoutOrReplaceAnotherRecording() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let state = root.appending(path: "state.json")
+        let store = FitnessStore(stateURL: state)
+        let old = try XCTUnwrap(store.openWorkout(TrainingSession(name: "上一次"), withinPlan: false))
+        let input = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "camera-import", withExtension: "mp4"))
+        let staged = try await ExternalRecording.silentMovie(from: input)
+        defer { try? FileManager.default.removeItem(at: staged) }
+        let bytes = try Data(contentsOf: staged)
+        XCTAssertTrue(store.discardWorkout(old.id))
+        let active = try XCTUnwrap(store.openWorkout(TrainingSession(name: "下一次"), withinPlan: false))
+        XCTAssertNotEqual(old.id, active.id)
+        XCTAssertNil(store.saveImportedClip(file: staged, station: ImportedExercise.pushup.station,
+                                            workoutID: old.id, source: .owned))
+        XCTAssertTrue(store.clips.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: staged), bytes)
+
+        // An import started in the library stays there even if a draft exists at save time.
+        let library = try XCTUnwrap(store.saveImportedClip(file: staged, station: ImportedExercise.pushup.station,
+                                                          workoutID: nil, source: .owned))
+        XCTAssertNil(library.workoutID)
+        XCTAssertNil(library.pendingAnalysis)
+        XCTAssertNil(store.analyzingClip)
+        let next = try await ExternalRecording.silentMovie(from: input)
+        defer { try? FileManager.default.removeItem(at: next) }
+        let current = try XCTUnwrap(store.saveImportedClip(file: next, station: ImportedExercise.bench.station,
+                                                          workoutID: active.id, source: .gym))
+        XCTAssertNotEqual(current.id, library.id)
+        XCTAssertEqual(current.workoutID, active.id)
+        XCTAssertEqual(store.clips.map(\.id), [current.id, library.id])
+        XCTAssertNil(store.saveImportedClip(file: next, station: ImportedExercise.squat.station,
+                                            workoutID: active.id, source: .gym))
+        let restored = FitnessStore(stateURL: state)
+        XCTAssertEqual(restored.clips.map(\.id), [current.id, library.id])
+        XCTAssertEqual(try Data(contentsOf: restored.clipURL(library)), bytes)
+        XCTAssertEqual(restored.videoReport(for: active.id).items.map(\.id), [current.id])
+        XCTAssertNil(restored.clips.last?.workoutID)
+        XCTAssertTrue(restored.clips.allSatisfy { $0.pendingAnalysis == nil })
     }
 
     @MainActor

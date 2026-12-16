@@ -465,9 +465,15 @@ final class FitnessStore: ObservableObject {
     }
 
     func saveClip(file: URL, station: String, workoutID: UUID?, source: CaptureSource = .phone) -> Bool {
+        saveImportedClip(file: file, station: station, workoutID: workoutID, source: source) != nil
+    }
+
+    // Return the exact, committed recording so callers can present it after a
+    // file picker or station disappears, even if a different clip saves next.
+    func saveImportedClip(file: URL, station: String, workoutID: UUID?, source: CaptureSource) -> TrainingClip? {
         if source != .phone, let workoutID, data.workoutDraft?.id != workoutID {
             storageError = "这次训练已结束。请从录像库入口重新保存这段录像。"
-            return false
+            return nil
         }
         let clip = TrainingClip(station: station, workoutID: workoutID, source: source)
         let destination = clipURL(clip)
@@ -478,11 +484,11 @@ final class FitnessStore: ObservableObject {
         } catch {
             try? FileManager.default.removeItem(at: destination)
             storageError = "训练录像保存失败，请检查本机可用空间。"
-            return false
+            return nil
         }
-        if mutate({ $0.clips = [clip] + ($0.clips ?? []) }) { return true }
+        if mutate({ $0.clips = [clip] + ($0.clips ?? []) }) { return clip }
         try? FileManager.default.removeItem(at: destination)
-        return false
+        return nil
     }
 
     func removeClip(_ clip: TrainingClip) {
@@ -585,8 +591,11 @@ final class FitnessStore: ObservableObject {
 
     @discardableResult
     func enqueueAnalysis(for id: UUID, selection: ClipAnalysisSelection) -> Bool {
+        // The queue in memory can be empty after a relaunch or memory warning.
+        // Only cancellation may discard a saved subject before the job resumes.
         guard analyzingClip != id, queuedAnalysisPosition(for: id) == nil,
               let index = clips.firstIndex(where: { $0.id == id && $0.canAnalyze }),
+              clips[index].pendingAnalysis == nil,
               selection.resumeAfter == nil || clips[index].review?.acceptsContinuation(selection) == true,
               mutate({
                   $0.clips?[index].pendingAnalysis = selection

@@ -175,7 +175,18 @@ final class PhoneCamera: ObservableObject {
         await open()
     }
 
+    var previewGeneration: UUID { lifecycle.generation }
+
+    // Called synchronously after persistence, before record() decides whether
+    // to reopen. A background stop or interruption invalidates this request.
+    func stopForSelection(from generation: UUID) -> Bool {
+        guard state == .saving, lifecycle.accepts(generation) else { return false }
+        close()
+        return true
+    }
+
     func close() {
+        guard lifecycle.intent != .closed else { return }
         lifecycle.close()
         resetMeasurements()
         stop()

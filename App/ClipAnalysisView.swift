@@ -210,10 +210,12 @@ struct ClipCountEditor: View {
     @Environment(\.dismiss) private var dismiss
     let clip: TrainingClip
     let number: Int?
+    let showsPlayback: Bool
     @State private var enteredCount: String
     @State private var issue: String?
 
-    init(clip: TrainingClip, suggestion: Int?, number: Int? = nil) {
+    init(clip: TrainingClip, suggestion: Int?, number: Int? = nil, showsPlayback: Bool = false) {
+        self.showsPlayback = showsPlayback || number != nil
         self.clip = clip
         self.number = number
         _enteredCount = State(initialValue: (clip.confirmedRepetitions ?? suggestion).map { String($0) } ?? "")
@@ -222,8 +224,8 @@ struct ClipCountEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                if let number {
-                    Section("第 \(number) 段 · \(clip.station)") {
+                if showsPlayback {
+                    Section(number.map { "第 \($0) 段 · \(clip.station)" } ?? clip.station) {
                         NavigationLink("回看整段录像") { ClipPlayer(url: store.clipURL(clip), startTime: 0) }
                     }
                 }

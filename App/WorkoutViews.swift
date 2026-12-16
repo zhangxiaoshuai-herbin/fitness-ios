@@ -652,9 +652,9 @@ struct CaptureView: View {
             ForEach(CaptureSource.allCases) { source in
                 NavigationLink {
                     if source == .phone {
-                        PhoneCaptureView(workoutID: workoutID, suggestedStation: suggestedExercise?.cameraStation)
+                        PhoneCaptureView(workoutID: workoutID, suggestedStation: suggestedExercise?.cameraStation) { dismiss() }
                     } else {
-                        ExternalCaptureView(source: source, workoutID: workoutID, suggestedExercise: suggestedExercise)
+                        ExternalCaptureView(source: source, workoutID: workoutID, suggestedExercise: suggestedExercise) { dismiss() }
                     }
                 } label: {
                     Panel {

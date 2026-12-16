@@ -553,6 +553,83 @@ final class TrainingFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testSavedPhoneSetsAndImportedMovieOpenSelectionWithoutCountingForMe() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
+        app.launchEnvironment["FITNESS_UI_TEST_CAPTURE_SAVE"] = "1"
+        app.launch()
+        skipWelcome(in: app)
+        app.tabBars.buttons["训练"].tap()
+        app.buttons["training.openWorkout"].tap()
+
+        func open(_ source: String) {
+            let capture = app.buttons["选择拍摄方式"]
+            XCTAssertTrue(capture.waitForExistence(timeout: 12))
+            if !capture.isHittable { app.swipeUp() }
+            waitForVisibleAction(capture)
+            capture.tap()
+            let button = app.buttons["capture.source." + source]
+            waitForVisibleAction(button)
+            button.tap()
+        }
+        func review(_ button: XCUIElement) {
+            waitForVisibleAction(button)
+            button.tap()
+            XCTAssertTrue(app.navigationBars["点选自己"].waitForExistence(timeout: 20))
+            XCTAssertTrue(app.staticTexts["clip.attached"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["clip.range"].waitForExistence(timeout: 12))
+            XCTAssertFalse(app.buttons["clip.analyzeSelected"].exists)
+            XCTAssertFalse(app.buttons["capture.review"].exists)
+        }
+        let save = app.buttons["capture.fixture"]
+        open("手机三脚架")
+        review(save)
+        let next = app.buttons["capture.next"]
+        waitForVisibleAction(next)
+        next.tap()
+        review(save)
+        let done = app.buttons["capture.done"]
+        waitForVisibleAction(done)
+        XCTAssertEqual(done.label, "稍后再选")
+        done.tap()
+        XCTAssertTrue(app.navigationBars["训练中"].waitForExistence(timeout: 12))
+        open("自购设备")
+        review(app.buttons["capture.importFixture"])
+        let manual = app.buttons["capture.manual"]
+        XCTAssertTrue(manual.waitForExistence(timeout: 12))
+        if !app.images["clip.startPreview"].waitForExistence(timeout: 4) {
+            XCTAssertTrue(app.buttons["pose.person.1"].exists || app.buttons["clip.retryFrame"].exists ||
+                          app.descendants(matching: .any)["clip.startPreview"].exists)
+        }
+        attachPreview("录像保存后选人", in: app)
+        if !manual.isHittable { app.swipeUp() }
+        waitForVisibleAction(manual)
+        manual.tap()
+        XCTAssertTrue(app.textFields["实际完成次数"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["回看整段录像"].exists)
+        app.navigationBars["核对录像次数"].buttons["取消"].tap()
+        waitForVisibleAction(done)
+        done.tap()
+        XCTAssertTrue(app.navigationBars["训练中"].waitForExistence(timeout: 12))
+        app.terminate()
+        app.launch()
+        let status = app.staticTexts["today.progress"]
+        XCTAssertTrue(status.waitForExistence(timeout: 20))
+        // A workout with no sets shows only the saved-clip count, without
+        // a set summary. Verify the three pending selections in its report.
+        XCTAssertEqual(status.label, "已存 3 段录像")
+        app.buttons["workout.resume"].tap()
+        let finish = app.navigationBars.buttons["workout.finish"]
+        waitForVisibleAction(finish)
+        finish.tap()
+        let summary = app.staticTexts["report.videoSummary"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 15))
+        XCTAssertEqual(summary.label, "3 段待选人")
+        XCTAssertFalse(app.navigationBars["点选自己"].exists)
+    }
+
+    @MainActor
     func testExternalCameraSourcesOpenFromActiveWorkout() {
         continueAfterFailure = false
         let app = XCUIApplication()

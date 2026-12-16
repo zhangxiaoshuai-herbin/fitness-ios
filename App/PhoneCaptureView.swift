@@ -9,18 +9,38 @@ struct PhoneCaptureView: View {
     @StateObject private var camera = PhoneCamera()
     @State private var station: GymStation
     @State private var confirmed = false
-    @State private var savedClipID: UUID?
+    @State private var receipt: CaptureReceipt?
+    private let done: () -> Void
     private let initialWorkoutID: UUID?
     private var workoutID: UUID? { initialWorkoutID ?? store.data.workoutDraft?.id }
 
-    init(workoutID: UUID?, suggestedStation: GymStation?) {
+    init(workoutID: UUID?, suggestedStation: GymStation?, done: @escaping () -> Void) {
+        self.done = done
         initialWorkoutID = workoutID
         _station = State(initialValue: suggestedStation ?? .rack)
     }
 
     private var busy: Bool { camera.state == .recording || camera.state == .saving }
     var body: some View {
+        if let receipt, receipt.reviewing, let clip = receipt.recording(in: store.clips) {
+            SavedCaptureView(clip: clip, next: { self.receipt?.continueCapturing() }, done: done)
+                .id(clip.id)
+        } else {
+            capture
+        }
+    }
+
+    private var capture: some View {
         Screen {
+            #if DEBUG && targetEnvironment(simulator)
+            if let movie = CaptureReceipt.testMovie {
+                Button("保存深蹲样片") {
+                    guard let file = store.reservePhoneClip(station: GymStation.rack.rawValue, workoutID: workoutID) else { return }
+                    try? FileManager.default.copyItem(at: movie, to: file)
+                    Task { await finishRecording(file) { true } }
+                }.accessibilityIdentifier("capture.fixture")
+            }
+            #endif
             Picker("取景器械", selection: $station) {
                 ForEach(GymStation.allCases) { Text($0.rawValue).tag($0) }
             }.pickerStyle(.menu).disabled(busy)
@@ -67,20 +87,14 @@ struct PhoneCaptureView: View {
                         .disabled(!camera.level || !camera.outlineReady)
                     Button("开始录像") {
                         let name = station.rawValue
+                        let generation = camera.previewGeneration
                         camera.message = nil
                         camera.record {
                             let destination = store.reservePhoneClip(station: name, workoutID: workoutID)
-                            if destination != nil { savedClipID = nil }
+                            if destination != nil { receipt = nil }
                             return destination
                         } save: { file in
-                            if let clip = await store.finishPhoneClip(at: file) {
-                                camera.message = "已存入本机录像"
-                                savedClipID = clip.id
-                            } else if store.pendingPhoneClips(for: nil).contains(where: { store.clipURL($0) == file }) {
-                                camera.message = "录像还没存好。请到本机录像里尝试恢复。"
-                            } else {
-                                camera.message = "这次没录到可播放的画面，请重新拍摄。"
-                            }
+                            await finishRecording(file) { camera.stopForSelection(from: generation) }
                         }
                     }.buttonStyle(ActionButton()).disabled(!confirmed || !camera.level || !camera.outlineReady || camera.state != .ready)
                     Text("每段最多 3 分钟，静音录像保存在本机。")
@@ -91,7 +105,7 @@ struct PhoneCaptureView: View {
             if !busy, !store.pendingPhoneClips(for: workoutID).isEmpty {
                 NavigationLink("查看待保存录像") { ClipLibrary(workoutID: workoutID) }
             }
-            if !busy, let savedClipID, let clip = store.clips.first(where: { $0.id == savedClipID }) {
+            if !busy, let clip = receipt?.recording(in: store.clips) {
                 NavigationLink {
                     if clip.recordedExerciseName != nil { ClipAnalysisView(clip: clip) }
                     else { ClipPlayer(url: store.clipURL(clip)) }
@@ -123,9 +137,25 @@ struct PhoneCaptureView: View {
             if phase == .active { Task { await camera.resumeAfterInterruption() } }
         }
         .task(id: phase) {
+            #if DEBUG && targetEnvironment(simulator)
+            if CaptureReceipt.testMovie != nil { return }
+            #endif
             if phase == .active { await camera.open() }
             else { confirmed = false; camera.close() }
         }.onDisappear { camera.close() }
+    }
+
+    private func finishRecording(_ file: URL, stopPreview: () -> Bool) async {
+        if let clip = await store.finishPhoneClip(at: file) {
+            camera.message = "已存入本机录像"
+            let offer = clip.canOfferFirstAnalysis && stopPreview()
+            confirmed = false
+            receipt = CaptureReceipt(clip, offerSelection: offer)
+        } else if store.pendingPhoneClips(for: nil).contains(where: { store.clipURL($0) == file }) {
+            camera.message = "录像还没存好。请到本机录像里尝试恢复。"
+        } else {
+            camera.message = "这次没录到可播放的画面，请重新拍摄。"
+        }
     }
 }
 

@@ -17,68 +17,26 @@ struct ExternalCaptureView: View {
     @State private var processing = false
     @State private var status = ""
     @State private var browserProblem = ""
-    @State private var saved: TrainingClip?
+    @State private var receipt: CaptureReceipt?
+    private let done: () -> Void
 
-    init(source: CaptureSource, workoutID: UUID?, suggestedExercise: ImportedExercise?) {
+    init(source: CaptureSource, workoutID: UUID?, suggestedExercise: ImportedExercise?, done: @escaping () -> Void) {
+        self.done = done
         self.source = source
         initialWorkoutID = workoutID
         _exercise = State(initialValue: suggestedExercise ?? .other)
     }
 
     var body: some View {
-        Screen {
-            Panel {
-                Label(source == .gym ? "器械旁的工位" : "自己的拍摄设备", systemImage: "qrcode.viewfinder").font(.headline)
-                Text(source == .gym ? "将手机和器械旁的工位接入同一可互访的 Wi-Fi。" : "支持网页和摄像头的设备可显示连接码。将它与 iPhone 接入同一可互访的 Wi-Fi。")
-                Button(source == .gym ? "扫描工位二维码" : "扫描设备二维码") {
-                    Task { await startScan() }
-                }.buttonStyle(ActionButton())
-                HStack {
-                    Text("已复制设备链接？").font(.subheadline)
-                    Spacer()
-                    PasteButton(payloadType: String.self) { values in
-                        if let link = values.first, accept(link) { browsing = true }
-                    }
-                    .labelStyle(.titleAndIcon)
-                    .accessibilityLabel("粘贴设备链接")
-                    .accessibilityIdentifier("station.pasteInvitation")
-                }
-                if source == .owned {
-                    DisclosureGroup("设备怎样显示二维码？") {
-                        Text("在拍摄设备的浏览器打开设置页，登录试点账号，点「启用这台设备」并允许使用相机。屏幕出现二维码后，用这部 iPhone 扫描。")
-                        ShareLink(item: StationInvitation.setupURL) {
-                            Label("分享设备设置页", systemImage: "square.and.arrow.up")
-                        }
-                    }
-                }
-            }
-            Panel {
-                Text("已有录像").font(.headline)
-                Text(workoutID == nil ? "录像将存入本机录像库。" : "录像将附到本次训练，完成后可从训练报告回看。")
-                    .font(.footnote).foregroundStyle(Ink.muted)
-                exercisePicker
-                if source == .owned {
-                    Text("先在相机配套应用中把片段导出到 iPhone 的「文件」。推荐 MP4 或 MOV。")
-                } else {
-                    Text("录完点「保存到健身日历」。用 Safari 拍摄时，可先下载，再从「文件」导入。")
-                }
-                Button("从文件导入录像") { picking = true }.buttonStyle(ActionButton(prominent: false))
-            }
-            if processing { ProgressView("正在整理静音录像…") }
-            if !status.isEmpty { Text(status).font(.footnote).accessibilityLabel(status) }
-            if let saved, let current = store.clips.first(where: { $0.id == saved.id }) {
-                NavigationLink {
-                    if current.recordedExerciseName != nil { ClipAnalysisView(clip: current) }
-                    else { ClipPlayer(url: store.clipURL(current)) }
-                } label: {
-                    ChoiceRow(title: current.station, subtitle: store.analysisLabel(for: current), icon: "film")
-                }
-                ClipWorkoutLink(clip: current)
+        Group {
+            if !processing, !browsing, !scanning, !picking, let receipt, receipt.reviewing,
+               let clip = receipt.recording(in: store.clips) {
+                SavedCaptureView(clip: clip, next: { self.receipt?.continueCapturing() }, done: done)
+                    .id(clip.id)
+            } else {
+                importForm
             }
         }
-        .disabled(processing)
-        .navigationTitle(source.rawValue)
-        .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(processing)
         .interactiveDismissDisabled(processing)
         .sheet(isPresented: $scanning, onDismiss: {
@@ -139,6 +97,71 @@ struct ExternalCaptureView: View {
         }
     }
 
+    private var importForm: some View {
+        Screen {
+            #if DEBUG && targetEnvironment(simulator)
+            if let movie = CaptureReceipt.testMovie {
+                Button("导入深蹲样片") {
+                    exercise = .squat
+                    receive(movie, temporary: false)
+                }.accessibilityIdentifier("capture.importFixture")
+            }
+            #endif
+            Panel {
+                Label(source == .gym ? "器械旁的工位" : "自己的拍摄设备", systemImage: "qrcode.viewfinder").font(.headline)
+                Text(source == .gym ? "将手机和器械旁的工位接入同一可互访的 Wi-Fi。" : "支持网页和摄像头的设备可显示连接码。将它与 iPhone 接入同一可互访的 Wi-Fi。")
+                Button(source == .gym ? "扫描工位二维码" : "扫描设备二维码") {
+                    Task { await startScan() }
+                }.buttonStyle(ActionButton())
+                HStack {
+                    Text("已复制设备链接？").font(.subheadline)
+                    Spacer()
+                    PasteButton(payloadType: String.self) { values in
+                        if let link = values.first, accept(link) { browsing = true }
+                    }
+                    .labelStyle(.titleAndIcon)
+                    .accessibilityLabel("粘贴设备链接")
+                    .accessibilityIdentifier("station.pasteInvitation")
+                }
+                if source == .owned {
+                    DisclosureGroup("设备怎样显示二维码？") {
+                        Text("在拍摄设备的浏览器打开设置页，登录试点账号，点「启用这台设备」并允许使用相机。屏幕出现二维码后，用这部 iPhone 扫描。")
+                        ShareLink(item: StationInvitation.setupURL) {
+                            Label("分享设备设置页", systemImage: "square.and.arrow.up")
+                        }
+                    }
+                }
+            }
+            Panel {
+                Text("已有录像").font(.headline)
+                Text(workoutID == nil ? "录像将存入本机录像库。" : "录像将附到本次训练，完成后可从训练报告回看。")
+                    .font(.footnote).foregroundStyle(Ink.muted)
+                exercisePicker
+                if source == .owned {
+                    Text("先在相机配套应用中把片段导出到 iPhone 的「文件」。推荐 MP4 或 MOV。")
+                } else {
+                    Text("录完点「保存到健身日历」。用 Safari 拍摄时，可先下载，再从「文件」导入。")
+                }
+                Button("从文件导入录像") { picking = true }.buttonStyle(ActionButton(prominent: false))
+            }
+            if processing { ProgressView("正在整理静音录像…") }
+            if !status.isEmpty { Text(status).font(.footnote).accessibilityLabel(status) }
+            if let current = receipt?.recording(in: store.clips) {
+                NavigationLink {
+                    if current.recordedExerciseName != nil { ClipAnalysisView(clip: current) }
+                    else { ClipPlayer(url: store.clipURL(current)) }
+                } label: {
+                    ChoiceRow(title: current.station, subtitle: store.analysisLabel(for: current), icon: "film")
+                }
+                ClipWorkoutLink(clip: current)
+            }
+        }
+        .disabled(processing)
+        .navigationTitle(source.rawValue)
+        .navigationBarTitleDisplayMode(.inline)
+
+    }
+
     private var exercisePicker: some View {
         Picker("通用工位或导入录像的动作", selection: $exercise) {
             ForEach(ImportedExercise.allCases) { Text($0.rawValue).tag($0) }
@@ -167,7 +190,8 @@ struct ExternalCaptureView: View {
         }
         processing = true
         status = ""
-        saved = nil
+        receipt = nil
+        let destination = workoutID
         let station = (temporary ? invitation.flatMap { StationInvitation.exercise(in: $0) } ?? exercise : exercise).station
         Task { @MainActor in
             let scoped = !temporary && input.startAccessingSecurityScopedResource()
@@ -179,9 +203,9 @@ struct ExternalCaptureView: View {
             do {
                 let output = try await ExternalRecording.silentMovie(from: input)
                 defer { try? FileManager.default.removeItem(at: output) }
-                if store.saveClip(file: output, station: station, workoutID: workoutID, source: source) {
-                    saved = store.clips.first
-                    status = workoutID == nil ? "录像已存入本机录像库。" : "录像已保存到本次训练。"
+                if let clip = store.saveImportedClip(file: output, station: station, workoutID: destination, source: source) {
+                    receipt = CaptureReceipt(clip)
+                    status = destination == nil ? "录像已存入本机录像库。" : "录像已保存到本次训练。"
                     if temporary { browsing = false; browserProblem = "" }
                 } else {
                     status = store.storageError ?? "录像未能保存，请重试。"
