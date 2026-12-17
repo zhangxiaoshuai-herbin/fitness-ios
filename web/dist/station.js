@@ -41,9 +41,29 @@ const FitnessStation=(()=>{
     return null;
   }
   function stopPeer(s){
-    if(s.pc){s.pc.onconnectionstatechange=null;s.pc.close();s.pc=null;}
+    clearTimeout(s.turnTimer);
+    // End local video immediately. A direct stop signal lets the host turn
+    // its lens off without waiting for the next HTTP poll, even if release
+    // cannot reach the server. Never keep video alive for that signal.
     s.stream?.getTracks().forEach(track=>track.stop());
     s.stream=null;
+    const pc=s.pc;
+    if(!pc)return;
+    s.pc=null;
+    pc.onconnectionstatechange=null;
+    pc.ontrack=null;
+    const channel=s.stopChannel;
+    s.stopChannel=null;
+    if(channel?.readyState==='open'){
+      try{
+        channel.onclose=()=>pc.close();
+        channel.send('stop');
+        channel.close();
+        setTimeout(()=>pc.close(),400);
+        return;
+      }catch{}
+    }
+    pc.close();
   }
   function closeHost(message='工位已关闭'){
     const s=host;
@@ -61,11 +81,22 @@ const FitnessStation=(()=>{
     const status=byId('station-status');
     if(status)status.textContent=message;
   }
+  async function releaseViewer({id,lease}){
+    // Each release addresses only its own lease. A retry after a lost
+    // response cannot terminate the next trainee's turn.
+    try{await api('release',{id,lease},true);}
+    catch(error){
+      if(!error.permanent){
+        await wait(300);
+        await api('release',{id,lease},true).catch(()=>{});
+      }
+    }
+  }
   function closeViewer(){
     invitation=null;
     const s=viewer;
     viewer=null;
-    if(s){stopPeer(s);if(s.lease)api('release',{id:s.id,lease:s.lease},true).catch(()=>{});}
+    if(s){stopPeer(s);if(s.lease)releaseViewer(s);}
   }
   function showQR(s,ticket){
     const box=byId('station-code'), link=byId('station-link');
@@ -101,10 +132,18 @@ const FitnessStation=(()=>{
   async function answer(s,state){
     const pc=new RTCPeerConnection({iceServers:[]});
     s.pc=pc;
+    pc.ondatachannel=({channel})=>{
+      if(channel.label!=='station-release' || host!==s || s.pc!==pc){channel.close();return;}
+      const stop=()=>{
+        if(host===s && s.pc===pc)endLease(s,state.lease,'上一位的连接已结束。');
+      };
+      channel.onmessage=event=>{if(event.data==='stop')stop();};
+      channel.onclose=stop;
+    };
     pc.onconnectionstatechange=()=>{
       if(host!==s || s.pc!==pc)return;
       if(pc.connectionState==='connected')s.wasConnected=true;
-      if(pc.connectionState==='failed' || pc.connectionState==='closed'){
+      if(['failed','closed','disconnected'].includes(pc.connectionState)){
         endLease(s,state.lease,'上一位的画面已断开。');
       }
     };
@@ -144,7 +183,11 @@ const FitnessStation=(()=>{
           s.endingLease=null;
           s.claimedAt=Date.now();
           s.wasConnected=false;
-          if(s.lease)s.notice='';
+          if(s.lease){
+            s.notice='';
+            // A live heartbeat is not proof that someone is still training.
+            s.turnTimer=setTimeout(()=>endLease(s,state.lease,'本次连接已到时。'),330000);
+          }
         }
         showQR(s,state.ticket);
         const end=byId('station-end');
@@ -179,10 +222,12 @@ const FitnessStation=(()=>{
     try{
       const joined=await api('join',invitation);
       s.lease=joined.lease;
-      if(viewer!==s){await api('release',{id:s.id,lease:s.lease});throw new Error('连接已取消。');}
+      if(viewer!==s){releaseViewer(s);throw new Error('连接已取消。');}
       invitation=null;
       const pc=new RTCPeerConnection({iceServers:[]});s.pc=pc;
       pc.addTransceiver('video',{direction:'recvonly'});
+      // Older browsers can still use the HTTP release and expiry checks.
+      try{s.stopChannel=pc.createDataChannel('station-release');}catch{}
       pc.ontrack=e=>{s.stream=new MediaStream([e.track]);};
       const auth={id:s.id,lease:s.lease};
       await api('offer',{...auth,sdp:await describe(pc,await pc.createOffer())});
@@ -222,7 +267,7 @@ const FitnessStation=(()=>{
       '<div id="station-code" class="station-code"></div><p id="station-status" role="status">工位未启用</p>'+
       '<button class="button primary" id="station-end" hidden>结束本次连接并换码</button>'+
       '<button class="button primary" id="station-open">启用这台设备</button> <a id="station-link" class="button quiet" hidden>本次连接链接</a>'+
-      '<p class="muted">请保持设备亮屏。每个二维码限一人使用，空闲时每分钟更新。训练录像保存在训练者手机。</p></section>';
+      '<p class="muted">请保持设备亮屏。每次扫码拍一组，连接后 90 秒内开始。结束录像会关闭镜头并换码。录像只存到训练者手机。</p></section>';
   }
   function mount(){
     byId('station-preset').onchange=event=>{

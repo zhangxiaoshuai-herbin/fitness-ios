@@ -1,5 +1,6 @@
 from pathlib import Path
 import subprocess
+import time
 import os
 from playwright.sync_api import sync_playwright
 
@@ -27,6 +28,7 @@ bootstrap=r"""
   window.mockCamera={mode:'edges', dimensions:[640,480], deny:false};
   navigator.mediaDevices.getUserMedia=async () => {
     if(mockCamera.deny) throw new DOMException('Permission denied','NotAllowedError');
+    if(mockCamera.hold)await new Promise(resolve=>{mockCamera.resume=resolve;});
     const c=document.createElement('canvas');
     [c.width,c.height]=mockCamera.dimensions;
     const ctx=c.getContext('2d');
@@ -53,6 +55,106 @@ bootstrap=r"""
   };
 })();
 """
+def check_delayed_permission(host, trainee):
+    host.wait_for_function("!document.querySelector('#station-link').hidden")
+    invitation = host.locator('#station-link').get_attribute('href')
+    host.evaluate("mockCamera.hold=true;mockCamera.previous=mockCamera.stream")
+    trainee.goto(invitation)
+    trainee.get_by_role('button',name='确认连接工位').click()
+    host.wait_for_function("!!mockCamera.resume")
+    # Viewer leaves during device permission consent. A late video track must
+    # be immediately stopped, never attached to a subsequent invitation.
+    trainee.locator('#camera-back').click()
+    host.wait_for_function("(old)=>!document.querySelector('#station-link').hidden && document.querySelector('#station-link').href!==old",arg=invitation)
+    host.evaluate("mockCamera.hold=false;mockCamera.resume()")
+    host.wait_for_function("mockCamera.previous!==mockCamera.stream && mockCamera.stream.getVideoTracks()[0].readyState==='ended'")
+    assert host.locator('#station-link').is_visible()
+    assert not trainee.evaluate('FitnessStation.connected()')
+    print('PASS delayed permission after viewer left',flush=True)
+    trainee.context.close()
+
+
+def check_stop(host, trainee, scenario):
+    host.wait_for_function("!document.querySelector('#station-link').hidden")
+    invitation = host.locator('#station-link').get_attribute('href')
+    # Only the two long deadlines are accelerated. Keep real WebRTC, clocks,
+    # host networking and media encoding for the rest of the test.
+    if scenario in ('idle', 'limit'):
+        trainee.clock.install()
+    if scenario in ('limit', 'retry'):
+        # Older WebKit without a usable data channel still releases by HTTP.
+        trainee.add_init_script("RTCPeerConnection.prototype.createDataChannel=undefined")
+    trainee.goto(invitation)
+    assert '90 秒' in trainee.locator('#station-remaining').inner_text()
+    trainee.get_by_role('button',name='确认连接工位').click()
+    trainee.wait_for_function("document.querySelector('#live').videoWidth>0")
+    assert '还剩' in trainee.locator('#station-remaining').inner_text()
+    assert trainee.locator('#camera-download').is_hidden()
+    assert host.evaluate("mockCamera.stream.getVideoTracks()[0].readyState==='live'")
+    if scenario == 'idle':
+        trainee.clock.fast_forward(70000)
+        assert trainee.evaluate("FitnessStation.connected()")
+        started = time.monotonic()
+        trainee.clock.fast_forward(21000)
+    else:
+        viewport = trainee.locator('#camera-viewport')
+        viewport.scroll_into_view_if_needed()
+        rect = viewport.bounding_box()
+        for point in trainee.evaluate("FitnessEquipment.templates.find(t=>t.id==='legpress').anchors"):
+            trainee.mouse.click(rect['x']+point['x']*rect['width'],rect['y']+point['y']*rect['height'])
+        trainee.locator('#camera-record').click()
+        trainee.wait_for_timeout(1700)
+        assert trainee.locator('#camera-stop').is_visible()
+        assert '3 分钟' in trainee.locator('#station-remaining').inner_text()
+        if scenario == 'retry':
+            # No direct stop channel and the first release is lost.
+            trainee.route('**/api/station/release',lambda route:route.fulfill(status=503,json={}),times=1)
+            started = time.monotonic()
+            trainee.locator('#camera-stop').click()
+        elif scenario == 'normal':
+            # Losing the server release must not keep the camera on.
+            trainee.route('**/api/station/release',lambda route:route.fulfill(status=503,json={}))
+            started = time.monotonic()
+            trainee.locator('#camera-stop').click()
+        else:
+            trainee.clock.fast_forward(91000)
+            assert trainee.locator('#camera-stop').is_visible(), 'Preview limit cut the recording short'
+            started = time.monotonic()
+            trainee.clock.fast_forward(90000)
+    assert not trainee.evaluate("FitnessStation.connected() || document.querySelector('#live').srcObject !== null")
+    host.wait_for_function("mockCamera.stream.getVideoTracks()[0].readyState==='ended'",timeout=4500)
+    stop_ms = round((time.monotonic()-started)*1000)
+    assert trainee.get_by_role('button',name='请重新扫码').is_disabled()
+    assert trainee.locator('#camera-record').is_hidden()
+    host.wait_for_function("(old)=>!document.querySelector('#station-link').hidden && document.querySelector('#station-link').href!==old",arg=invitation,timeout=8000)
+    fresh_ms = round((time.monotonic()-started)*1000)
+    if scenario == 'idle':
+        assert '取景已满 90 秒' in trainee.locator('#camera-status').inner_text()
+        assert trainee.locator('#camera-download').is_hidden()
+    else:
+        trainee.wait_for_function("document.querySelector('#camera-status').textContent.includes('已保存')")
+        status = trainee.locator('#camera-status').inner_text()
+        assert '工位已断开' in status and ('录满 3 分钟' in status) == (scenario == 'limit')
+        # The native iPhone importer still needs this original in-page blob
+        # after the camera is down and a new QR has replaced the invitation.
+        download = trainee.locator('#camera-download')
+        assert download.is_visible() and download.get_attribute('href').startswith('blob:')
+        assert download.evaluate("""async a=>{
+            const clip = new Blob([await (await fetch(a.href)).blob()]);
+            if(!clip.size)return false;
+            const video=document.createElement('video');
+            video.muted=true;video.src=a.href;await video.play();
+            return await new Promise(resolve=>{
+                const finish=ok=>{video.pause();resolve(ok)};
+                video.ontimeupdate=()=>{if(video.currentTime>=0.6)finish(true)};
+                video.onerror=()=>finish(false);
+                setTimeout(()=>finish(false),5000);
+            });
+        }""")
+    print('PASS',scenario,'lens off',stop_ms,'ms, new code',fresh_ms,'ms',flush=True)
+    trainee.context.close()
+
+
 server = subprocess.Popen(['node','--input-type=module','-e',server_code],cwd=root,stdout=subprocess.PIPE,text=True)
 try:
     port=int(server.stdout.readline())
@@ -196,6 +298,9 @@ try:
         b.locator('.clip-linked').wait_for()
         assert b.evaluate('(id)=>data.logs.some(l=>l.id===id && l.sets===1 && l.total===9 && l.capturedClips===1)',second_id)
         assert a.evaluate('(id)=>data.logs.some(l=>l.id===id && l.sets===0 && l.capturedClips===1)',workout_id)
+        check_delayed_permission(host,page('delayed'))
+        for scenario in ('normal','idle','limit','retry'):
+            check_stop(host,page('trainee-'+scenario),scenario)
         host.locator('#station-open').click()
         for preset,expected in (('squat','rackSide'),('bench','bench'),('pulldown','pulldown'),('pushup','mat'),('','rack')):
             pick.select_option(preset)

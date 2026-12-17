@@ -6,6 +6,17 @@ const FitnessCamera = (() => {
   let stream = null, recorder = null, pending = false, request = 0;
   let gate, taps = [], timer, limit, lastVideo, hint = '', dimensions = '', interruption = '';
   let verdict = {ready:false, progress:0};
+  let previewTimer, previewEnd=0;
+  const stationPreviewMs=90000;
+  const finishStation='工位已断开。';
+  function clearPreviewLimit(){
+    clearTimeout(previewTimer);
+    previewEnd=0;
+  }
+  function expirePreview(){
+    if(!previewEnd || recorder)return;
+    close('取景已满 90 秒，工位已断开。准备好后请重新扫码。');
+  }
   const el = id => document.getElementById(id);
   const track = () => stream?.getVideoTracks()[0];
   const usable = () => track()?.readyState === 'live' && !track().muted && !document.hidden;
@@ -50,6 +61,7 @@ const FitnessCamera = (() => {
       '<div id="point-layer" aria-hidden="true"></div><div id="aim" hidden></div>'+
       '<span class="angle-tag">'+template.view+'</span><span class="capture-label" id="capture-label">虚线示意</span></div>'+
       '<p class="capture-status" id="camera-status" role="status"></p><progress id="capture-progress" max="1" value="0" aria-label="机位稳定度"></progress>'+
+      (state?.fitnessStationLink?'<p class="muted" id="station-remaining"></p>':'')+
       (general?'<label class="framing-confirm"><input type="checkbox" id="camera-confirm" disabled>已试做，确认动作全程在画面内</label>':'')+
       '<div id="camera-workout-choice" class="section-gap" hidden><label><input id="camera-attach" type="checkbox"> <span></span></label></div>'+
       '<div class="actions">'+button('打开摄像头','start-camera','primary','id="camera-start"')+
@@ -87,6 +99,15 @@ const FitnessCamera = (() => {
   function controls() {
     if (!openPage()) return;
     const recording = !!recorder;
+    const remaining=el('station-remaining');
+    if(remaining){
+      const seconds=Math.max(0,Math.ceil((previewEnd-performance.now())/1000));
+      const info=recording?'单段最长 3 分钟，停录后工位会自动换码。':
+        previewEnd?'取景还剩 '+seconds+' 秒，超时请重新扫码。':
+        FitnessStation.invited()?'每次扫码拍一组，连上后请在 90 秒内开始。':'';
+      remaining.hidden=!info;
+      if(remaining.textContent!==info)remaining.textContent=info;
+    }
     const capture = el('camera-record');
     const start = el('camera-start');
     const active=FitnessWorkout.id();
@@ -222,7 +243,7 @@ const FitnessCamera = (() => {
     const approval=el('camera-confirm');
     if(approval)approval.onchange=()=>{hint='';evaluate();};
     el('camera-record').onclick=record;
-    el('camera-stop').onclick=()=>{if(recorder?.state==='recording') recorder.stop();};
+    el('camera-stop').onclick=()=>finishRecording();
     if (stream) video.srcObject=stream;
     timer=setInterval(evaluate,180);
     paintPoints();
@@ -242,6 +263,10 @@ const FitnessCamera = (() => {
         :await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},aspectRatio:{ideal:4/3}},audio:false});
       if (seq!==request || !openPage()) { input.getTracks().forEach(t=>t.stop());return; }
       stream=input;
+      if(FitnessStation.connected()){
+        previewEnd=performance.now()+stationPreviewMs;
+        previewTimer=setTimeout(()=>{if(stream===input)expirePreview();},stationPreviewMs);
+      }
       const camera=track();
       camera.onended=()=>{if(stream===input) close(history.state?.fitnessStationLink?'工位连接已结束。再次使用请扫描新的二维码。':'摄像头已断开，请重新打开。');};
       camera.onmute=()=>{if(stream===input&&!recorder){reset(template===free?'画面断了，恢复后再确认一次取景。':'画面中断，请恢复后重新标记。');paintPoints();controls();}};
@@ -252,6 +277,7 @@ const FitnessCamera = (() => {
 
   function close(message='') {
     ++request; pending=false;
+    clearPreviewLimit();
     if (recorder?.state==='recording') {
       interruption=message||'已离开取景。';
       recorder.stop();
@@ -270,17 +296,32 @@ const FitnessCamera = (() => {
     close();
   }
 
+  function finishRecording(message=''){
+    if(recorder?.state!=='recording')return;
+    if(FitnessStation.connected()){
+      // stop() schedules the final blob. Preserve the download and workout
+      // captured by onstop, but release the live peer in this same click.
+      close(message+finishStation);
+    }else{
+      interruption=message;
+      recorder.stop();
+    }
+  }
+
   function record() {
+    if(previewEnd && performance.now()>=previewEnd){expirePreview();return;}
     if (!openPage() || recorder || !usable() || !window.MediaRecorder) return;
     evaluate();
     if (!verdict.ready || !confirmed() || lostWorkout() || taps.length!==template.anchors.length) return;
     try {
-      const active=new MediaRecorder(stream), chunks=[], recordingOwner=owner(), label=exercise?.name||template.name;
+      const input=stream, active=new MediaRecorder(input), chunks=[], recordingOwner=owner(), label=exercise?.name||template.name;
       const source=history.state?.fitnessStationLink??null;
       active.ondataavailable=e=>{if(e.data.size) chunks.push(e.data);};
       active.onstop=()=>{
         clearTimeout(limit);
-        const stopped=interruption;
+        // A browser may stop a recorder on its own (e.g. encoder failure).
+        if(source && stream===input && FitnessStation.connected())close(finishStation);
+        const stopped=interruption || (source?finishStation:'');
         interruption='';
         const type=active.mimeType||chunks[0]?.type||'video/webm';
         const clip=new Blob(chunks,{type});
@@ -306,11 +347,11 @@ const FitnessCamera = (() => {
         if (openPage()) { paintPoints();controls(); }
       };
       active.start(1000);
+      clearPreviewLimit();
       recorder=active;hint='';interruption='';
       limit=setTimeout(()=>{
         if(recorder===active && active.state==='recording'){
-          interruption='本段已录满 3 分钟。';
-          active.stop();
+          finishRecording('本段已录满 3 分钟。');
         }
       },180000);
       controls();
