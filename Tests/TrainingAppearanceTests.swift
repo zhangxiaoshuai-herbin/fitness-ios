@@ -180,13 +180,16 @@ final class TrainingAppearanceTests: XCTestCase {
         let reference = try XCTUnwrap(cue)
         XCTAssertNil(reference.match(in: pair))
         let preview = ClipPreviewReader(url: try movie("squat-observed").url, station: GymStation.rack.rawValue)
+        var observations = [String]()
         for time in [3.5, 3.75, 4.0, 6.5, 6.75] {
             let next = try await single.frame(time)
             guard next.people.count == 1 else { continue }
             let usable = try await preview.usablePeople(in: next)
             if await preview.confirmedPerson(reference, in: next, usable: usable) == 0 { return }
+            let second = try await single.frame(next.time + 0.20)
+            observations.append("t=\(next.time) dt=\(second.time - next.time) usable=\(usable.contains(0)) first=\(reference.match(in: next) == 0) second=\(reference.match(in: second) == 0) count=\(second.people.count)")
         }
-        XCTFail("未能从后续深蹲准备姿势重新找到同一件上衣和短裤")
+        XCTFail("未能从后续深蹲准备姿势重新找到同一件上衣和短裤 \(observations)")
     }
     #endif
 }
