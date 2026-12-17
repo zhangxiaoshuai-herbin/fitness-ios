@@ -127,6 +127,18 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 <label>本机用时（秒）<input id="processing" type="number" inputmode="decimal" min="0" max="86400" step="any" placeholder="如 6.5" disabled></label>
 </div>
 </details>
+<details id="replayCheck" hidden>
+<summary>回看和下次提醒（选填）</summary>
+<label>从报告点「两次对照」<select id="pairResult" disabled>
+<option value="">没试这项</option><option>第一次就看到两张画面</option><option>点了还停在报告页</option><option>画面未载入或只出现一张</option><option>打开了另一段录像</option><option>没有可对照的两次动作</option><option>符合条件但没有入口</option>
+</select></label>
+<label id="pairTiming" hidden>看到两张画面（秒）<input id="pairDelay" type="number" inputmode="decimal" min="0" max="86400" step="any" placeholder="没计时就留空" disabled></label>
+<p class="hint">从点「两次对照」开始计时。两张画面都显示时停表。中途退出或重试，按第一次的实际结果填写。仅整段跟踪完整、有两次以上有效往返、次数一致的录像可对照。斜轨腿举还需先核对。</p>
+<label>下次练同一动作时<select id="cueResult" disabled>
+<option value="">没试这项</option><option>记组前看到了提醒</option><option>提醒不见了</option><option>提醒串到了其他动作</option><option>移除后又出现</option>
+</select></label>
+<p class="hint">在回看页或动作明细保存一句提醒，再开一场同动作训练。只记录显示情况，不填写提醒内容。</p>
+</details>
 <label>重开 App，检查同一组<select id="saved" required><option value="">选择复查结果</option><option>次数、重量和组数都正确</option><option>多记或重复记组</option><option>漏记或记录变化</option><option>没有测试</option></select></label>
 <button type="submit" class="primary">记下这一段</button>
 <p id="error" role="alert"></p>
@@ -153,7 +165,7 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 "use strict";
 const $ = id => document.getElementById(id);
 const key = "fitness.qa.trial.v1";
-const followUp = ["duration","processing","resume","before","after","verdict","cameraCase","cameraResult","searchResult","searchAction"];
+const followUp = ["duration","processing","resume","before","after","verdict","cameraCase","cameraResult","searchResult","searchAction","pairResult","pairDelay","cueResult"];
 const cameraInstructions = [
   "建议在空场地测试。只测相机时，跟踪结果可选「没有做分析」。",
   "先调平并对齐，切换器械再切回来。旧的对齐和确认应清空，重新对齐并确认后才可开拍。",
@@ -165,7 +177,7 @@ const cameraInstructions = [
   "第一段点选本人，先不开始分析。点「再拍一组」应重新调平和确认对齐。第二段保存后检查画面是否正确，人物和起点不能沿用第一段。"
 ];
 const fields = ["model","os","build","exercise","source","scene","state","actual","auto","report","delay","video","saved",...followUp];
-const numeric = ["duration","processing","actual","auto","delay","video","before","after"];
+const numeric = ["pairDelay","duration","processing","actual","auto","delay","video","before","after"];
 const choice = (name, i) => $(name).options[i].text;
 const selected = (name, i) => $(name).selectedIndex === i;
 const complete = row => row.state === choice("state",1);
@@ -206,6 +218,15 @@ function update() {
   $("timing").hidden = $("duration").disabled = $("processing").disabled = !full;
   if (!full) $("timing").open = false;
   $("delay").disabled = !selected("report",1);
+  const canReview = !noAnalysis && selected("report",1);
+  $("replayCheck").hidden = $("cueResult").disabled = !canReview;
+  $("pairResult").disabled = !full || !canReview;
+  if (!canReview) {
+    $("cueResult").value="";
+    $("replayCheck").open=false;
+  }
+  if ($("pairResult").disabled) $("pairResult").value="";
+  $("pairTiming").hidden = $("pairDelay").disabled = !selected("pairResult",1);
   const stopped = selected("state",2);
   $("reselection").hidden = $("resume").disabled = $("before").disabled = !stopped;
   if (!stopped) $("resume").value="";
@@ -302,6 +323,17 @@ function summary(rows) {
   if (only) extra.push("未做动作分析 "+only+" 次，不计入训练统计");
   if (only===rows.length) return extra.join("\n").trim();
   const done = rows.filter(complete);
+  const pairs = done.filter(r=>r.pairResult);
+  const tried = pairs.filter(r=>r.pairResult!==choice("pairResult",5));
+  if (pairs.length) {
+    const opened = tried.filter(r=>r.pairResult===choice("pairResult",1));
+    const firstTry = tried.length ? "首次打开 "+opened.length+"/"+tried.length+" 段" : "未测打开情况";
+    extra.push("两次对照 · "+firstTry+" · 无可比动作 "+(pairs.length-tried.length)+" 段");
+    const elapsed = opened.map(r=>r.pairDelay).filter(Number.isFinite);
+    if (elapsed.length) extra.push("对照等待中位数 "+median(elapsed)+" 秒（"+elapsed.length+" 段）");
+  }
+  const cues = rows.filter(r=>r.cueResult);
+  if (cues.length) extra.push("练前提醒 · 异常 "+cues.filter(r=>r.cueResult!==choice("cueResult",1)).length+"/"+cues.length+" 段");
   const exact = done.filter(r => r.actual === r.auto).length;
   const analyzed = rows.filter(r=>r.state!==choice("state",6));
   const count = (id,i) => analyzed.filter(r => r[id] === choice(id,i)).length;
@@ -342,6 +374,10 @@ function label(r) {
   if (r.state===choice("state",6)) return r.searchResult ? r.exercise+" · "+r.scene+" · 没有做分析" : "只测相机";
   return r.exercise+" · "+r.scene+" · "+r.state+(complete(r) ? "（实做 "+r.actual+" 次，识别 "+r.auto+" 次）" : "");
 }
+function reviewDetail(r) {
+  return [r.pairResult ? "两次对照 · "+r.pairResult+(Number.isFinite(r.pairDelay) ? " · 等待 "+r.pairDelay+" 秒" : "") : "",
+    r.cueResult ? "练前提醒 · "+r.cueResult : ""].filter(Boolean).join(" / ");
+}
 function issues(r) {
   const reasons = [];
   const is = (id,...indices) => indices.some(i => r[id] === choice(id,i));
@@ -352,6 +388,8 @@ function issues(r) {
   if (is("searchAction",3,4,5,7)) reasons.push(r.searchAction);
   else if (is("searchResult",2)) reasons.push("只找到旁人");
   if (r.cameraCase && r.cameraResult && !is("cameraResult",1,7)) reasons.push(r.cameraResult);
+  if (is("pairResult",2,3,4,6)) reasons.push(r.pairResult);
+  if (is("cueResult",2,3,4)) reasons.push(r.cueResult);
   if (!is("state",6)) {
     if (is("report",2)) reasons.push("报告打不开");
     if (is("saved",2,3)) reasons.push("重启后记组有误");
@@ -392,6 +430,11 @@ function render() {
     }
     text.textContent = (i+1)+". "+label(r);
     if (r.state === choice("state",3)) text.className = "alert";
+    if (reviewDetail(r)) {
+      const detail=document.createElement("small");
+      detail.textContent=reviewDetail(r);
+      text.append(detail);
+    }
     if (processingDetail(r)) {
       const detail=document.createElement("small");
       detail.textContent=processingDetail(r);
@@ -435,7 +478,7 @@ function feedback() {
     (i+1)+". "+r.model+" · iOS "+r.os+" · 构建 "+r.build+" · "+r.source,
     label(r)+(complete(r) || r.actual===null ? "" : " · 实做 "+r.actual+" 次"),
     issues(r).length ? "需复查 · "+issues(r).join("、") : "",
-    cameraDetail(r),searchDetail(r),reselectionDetail(r),processingDetail(r),
+    cameraDetail(r),searchDetail(r),reselectionDetail(r),processingDetail(r),reviewDetail(r),
     r.state===choice("state",6) ? "" : "报告 "+r.report+" · 报告等待（秒）"+fmt(r.delay)+" · 录像等待（秒）"+fmt(r.video),
     r.state===choice("state",6) ? "" : "重启复查 "+r.saved].filter(Boolean).join("\n"))].join("\n\n");
 }
@@ -444,7 +487,11 @@ $("cameraCase").addEventListener("change",()=>{ $("cameraResult").value=""; upda
 $("searchAction").addEventListener("invalid",()=>{ $("searchCheck").open=true; });
 $("searchResult").addEventListener("change",()=>{ $("searchAction").value=""; update(); });
 for(const id of ["source","exercise"]) $(id).addEventListener("change",()=>{ $("searchResult").value=""; });
-for(const id of ["state","report","resume","source","exercise"]) $(id).addEventListener("change",update);
+for(const id of ["source","exercise","scene"]) $(id).addEventListener("change",()=>{
+  $("pairResult").value=$("cueResult").value="";
+  update();
+});
+for(const id of ["state","report","resume","pairResult"]) $(id).addEventListener("change",update);
 $("trial").onsubmit = event => {
   event.preventDefault();
   const row = Object.fromEntries(fields.map(id => {
@@ -457,7 +504,7 @@ $("trial").onsubmit = event => {
   rows.push(row); keep();
   $("error").textContent="";
   $("note").textContent=selected("state",6) ? "已记下检查结果，不计入训练统计。" : "已记下第 "+rows.length+" 段。下一段可沿用机型和动作。";
-  ["state","report","saved","cameraCase","cameraResult","searchResult","searchAction",...numeric].forEach(id => $(id).value="");
+  ["state","report","saved","cameraCase","cameraResult","searchResult","searchAction","pairResult","cueResult",...numeric].forEach(id => $(id).value="");
   update();
 };
 $("clear").onclick = () => {
