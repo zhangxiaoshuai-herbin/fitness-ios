@@ -73,7 +73,8 @@ def check(browser, width):
         const key = 'fitness.qa.trial.v1';
         const older = JSON.parse(localStorage.getItem(key))[1];
         for (const field of ['resume','before','after','verdict','cameraCase','cameraResult','duration','processing',
-                             'searchResult','searchAction','manualResult','splitResult'])
+                             'searchResult','searchAction','manualResult','splitResult','stationEnd','stationDownload',
+                             'stationSwap','appWrite','appReady','appVideo','appVideoState'])
             delete older[field];
         localStorage.setItem(key, JSON.stringify([older]));
     }""")
@@ -598,6 +599,116 @@ def check_manual_and_split(browser, width):
     context.close()
 
 
+def check_station_and_wait(browser, width):
+    context = browser.new_context(viewport={"width": width, "height": 844}, is_mobile=True,
+                                  has_touch=True, locale="zh-CN", offline=True)
+    page = context.new_page()
+    page.set_default_timeout(5000)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("request", lambda req: errors.append(req.url) if not req.url.startswith("file:") else None)
+    page.goto(TRIAL.as_uri())
+    q = page.locator
+    q("#model").select_option(label="iPhone 17")
+    q("#os").fill("26.1")
+    q("#build").fill("301")
+
+    def save():
+        q("button[type=submit]").click()
+        expect(q("#error")).to_have_text("")
+        expect(q("#state")).to_have_value("")
+
+    expect(q("#stationCheck")).to_be_hidden()
+    q("#source").select_option(label="健身房工位")
+    q("#stationCheck summary").click()
+    q("#stationEnd").select_option(index=1)
+    q("#stationDownload").select_option(index=1)
+    q("#stationSwap").select_option(index=1)
+    q("#scene").select_option(index=1)
+    expect(q("#stationSwap")).to_have_value("已换码，两台手机只看到自己这一组")
+    expect(q("#state")).to_have_value("没有做分析")
+    expect(q("#report")).to_be_hidden()
+    save()
+    q("#stationDownload").select_option(index=3)
+    q("#stationEnd").select_option(index=3)
+    expect(q("#stationDownload")).to_be_disabled()
+    expect(q("#stationDownload")).to_have_value("")
+    save()
+    q("#source").select_option(label="自购设备")
+    q("#stationEnd").select_option(index=2)
+    q("#stationDownload").select_option(index=2)
+    q("#stationSwap").select_option(label="旧手机看到下一组")
+    save()
+    q("#stationEnd").select_option(label="取景超过 90 秒还能开拍")
+    save()
+    expect(q("#result")).to_contain_text("扫码交接 4 次 · 待复查 2 次")
+    expect(q("#result")).not_to_contain_text("计数完成")
+    expect(q("#issueLinks a")).to_have_count(2)
+    expect(q("#issueLinks")).to_contain_text("旧手机看到下一组")
+    expect(q("#issueLinks")).to_contain_text("找不到下载或打不开")
+    expect(q("#issueLinks")).to_contain_text("取景超过 90 秒还能开拍")
+    q("#stationSwap").select_option(index=3)
+    q("#source").select_option(label="健身房工位")
+    expect(q("#state")).to_have_value("")
+    expect(q("#stationSwap")).to_have_value("")
+    q("#source").select_option(label="手机三脚架")
+    expect(q("#stationCheck")).to_be_hidden()
+
+    q("#build").fill("302")
+    for index in range(4):
+        q("#state").select_option(index=1)
+        q("#actual").fill("3")
+        q("#auto").fill("3")
+        q("#report").select_option(index=1)
+        q("#saved").select_option(index=4)
+        q("#delay").fill("2")
+        q("#video").fill("9")
+        q("#appWaitCheck summary").click()
+        for field in ("appWrite", "appReady", "appVideo", "appVideoState"):
+            expect(q("#" + field)).to_have_value("")
+        if index == 0:
+            q("#appWrite").fill("0")
+            q("#appReady").fill("0.03")
+            q("#appVideo").fill("4.82")
+        else:
+            q("#appVideo").fill("999")
+            q("#appVideoState").select_option(index=index)
+            expect(q("#appVideo")).to_have_value("")
+            expect(q("#appVideo")).to_be_disabled()
+        save()
+    page.reload()
+    expect(q("#list li")).to_have_count(8)
+    expect(q("#result")).to_contain_text("实测 4 段，跟对本人且计数完成 4 段")
+    expect(q("#result")).to_contain_text("手动报告等待中位数 2 秒（4 段）")
+    expect(q("#result")).to_contain_text("手动录像等待中位数 9 秒（4 段）")
+    expect(q("#result")).to_contain_text("训练记录已保存 · 不到 0.01 秒 1 条")
+    expect(q("#result")).to_contain_text("训练摘要就绪 · 有明确秒数的中位数 0.03 秒（1 条）")
+    expect(q("#result")).to_contain_text("录像结果保存（含排队） · 有明确秒数的中位数 4.82 秒（1 条）")
+    for status in ("结束时已有结果", "还在等结果", "未测完"):
+        expect(q("#result")).to_contain_text(status + " 1 段")
+    q("#buildFilter").select_option("301")
+    expect(q("#coverageTitle")).to_contain_text("0 / 12")
+    expect(q("#issueLinks a")).to_have_count(2)
+    q("#export").click()
+    text = q("#feedback").input_value()
+    assert "扫码交接 4 次 · 待复查 2 次" in text and "未做动作分析 4 次" in text
+    assert "点停止后断开" in text and "取景 90 秒未开拍，已断开" in text
+    assert "录满 3 分钟自动断开" in text and "旧手机看到下一组" in text
+    assert "报告等待" not in text and "App 计时" not in text and "下载的片段不对" not in text
+    q("#buildFilter").select_option("302")
+    expect(q("#reviewList")).to_be_hidden()
+    expect(q("#coverageTitle")).to_contain_text("1 / 12")
+    q("#export").click()
+    text = q("#feedback").input_value()
+    assert "手动报告等待（秒）2" in text and "手动录像等待（秒）9" in text
+    assert "训练记录已保存 不到 0.01 秒" in text and "训练摘要就绪 0.03 秒" in text
+    assert "录像结果保存（含排队） 4.82 秒" in text and "录像 · 未测完" in text
+    assert "扫码交接" not in text and "999" not in text
+    assert page.evaluate("document.body.scrollWidth <= innerWidth")
+    assert not errors, errors
+    context.close()
+
+
 if __name__ == "__main__":
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE"))
@@ -610,4 +721,6 @@ if __name__ == "__main__":
             print("PASS comparison timing and reminders", width)
             check_manual_and_split(browser, width)
             print("PASS manual-only squat and split replay", width)
+            check_station_and_wait(browser, width)
+            print("PASS independent station handoff and report clocks", width)
         browser.close()

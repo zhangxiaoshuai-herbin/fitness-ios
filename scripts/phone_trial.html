@@ -73,6 +73,20 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 <label>拍摄方式<select id="source"><option>手机三脚架</option><option>健身房工位</option><option>自购设备</option><option>导入录像</option></select></label>
 </div>
 <p class="hint" id="legPressHint" hidden>对照侧拍图，靠背在左，踏板在右上方。同侧髋、膝、脚踝和踏板要全程入镜。「自动数了几次」填核对前的数字。</p>
+<details id="stationCheck" hidden>
+<summary>扫码交接（选填）</summary>
+<p class="hint">每码一组。连上后 90 秒内开拍，点停止或录满 3 分钟应自动断开。另扫一次，试试只取景不开拍。</p>
+<label>这次怎么断开<select id="stationEnd" disabled>
+<option value="">没试这项</option><option>点停止后断开</option><option>录满 3 分钟自动断开</option><option>取景 90 秒未开拍，已断开</option><option>点停止后仍连接</option><option>已录满 3 分钟仍连接</option><option>取景超过 90 秒还能开拍</option><option>没能连接</option>
+</select></label>
+<label>断开后在原手机点下载<select id="stationDownload" disabled>
+<option value="">没试这项</option><option>能下载并播放刚才那一组</option><option>找不到下载或打不开</option><option>下载的片段不对</option>
+</select></label>
+<p class="hint">用两台测试手机在空场地轮流扫，分别拍一根、两根手指。核对换码、旧码失效和两台手机的画面。只测交接会记为「没有做分析」。</p>
+<label>第二台手机扫新码<select id="stationSwap" disabled>
+<option value="">没试这项</option><option>已换码，两台手机只看到自己这一组</option><option>没有换码</option><option>旧码还能连接</option><option>旧手机看到下一组</option><option>新手机看到上一组</option><option>新码无法连接</option>
+</select></label>
+</details>
 <details id="cameraCheck">
 <summary>也测一下相机（选填）</summary>
 <label>这次怎么拍<select id="cameraCase">
@@ -130,11 +144,27 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 <fieldset><legend id="reportTitle">03　练完要等多久</legend>
 <div id="reportFields">
 <label>报告打开了吗<select id="report" required><option value="">选择实际结果</option><option>正常打开</option><option>卡住或闪退</option><option>没有测试</option></select></label>
-<p class="hint">从点「结束训练」开始计时。看到组次和重量记一次，看到这段录像的结果再记一次。已经出结果就填 0。</p>
+<p class="hint">手动计时。从点「结束训练」开始，看到组次和重量记一次，看到这段录像的结果再记一次。已出结果填 0。App 的读数另填在下方。</p>
 <div class="row">
 <label>看到训练报告（秒）<input id="delay" type="number" inputmode="decimal" min="0" max="86400" step="any" placeholder="没测就留空" disabled></label>
 <label>看到录像结果（秒）<input id="video" type="number" inputmode="decimal" min="0" max="86400" step="any" placeholder="没测就留空" disabled></label>
 </div>
+<details id="appWaitCheck" hidden>
+<summary>抄录 App「这次报告用了多久」（选填）</summary>
+<p class="hint">在报告底部展开，重开 App 前记录。只保留最近一场。从结束训练分别计时，摘要就绪指页面准备显示的时刻，和肉眼看到的时间分开记。</p>
+<p class="hint">同一场下面两项只填一次。遇到「不到 0.01 秒」填 0，单列统计。没显示就留空。</p>
+<div class="row">
+<label>训练记录已保存（秒）<input id="appWrite" type="number" min="0" max="86400" step="0.01" inputmode="decimal" disabled></label>
+<label>训练摘要就绪（秒）<input id="appReady" type="number" min="0" max="86400" step="0.01" inputmode="decimal" disabled></label>
+</div>
+<p class="hint">一段一张单。只抄本段显示的状态或用时。结束时仍在排队或分析的片段计到结果保存，含排队。离开前台会停止计时。</p>
+<div class="row">
+<label>这段录像<select id="appVideoState" disabled>
+<option value="">有用时就填秒数</option><option>结束时已有结果</option><option>还在等结果</option><option>未测完</option>
+</select></label>
+<label>结果已保存（秒）<input id="appVideo" type="number" min="0" max="86400" step="0.01" inputmode="decimal" placeholder="没显示就留空" disabled></label>
+</div>
+</details>
 <details id="timing" hidden>
 <summary>记录本机分析速度（选填）</summary>
 <p class="hint">在「训练录像分析」里看本机用时。只填实际分析的片段长度。片长和用时都大于 0 才比较速度。排队和后台暂停不计入本机用时。</p>
@@ -195,7 +225,10 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 "use strict";
 const $ = id => document.getElementById(id);
 const key = "fitness.qa.trial.v1";
-const followUp = ["duration","processing","resume","before","after","verdict","cameraCase","cameraResult","searchResult","searchAction","pairResult","pairDelay","cueResult","manualResult","splitResult"];
+const stationFields = ["stationEnd","stationDownload","stationSwap"];
+const appTimes = ["appWrite","appReady","appVideo"];
+const appFields = [...appTimes,"appVideoState"];
+const followUp = [...stationFields,...appFields,"duration","processing","resume","before","after","verdict","cameraCase","cameraResult","searchResult","searchAction","pairResult","pairDelay","cueResult","manualResult","splitResult"];
 const cameraInstructions = [
   "建议在空场地测试。只测相机时，跟踪结果可选「没有做分析」。",
   "先调平并对齐，切换器械再切回来。旧的对齐和确认应清空，重新对齐并确认后才可开拍。",
@@ -207,7 +240,7 @@ const cameraInstructions = [
   "第一段点选本人，先不开始分析。点「再拍一组」应重新调平和确认对齐。第二段保存后检查画面是否正确，人物和起点不能沿用第一段。"
 ];
 const fields = ["model","os","build","exercise","source","scene","state","actual","auto","report","delay","video","saved",...followUp];
-const numeric = ["pairDelay","duration","processing","actual","auto","delay","video","before","after"];
+const numeric = [...appTimes,"pairDelay","duration","processing","actual","auto","delay","video","before","after"];
 const choice = (name, i) => $(name).options[i].text;
 const selected = (name, i) => $(name).selectedIndex === i;
 const complete = row => row.state === choice("state",1);
@@ -220,14 +253,25 @@ function update() {
   const manual = $("manualSquat").selected;
   $("manualCheck").hidden = $("manualResult").disabled = !manual;
   $("manualResult").required = manual;
-  $("trackingFields").hidden = $("reportFields").hidden = $("state").disabled = manual;
-  $("reportTitle").textContent = manual ? "03　保存这次检查" : "03　练完要等多久";
+  $("trackingFields").hidden = $("state").disabled = manual;
   if (manual) {
     $("state").selectedIndex = 6;
     $("manualGuide").textContent = selected("source",0)
       ? "从训练中的「徒手深蹲」打开手机三脚架。看四角虚线，调平手机，试做一次再确认全身入镜。"
       : "从训练中的「徒手深蹲」接收或导入录像。确认是「仅录像」，遇到其他器械的固定模板请返回，不要切换动作。";
   } else $("manualResult").value = "";
+  const station = selected("source",1) || selected("source",2);
+  $("stationCheck").hidden = !station;
+  for (const id of stationFields) {
+    $(id).disabled = !station;
+    if (!station) $(id).value="";
+  }
+  if ([3,6,7].some(i=>selected("stationEnd",i))) {
+    $("stationDownload").disabled = true;
+    $("stationDownload").value="";
+  }
+  const handoff = station && stationFields.some(id=>$(id).value);
+  if (handoff && !$("state").value) $("state").selectedIndex = 6;
   const full = selected("state",1);
   $("actual").required = $("auto").required = full;
   const phone = !manual && selected("source",0);
@@ -244,7 +288,7 @@ function update() {
   $("searchAnswer").hidden = $("searchAction").disabled = !searched;
   $("searchAction").required = searched;
   if (!searched) $("searchAction").value="";
-  $("noAnalysis").hidden = $("noAnalysis").disabled = !manual && !testing && !searched;
+  $("noAnalysis").hidden = $("noAnalysis").disabled = !manual && !testing && !searched && !handoff;
   if ($("noAnalysis").disabled && selected("state",6)) $("state").value="";
   const noAnalysis = selected("state",6);
   if (noAnalysis) {
@@ -254,12 +298,21 @@ function update() {
     $("report").value=$("saved").value="";
   }
   $("report").disabled=$("saved").disabled=noAnalysis;
+  $("reportFields").hidden = manual || (handoff && noAnalysis);
+  $("reportTitle").textContent = $("reportFields").hidden ? "03　保存这次检查" : "03　练完要等多久";
   $("actual").disabled = selected("state",5) || noAnalysis;
   $("auto").disabled = $("video").disabled = !full;
   $("timing").hidden = $("duration").disabled = $("processing").disabled = !full;
   if (!full) $("timing").open = false;
   $("delay").disabled = !selected("report",1);
   const canReview = !noAnalysis && selected("report",1);
+  $("appWaitCheck").hidden = !canReview;
+  for (const id of appFields) $(id).disabled = !canReview;
+  if (!canReview) {
+    $("appWaitCheck").open=false;
+    $("appVideoState").value="";
+  }
+  $("appVideo").disabled = !canReview || !!$("appVideoState").value;
   $("replayCheck").hidden = $("cueResult").disabled = !canReview;
   $("splitResult").disabled = $("pairResult").disabled = !full || !canReview;
   if (!canReview) {
@@ -281,6 +334,9 @@ const validRow = row => row &&
     ? row.state === choice("state",6) && !!row.manualResult && row.actual == null && row.auto == null
     : !row.manualResult) &&
   (!row.splitResult || (complete(row) && row.report === choice("report",1))) &&
+  (!stationFields.some(id=>row[id]) || [choice("source",1),choice("source",2)].includes(row.source)) &&
+  (!appFields.some(id=>row[id]!=null) || (row.report===choice("report",1) && row.state!==choice("state",6))) &&
+  (!row.appVideoState || row.appVideo==null) &&
   fields.every(id => {
     const value = row[id];
     const el = $(id);
@@ -289,7 +345,9 @@ const validRow = row => row &&
     if (el.options) return value && Array.from(el.options).some(opt => opt.value === value);
     if (el.pattern) return typeof value === "string" && new RegExp("^(?:"+el.pattern+")$").test(value);
     if (value === null) return !complete(row) || !["actual","auto"].includes(id);
-    return Number.isFinite(value) && value >= Number(el.min) && value <= Number(el.max) && (el.step === "any" || Number.isInteger(value));
+    if (!Number.isFinite(value) || value < Number(el.min) || value > Number(el.max)) return false;
+    if (appTimes.includes(id)) return Math.abs(value*100-Math.round(value*100)) < 1e-7;
+    return el.step==="any" || Number.isInteger(value);
   });
 let rows = [];
 function memoryWarning() {
@@ -366,6 +424,11 @@ function summary(rows) {
   const cameraLines = camera.length ? ["", "相机检查 "+camera.length+" 次 · 异常 "+issues.length+" 次 · 没能验证 "+(camera.length-checked.length)+" 次"] : [];
   const only = rows.filter(r=>r.state===choice("state",6)).length;
   const extra = [...cameraLines,...searchSummary(rows)];
+  const checksByCode = rows.filter(r=>stationFields.some(id=>r[id]));
+  if (checksByCode.length) {
+    const flagged = checksByCode.filter(r=>stationIssues(r).length);
+    extra.push("扫码交接 "+checksByCode.length+" 次 · 待复查 "+flagged.length+" 次");
+  }
   const manual = rows.filter(r=>r.manualResult);
   if (manual.length) {
     const good = manual.filter(r=>r.manualResult===choice("manualResult",1)).length;
@@ -410,7 +473,7 @@ function summary(rows) {
     "分析失败 "+count("state",4)+" 段 · 无法开拍或导入 "+count("state",5)+" 段",
     checks("报告",count("report",2),count("report",3)),
     checks("重启后记组",count("saved",2)+count("saved",3),count("saved",4)),
-    times("delay","报告等待"),times("video","录像等待"),...processingSummary(done),...reselectionSummary(rows),...extra].join("\n");
+    times("delay","手动报告等待"),times("video","手动录像等待"),...appWaitSummary(analyzed),...processingSummary(done),...reselectionSummary(rows),...extra].join("\n");
 }
 function reselectionDetail(r) {
   if (!paused(r)) return "";
@@ -422,6 +485,39 @@ function reselectionDetail(r) {
   }
   return parts.join(" · ");
 }
+function stationIssues(r) {
+  const failed = (id,lastGood) => r[id] && !Array.from($(id).options).slice(1,lastGood+1).some(opt=>opt.value===r[id]);
+  return [failed("stationEnd",3) && r.stationEnd, failed("stationDownload",1) && r.stationDownload,
+          failed("stationSwap",1) && r.stationSwap].filter(Boolean);
+}
+function stationDetail(r) {
+  const checks=stationFields.map(id=>r[id]).filter(Boolean);
+  return checks.length ? "扫码交接 · "+checks.join(" · ") : "";
+}
+const appNames = {appWrite:"训练记录已保存",appReady:"训练摘要就绪",appVideo:"录像结果保存（含排队）"};
+function appWaitSummary(rows) {
+  const lines=[];
+  for (const id of appTimes) {
+    const values=rows.map(r=>r[id]).filter(Number.isFinite);
+    if (!values.length) continue;
+    const measured=values.filter(t=>t>0), tiny=values.length-measured.length;
+    const parts=[];
+    if (measured.length) parts.push("有明确秒数的中位数 "+median(measured)+" 秒（"+measured.length+" 条）");
+    if (tiny) parts.push("不到 0.01 秒 "+tiny+" 条");
+    lines.push(appNames[id]+" · "+parts.join(" · "));
+  }
+  for (const opt of $("appVideoState").options) {
+    const n=opt.value && rows.filter(r=>r.appVideoState===opt.value).length;
+    if (n) lines.push(opt.text+" "+n+" 段");
+  }
+  return lines.length ? ["","App 计时（与手动计时分开）",...lines] : [];
+}
+function appWaitDetail(r) {
+  const parts=appTimes.filter(id=>Number.isFinite(r[id])).map(id=>
+    appNames[id]+" "+(r[id]===0 ? "不到 0.01 秒" : r[id].toFixed(2)+" 秒"));
+  if (r.appVideoState) parts.push("录像 · "+r.appVideoState);
+  return parts.length ? "App 计时 · "+parts.join(" · ") : "";
+}
 function cameraDetail(r) {
   return r.cameraCase ? "相机检查 · "+r.cameraCase+" · "+(r.cameraResult || "未记录") : "";
 }
@@ -429,6 +525,7 @@ function searchDetail(r) {
   return r.searchResult ? "按位置找人 · "+r.searchResult+" · "+(r.searchAction || "未记录") : "";
 }
 function label(r) {
+  if (!r.manualResult && r.state===choice("state",6) && stationDetail(r)) return r.exercise+" · 扫码交接，未做分析";
   if (r.manualResult) return r.exercise+" · "+r.scene+" · "+r.manualResult;
   if (r.state===choice("state",6)) return r.searchResult ? r.exercise+" · "+r.scene+" · 没有做分析" : "只测相机";
   return r.exercise+" · "+r.scene+" · "+r.state+(complete(r) ? "（实做 "+r.actual+" 次，识别 "+r.auto+" 次）" : "");
@@ -439,7 +536,7 @@ function reviewDetail(r) {
     r.cueResult ? "练前提醒 · "+r.cueResult : ""].filter(Boolean).join(" / ");
 }
 function issues(r) {
-  const reasons = [];
+  const reasons = stationIssues(r).map(issue=>"扫码交接 · "+issue);
   const is = (id,...indices) => indices.some(i => r[id] === choice(id,i));
   if (is("state",3,4,5)) reasons.push(r.state);
   if (paused(r) && is("resume",2)) reasons.push("重新选人后认错人");
@@ -544,6 +641,12 @@ function render() {
     }
     text.textContent = (i+1)+". "+label(r);
     if (r.state === choice("state",3)) text.className = "alert";
+    for (const line of [stationDetail(r),appWaitDetail(r)]) {
+      if (!line) continue;
+      const detail=document.createElement("small");
+      detail.textContent=line;
+      text.append(detail);
+    }
     if (reviewDetail(r)) {
       const detail=document.createElement("small");
       detail.textContent=reviewDetail(r);
@@ -594,20 +697,24 @@ function feedback() {
     (i+1)+". "+r.model+" · iOS "+r.os+" · 构建 "+r.build+" · "+r.source,
     label(r)+(complete(r) || r.actual===null ? "" : " · 实做 "+r.actual+" 次"),
     issues(r).length ? "需复查 · "+issues(r).join("、") : "",
-    cameraDetail(r),searchDetail(r),reselectionDetail(r),processingDetail(r),reviewDetail(r),
-    r.state===choice("state",6) ? "" : "报告 "+r.report+" · 报告等待（秒）"+fmt(r.delay)+" · 录像等待（秒）"+fmt(r.video),
+    stationDetail(r),cameraDetail(r),searchDetail(r),reselectionDetail(r),processingDetail(r),appWaitDetail(r),reviewDetail(r),
+    r.state===choice("state",6) ? "" : "报告 "+r.report+" · 手动报告等待（秒）"+fmt(r.delay)+" · 手动录像等待（秒）"+fmt(r.video),
     r.state===choice("state",6) ? "" : "重启复查 "+r.saved].filter(Boolean).join("\n"))].join("\n\n");
 }
 $("cameraResult").addEventListener("invalid",()=>{ $("cameraCheck").open=true; });
 $("cameraCase").addEventListener("change",()=>{ $("cameraResult").value=""; update(); });
 $("searchAction").addEventListener("invalid",()=>{ $("searchCheck").open=true; });
 $("searchResult").addEventListener("change",()=>{ $("searchAction").value=""; update(); });
-for(const id of ["source","exercise"]) $(id).addEventListener("change",()=>{ $("searchResult").value=""; });
+for(const id of ["source","exercise"]) $(id).addEventListener("change",()=>{
+  for (const field of ["searchResult",...stationFields]) $(field).value="";
+});
 for(const id of ["source","exercise","scene"]) $(id).addEventListener("change",()=>{
+  for (const field of appFields) $(field).value="";
   $("manualResult").value=$("splitResult").value=$("pairResult").value=$("cueResult").value="";
   update();
 });
-for(const id of ["state","report","resume","pairResult"]) $(id).addEventListener("change",update);
+for (const id of appTimes) $(id).addEventListener("invalid",()=>{ $("appWaitCheck").open=true; });
+for(const id of [...stationFields,"appVideoState","state","report","resume","pairResult"]) $(id).addEventListener("change",update);
 $("trial").onsubmit = event => {
   event.preventDefault();
   const row = Object.fromEntries(fields.map(id => {
@@ -620,7 +727,7 @@ $("trial").onsubmit = event => {
   rows.push(row); keep();
   $("error").textContent="";
   $("note").textContent=selected("state",6) ? "已记下检查结果，不计入训练统计。" : "已记下第 "+rows.length+" 段。下一段可沿用机型和动作。";
-  ["state","report","saved","cameraCase","cameraResult","searchResult","searchAction","pairResult","cueResult","manualResult","splitResult",...numeric].forEach(id => $(id).value="");
+  [...stationFields,"appVideoState","state","report","saved","cameraCase","cameraResult","searchResult","searchAction","pairResult","cueResult","manualResult","splitResult",...numeric].forEach(id => $(id).value="");
   update();
 };
 $("clear").onclick = () => {
