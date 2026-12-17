@@ -56,7 +56,7 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 <body><main>
 <header><div><svg width="32" height="32" viewBox="0 0 38 38" aria-hidden="true"><rect x="1" y="1" width="36" height="36" rx="10" fill="#252c20"/><path d="M8 15.5Q16 14.5 30 14.6M14 8l-.5 4M24 8v3M23 20c-3-2.6-10-.3-10 4.2s7 5.8 10.7 1.8q2.5-3.4-.7-6" fill="none" stroke="#d6f873" stroke-width="2.2" stroke-linecap="round"/></svg>健身日历</div><small>iPhone 内测</small></header>
 <h1>去健身房，<span>实测一组</span></h1>
-<p>一段录像记一张单。先自己数，再看自动结果。填入修改前的数字，没测到的时间留空。</p>
+<p>一段录像记一张单。测计次时，先自己数，再填入修改前的自动结果。只想试拍，可以选「徒手深蹲（仅录像）」。</p>
 <p id="memory" class="hint">不用填姓名、地点，也不用上传录像。试练结果只在这台设备上保存。</p>
 <noscript><p>当前预览不能保存。请用浏览器打开这份文件，或打印后手填。</p></noscript>
 <form id="trial" autocomplete="off">
@@ -69,7 +69,7 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 </fieldset>
 <fieldset><legend>02　镜头里发生了什么</legend>
 <div class="row">
-<label>动作<select id="exercise"><option>深蹲</option><option>卧推</option><option>高位下拉</option><option>俯卧撑</option><option id="legPress">斜轨腿举（正侧面）</option></select></label>
+<label>动作<select id="exercise"><option>深蹲</option><option>卧推</option><option>高位下拉</option><option>俯卧撑</option><option id="legPress">斜轨腿举（正侧面）</option><option id="manualSquat">徒手深蹲（仅录像）</option></select></label>
 <label>拍摄方式<select id="source"><option>手机三脚架</option><option>健身房工位</option><option>自购设备</option><option>导入录像</option></select></label>
 </div>
 <p class="hint" id="legPressHint" hidden>对照侧拍图，靠背在左，踏板在右上方。同侧髋、膝、脚踝和踏板要全程入镜。「自动数了几次」填核对前的数字。</p>
@@ -84,6 +84,14 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 </select></label>
 </details>
 <label>画面<select id="scene"><option>单人完整入镜</option><option>旁人经过，没有遮挡</option><option>两人交叉或遮挡</option><option>器械挡住了部分身体</option><option>光线偏暗</option></select></label>
+<div id="manualCheck" hidden>
+<p id="manualGuide" class="hint"></p>
+<p class="hint">保存后点开录像，再重开 App 回看。应保留「徒手深蹲」原名，不跳到「点选自己」，也不自动计次或记组。</p>
+<label>这段徒手深蹲录像<select id="manualResult" disabled>
+<option value="">选择实际结果</option><option>原名可回看，未自动分析或记组</option><option>误用杠铃深蹲或深蹲架</option><option>出现选人、自动计次或记组</option><option>保存后动作名称有误</option><option>录像丢失或打不开</option><option>没确认取景就能开拍</option><option>没能拍下或导入</option><option>没能验证</option>
+</select></label>
+</div>
+<div id="trackingFields">
 <details id="searchCheck">
 <summary>按位置找人（选填）</summary>
 <p class="hint">点一下自己上半身所在的位置。先别点编号，看看画面停在哪儿。只试查找时，跟踪结果选「没有做分析」。</p>
@@ -116,9 +124,11 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 </div>
 <p class="hint">填 App 显示的次数。只核对看得清的完整动作，跳过被挡住的动作不算漏计。</p>
 </div>
+</div>
 <p class="hint">只记录在场人员同意拍摄的片段。身份不清时，观察是否停下来让你核对。不要为测试去打断别人训练。</p>
 </fieldset>
-<fieldset><legend>03　练完要等多久</legend>
+<fieldset><legend id="reportTitle">03　练完要等多久</legend>
+<div id="reportFields">
 <label>报告打开了吗<select id="report" required><option value="">选择实际结果</option><option>正常打开</option><option>卡住或闪退</option><option>没有测试</option></select></label>
 <p class="hint">从点「结束训练」开始计时。看到组次和重量记一次，看到这段录像的结果再记一次。已经出结果就填 0。</p>
 <div class="row">
@@ -140,12 +150,18 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 </select></label>
 <label id="pairTiming" hidden>看到两张画面（秒）<input id="pairDelay" type="number" inputmode="decimal" min="0" max="86400" step="any" placeholder="没计时就留空" disabled></label>
 <p class="hint">从点「两次对照」开始计时。两张画面都显示时停表。中途退出或重试，按第一次的实际结果填写。仅整段跟踪完整、有两次以上有效往返、次数一致的录像可对照。斜轨腿举还需先核对。</p>
+<label>从报告点「逐次慢放」<select id="splitResult" disabled>
+<option value="">没试这项</option><option>三种回放切换和循环都正常</option><option>不满足分段条件，只有整次回放</option><option>符合条件却没有分段</option><option>切换后仍播原片段</option><option>循环越界或串到其他次数</option><option>分段卡住或无法播放</option><option>无法判断是否满足分段条件</option>
+</select></label>
+<p class="hint">选一段从头跟到尾、至少有两次完整往返的录像。依次点「整次」「到定格」「定格到回位」，看循环是否停在对应位置。换到下一次，再核对片段。定格取自弯曲时的一帧。</p>
+<p class="hint">选段分析、缺少定格，或定格前后任一段短于 0.2 秒时，只有整次回放也正常。拿不准时选「无法判断」。</p>
 <label>下次练同一动作时<select id="cueResult" disabled>
 <option value="">没试这项</option><option>记组前看到了提醒</option><option>提醒不见了</option><option>提醒串到了其他动作</option><option>移除后又出现</option>
 </select></label>
 <p class="hint">在回看页或动作明细保存一句提醒，再开一场同动作训练。只记录显示情况，不填写提醒内容。</p>
 </details>
 <label>重开 App，检查同一组<select id="saved" required><option value="">选择复查结果</option><option>次数、重量和组数都正确</option><option>多记或重复记组</option><option>漏记或记录变化</option><option>没有测试</option></select></label>
+</div>
 <button type="submit" class="primary">记下这一段</button>
 <p id="error" role="alert"></p>
 <p id="note" role="status"></p>
@@ -179,7 +195,7 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 "use strict";
 const $ = id => document.getElementById(id);
 const key = "fitness.qa.trial.v1";
-const followUp = ["duration","processing","resume","before","after","verdict","cameraCase","cameraResult","searchResult","searchAction","pairResult","pairDelay","cueResult"];
+const followUp = ["duration","processing","resume","before","after","verdict","cameraCase","cameraResult","searchResult","searchAction","pairResult","pairDelay","cueResult","manualResult","splitResult"];
 const cameraInstructions = [
   "建议在空场地测试。只测相机时，跟踪结果可选「没有做分析」。",
   "先调平并对齐，切换器械再切回来。旧的对齐和确认应清空，重新对齐并确认后才可开拍。",
@@ -201,9 +217,20 @@ for (const model of ["iPhone 17","iPhone 17 Pro","iPhone 17 Pro Max","iPhone Air
 function update() {
   const legPress = $("legPress").selected;
   $("legPressHint").hidden = !legPress;
+  const manual = $("manualSquat").selected;
+  $("manualCheck").hidden = $("manualResult").disabled = !manual;
+  $("manualResult").required = manual;
+  $("trackingFields").hidden = $("reportFields").hidden = $("state").disabled = manual;
+  $("reportTitle").textContent = manual ? "03　保存这次检查" : "03　练完要等多久";
+  if (manual) {
+    $("state").selectedIndex = 6;
+    $("manualGuide").textContent = selected("source",0)
+      ? "从训练中的「徒手深蹲」打开手机三脚架。看四角虚线，调平手机，试做一次再确认全身入镜。"
+      : "从训练中的「徒手深蹲」接收或导入录像。确认是「仅录像」，遇到其他器械的固定模板请返回，不要切换动作。";
+  } else $("manualResult").value = "";
   const full = selected("state",1);
   $("actual").required = $("auto").required = full;
-  const phone = selected("source",0);
+  const phone = !manual && selected("source",0);
   $("cameraCheck").hidden = $("cameraCase").disabled = !phone;
   if (!phone) $("cameraCase").value="";
   const testing = phone && !!$("cameraCase").value;
@@ -217,13 +244,13 @@ function update() {
   $("searchAnswer").hidden = $("searchAction").disabled = !searched;
   $("searchAction").required = searched;
   if (!searched) $("searchAction").value="";
-  $("noAnalysis").hidden = $("noAnalysis").disabled = !testing && !searched;
+  $("noAnalysis").hidden = $("noAnalysis").disabled = !manual && !testing && !searched;
   if ($("noAnalysis").disabled && selected("state",6)) $("state").value="";
   const noAnalysis = selected("state",6);
-  if (noAnalysis && !$("report").disabled) {
+  if (noAnalysis) {
     $("report").selectedIndex=3;
     $("saved").selectedIndex=4;
-  } else if (!noAnalysis && $("report").disabled) {
+  } else if ($("report").disabled) {
     $("report").value=$("saved").value="";
   }
   $("report").disabled=$("saved").disabled=noAnalysis;
@@ -234,12 +261,12 @@ function update() {
   $("delay").disabled = !selected("report",1);
   const canReview = !noAnalysis && selected("report",1);
   $("replayCheck").hidden = $("cueResult").disabled = !canReview;
-  $("pairResult").disabled = !full || !canReview;
+  $("splitResult").disabled = $("pairResult").disabled = !full || !canReview;
   if (!canReview) {
     $("cueResult").value="";
     $("replayCheck").open=false;
   }
-  if ($("pairResult").disabled) $("pairResult").value="";
+  if ($("pairResult").disabled) $("splitResult").value=$("pairResult").value="";
   $("pairTiming").hidden = $("pairDelay").disabled = !selected("pairResult",1);
   const stopped = selected("state",2);
   $("reselection").hidden = $("resume").disabled = $("before").disabled = !stopped;
@@ -249,16 +276,21 @@ function update() {
   if (!back) $("verdict").value="";
   numeric.forEach(id => { if ($(id).disabled) $(id).value=""; });
 }
-const validRow = row => row && fields.every(id => {
-  const value = row[id];
-  const el = $(id);
-  // Older sheets lack the optional timing and recovery fields.
-  if (followUp.includes(id) && value == null) return true;
-  if (el.options) return value && Array.from(el.options).some(opt => opt.value === value);
-  if (el.pattern) return typeof value === "string" && new RegExp("^(?:"+el.pattern+")$").test(value);
-  if (value === null) return !complete(row) || !["actual","auto"].includes(id);
-  return Number.isFinite(value) && value >= Number(el.min) && value <= Number(el.max) && (el.step === "any" || Number.isInteger(value));
-});
+const validRow = row => row &&
+  (row.exercise === $("manualSquat").value
+    ? row.state === choice("state",6) && !!row.manualResult && row.actual == null && row.auto == null
+    : !row.manualResult) &&
+  (!row.splitResult || (complete(row) && row.report === choice("report",1))) &&
+  fields.every(id => {
+    const value = row[id];
+    const el = $(id);
+    // Older sheets lack the optional follow-up checks.
+    if (followUp.includes(id) && value == null) return true;
+    if (el.options) return value && Array.from(el.options).some(opt => opt.value === value);
+    if (el.pattern) return typeof value === "string" && new RegExp("^(?:"+el.pattern+")$").test(value);
+    if (value === null) return !complete(row) || !["actual","auto"].includes(id);
+    return Number.isFinite(value) && value >= Number(el.min) && value <= Number(el.max) && (el.step === "any" || Number.isInteger(value));
+  });
 let rows = [];
 function memoryWarning() {
   $("memory").textContent = "当前浏览器无法保存记录。关闭页面前请复制反馈文字，不含照片和录像。";
@@ -334,9 +366,21 @@ function summary(rows) {
   const cameraLines = camera.length ? ["", "相机检查 "+camera.length+" 次 · 异常 "+issues.length+" 次 · 没能验证 "+(camera.length-checked.length)+" 次"] : [];
   const only = rows.filter(r=>r.state===choice("state",6)).length;
   const extra = [...cameraLines,...searchSummary(rows)];
+  const manual = rows.filter(r=>r.manualResult);
+  if (manual.length) {
+    const good = manual.filter(r=>r.manualResult===choice("manualResult",1)).length;
+    const unknown = manual.filter(r=>r.manualResult===choice("manualResult",8)).length;
+    extra.push("徒手深蹲仅录像 · 正常 "+good+" 段 · 异常 "+(manual.length-good-unknown)+" 段 · 没能验证 "+unknown+" 段");
+  }
   if (only) extra.push("未做动作分析 "+only+" 次，不计入训练统计");
   if (only===rows.length) return extra.join("\n").trim();
   const done = rows.filter(complete);
+  const splits = done.filter(r=>r.splitResult);
+  if (splits.length) {
+    const count = i => splits.filter(r=>r.splitResult===choice("splitResult",i)).length;
+    extra.push("分段慢放 · 切换正常 "+count(1)+" 段 · 仅整次（符合预期）"+count(2)+" 段",
+      "分段异常 "+(splits.length-count(1)-count(2)-count(7))+" 段 · 无法判断 "+count(7)+" 段");
+  }
   const pairs = done.filter(r=>r.pairResult);
   const tried = pairs.filter(r=>r.pairResult!==choice("pairResult",5));
   if (pairs.length) {
@@ -385,11 +429,13 @@ function searchDetail(r) {
   return r.searchResult ? "按位置找人 · "+r.searchResult+" · "+(r.searchAction || "未记录") : "";
 }
 function label(r) {
+  if (r.manualResult) return r.exercise+" · "+r.scene+" · "+r.manualResult;
   if (r.state===choice("state",6)) return r.searchResult ? r.exercise+" · "+r.scene+" · 没有做分析" : "只测相机";
   return r.exercise+" · "+r.scene+" · "+r.state+(complete(r) ? "（实做 "+r.actual+" 次，识别 "+r.auto+" 次）" : "");
 }
 function reviewDetail(r) {
   return [r.pairResult ? "两次对照 · "+r.pairResult+(Number.isFinite(r.pairDelay) ? " · 等待 "+r.pairDelay+" 秒" : "") : "",
+    r.splitResult ? "分段慢放 · "+r.splitResult : "",
     r.cueResult ? "练前提醒 · "+r.cueResult : ""].filter(Boolean).join(" / ");
 }
 function issues(r) {
@@ -403,6 +449,8 @@ function issues(r) {
   else if (is("searchResult",2)) reasons.push("只找到旁人");
   if (r.cameraCase && r.cameraResult && !is("cameraResult",1,7)) reasons.push(r.cameraResult);
   if (is("pairResult",2,3,4,6)) reasons.push(r.pairResult);
+  if (r.manualResult && !is("manualResult",1,8)) reasons.push(r.manualResult);
+  if (is("splitResult",3,4,5,6)) reasons.push("分段慢放 · "+r.splitResult);
   if (is("cueResult",2,3,4)) reasons.push(r.cueResult);
   if (!is("state",6)) {
     if (is("report",2)) reasons.push("报告打不开");
@@ -556,7 +604,7 @@ $("searchAction").addEventListener("invalid",()=>{ $("searchCheck").open=true; }
 $("searchResult").addEventListener("change",()=>{ $("searchAction").value=""; update(); });
 for(const id of ["source","exercise"]) $(id).addEventListener("change",()=>{ $("searchResult").value=""; });
 for(const id of ["source","exercise","scene"]) $(id).addEventListener("change",()=>{
-  $("pairResult").value=$("cueResult").value="";
+  $("manualResult").value=$("splitResult").value=$("pairResult").value=$("cueResult").value="";
   update();
 });
 for(const id of ["state","report","resume","pairResult"]) $(id).addEventListener("change",update);
@@ -572,7 +620,7 @@ $("trial").onsubmit = event => {
   rows.push(row); keep();
   $("error").textContent="";
   $("note").textContent=selected("state",6) ? "已记下检查结果，不计入训练统计。" : "已记下第 "+rows.length+" 段。下一段可沿用机型和动作。";
-  ["state","report","saved","cameraCase","cameraResult","searchResult","searchAction","pairResult","cueResult",...numeric].forEach(id => $(id).value="");
+  ["state","report","saved","cameraCase","cameraResult","searchResult","searchAction","pairResult","cueResult","manualResult","splitResult",...numeric].forEach(id => $(id).value="");
   update();
 };
 $("clear").onclick = () => {

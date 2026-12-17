@@ -73,7 +73,7 @@ def check(browser, width):
         const key = 'fitness.qa.trial.v1';
         const older = JSON.parse(localStorage.getItem(key))[1];
         for (const field of ['resume','before','after','verdict','cameraCase','cameraResult','duration','processing',
-                             'searchResult','searchAction'])
+                             'searchResult','searchAction','manualResult','splitResult'])
             delete older[field];
         localStorage.setItem(key, JSON.stringify([older]));
     }""")
@@ -507,6 +507,97 @@ def check_review_timing(browser, width):
     context.close()
 
 
+def check_manual_and_split(browser, width):
+    context = browser.new_context(viewport={"width": width, "height": 844}, is_mobile=True,
+                                  has_touch=True, locale="zh-CN", offline=True)
+    page = context.new_page()
+    page.set_default_timeout(5000)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("request", lambda req: errors.append(req.url) if not req.url.startswith("file:") else None)
+    page.goto(TRIAL.as_uri())
+    q = page.locator
+    q("#model").select_option(label="iPhone 17")
+    q("#os").fill("26.1")
+    q("#build").fill("201")
+    q("#state").select_option(index=1)
+    q("#actual").fill("99")
+    q("#auto").fill("98")
+    q("#report").select_option(index=1)
+    q("#delay").fill("98")
+    q("#replayCheck summary").click()
+    q("#splitResult").select_option(index=3)
+    q("#exercise").select_option(label="徒手深蹲（仅录像）")
+    expect(q("#manualGuide")).to_contain_text("四角虚线")
+    for field in ("state", "auto", "actual", "report", "saved", "splitResult"):
+        expect(q("#" + field)).to_be_disabled()
+        expect(q("#" + field)).to_be_hidden()
+    expect(q("#splitResult")).to_have_value("")
+    expect(q("#actual")).to_have_value("")
+    q("button[type=submit]").click()
+    expect(q("#list li")).to_have_count(0)
+    q("#manualResult").select_option(index=3)
+    q("#source").select_option(label="导入录像")
+    expect(q("#manualResult")).to_have_value("")
+    expect(q("#manualGuide")).to_contain_text("导入录像")
+    q("#source").select_option(label="手机三脚架")
+    for index in (1, 2, 8):
+        q("#manualResult").select_option(index=index)
+        q("button[type=submit]").click()
+        expect(q("#manualResult")).to_have_value("")
+    expect(q("#result")).to_contain_text("徒手深蹲仅录像 · 正常 1 段 · 异常 1 段 · 没能验证 1 段")
+    expect(q("#result")).not_to_contain_text("计数完成")
+    expect(q("#issueLinks a")).to_have_count(1)
+    expect(q("#issueLinks")).to_contain_text("误用杠铃深蹲或深蹲架")
+    expect(q("#coverageTitle")).to_contain_text("0 / 12")
+    q("#exercise").select_option(label="深蹲")
+    expect(q("#state")).to_be_enabled()
+    expect(q("#state")).to_have_value("")
+    expect(q("#report")).to_have_value("")
+    q("#build").fill("202")
+    for index in (1, 2, 4, 7):
+        q("#state").select_option(index=1)
+        q("#actual").fill("3")
+        q("#auto").fill("3")
+        q("#report").select_option(index=1)
+        q("#saved").select_option(index=1)
+        q("#replayCheck summary").click()
+        expect(q("#splitResult")).to_have_value("")
+        q("#splitResult").select_option(index=index)
+        if index == 1:
+            q("#report").select_option(index=2)
+            expect(q("#splitResult")).to_have_value("")
+            q("#report").select_option(index=1)
+            q("#replayCheck summary").click()
+            q("#splitResult").select_option(index=index)
+        q("button[type=submit]").click()
+    page.reload()
+    expect(q("#list li")).to_have_count(7)
+    expect(q("#issueLinks a")).to_have_count(2)
+    expect(q("#result")).to_contain_text("实测 4 段，跟对本人且计数完成 4 段")
+    expect(q("#result")).to_contain_text("切换正常 1 段 · 仅整次（符合预期）1 段")
+    expect(q("#result")).to_contain_text("分段异常 1 段 · 无法判断 1 段")
+    expect(q("#list")).to_contain_text("原名可回看")
+    expect(q("#list")).to_contain_text("切换后仍播原片段")
+    q("#export").click()
+    text = q("#feedback").input_value()
+    assert "需复查 · 分段慢放 · 切换后仍播原片段" in text
+    assert "不满足分段条件，只有整次回放" in text
+    assert "徒手深蹲（仅录像）" in text and "误用杠铃深蹲或深蹲架" in text
+    assert "99" not in text and "98" not in text
+    q("#buildFilter").select_option("201")
+    q("#export").click()
+    text = q("#feedback").input_value()
+    assert "未做动作分析 3 次" in text and "计数完成" not in text and "分段慢放" not in text
+    q("#buildFilter").select_option("202")
+    expect(q("#coverageTitle")).to_contain_text("1 / 12")
+    expect(q("#issueLinks a")).to_have_count(1)
+    expect(q("#result")).not_to_contain_text("徒手深蹲")
+    assert page.evaluate("document.body.scrollWidth <= innerWidth")
+    assert not errors, errors
+    context.close()
+
+
 if __name__ == "__main__":
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE"))
@@ -517,4 +608,6 @@ if __name__ == "__main__":
             print("PASS build filtering and follow-up", width)
             check_review_timing(browser, width)
             print("PASS comparison timing and reminders", width)
+            check_manual_and_split(browser, width)
+            print("PASS manual-only squat and split replay", width)
         browser.close()
