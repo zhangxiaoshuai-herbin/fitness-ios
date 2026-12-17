@@ -23,7 +23,7 @@
     <key>LSRequiresIPhoneOS</key>
     <true/>
     <key>NSCameraUsageDescription</key>
-    <string>用于扫描器械旁的工位码，或用后置摄像头对齐器械并录下自己的训练。</string>
+    <string>用于拍训练照匹配本人、扫描工位码、对齐器械及录下训练。训练照仅在本机处理，不保存原图。</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>与同一无线网络中的训练工位连接，在 iPhone 上接收本组录像画面。</string>
     <key>NSMotionUsageDescription</key>

@@ -4,6 +4,7 @@ import SwiftUI
 /// Joining a session only links the movie. Crediting a set remains a separate action.
 struct ClipWorkoutLink: View {
     @EnvironmentObject private var store: FitnessStore
+    @Environment(\.capturePhoto) private var standalonePhoto
     let clip: TrainingClip
     @State private var asking = false
     @State private var target: Target?
@@ -54,5 +55,12 @@ struct ClipWorkoutLink: View {
 
     private func attach(_ destination: FitnessStore.ClipDestination) {
         failed = !store.attachClip(clip.id, to: destination)
+        if !failed, let photo = standalonePhoto, photo.applies(to: clip),
+           let draft = store.data.workoutDraft, store.trainingLock == nil {
+            // Carry only this newly captured clip's reference into the workout
+            // the owner just started. Closing a standalone sheet otherwise forgets it.
+            store.setTrainingLock(TrainingPhotoLock(workoutID: draft.id, appearance: photo.appearance,
+                                                    created: photo.created), for: draft.id)
+        }
     }
 }

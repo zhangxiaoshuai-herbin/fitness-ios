@@ -21,6 +21,7 @@ final class PhoneCamera: ObservableObject {
     private var displayedStation: GymStation?
     private var freshnessCheck: Task<Void, Never>?
     private var recordingFile: URL?
+    private var pendingPhoto: (id: UUID, continuation: CheckedContinuation<CGImage, Error>)?
     private var saveTime: UIBackgroundTaskIdentifier = .invalid
 
     func open() async {
@@ -108,6 +109,7 @@ final class PhoneCamera: ObservableObject {
     }
 
     private func resetMeasurements() {
+        if let id = pendingPhoto?.id { finishPhoto(id, with: .failure(CancellationError())) }
         freshnessCheck?.cancel()
         freshnessCheck = nil
         motion.stopDeviceMotionUpdates()
@@ -118,8 +120,52 @@ final class PhoneCamera: ObservableObject {
         fitPercent = 0
     }
 
+    private enum PhotoError: LocalizedError {
+        case unavailable, timedOut
+
+        var errorDescription: String? {
+            switch self {
+            case .unavailable: "相机还没准备好，等取景画面恢复后再拍。"
+            case .timedOut: "没收到新的画面，请保持相机打开再拍一次。"
+            }
+        }
+    }
+
+    func trainingPhoto() async throws -> CGImage {
+        try Task.checkCancellation()
+        let id = UUID(), generation = previewGeneration
+        let image: CGImage = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                guard !Task.isCancelled, lifecycle.accepts(generation), state == .ready, pendingPhoto == nil else {
+                    continuation.resume(throwing: Task.isCancelled ? CancellationError() : PhotoError.unavailable)
+                    return
+                }
+                pendingPhoto = (id, continuation)
+                driver.trainingPhoto(id) { [weak self] frame in
+                    if let frame { self?.finishPhoto(id, with: .success(frame)) }
+                    else { self?.finishPhoto(id, with: .failure(PhotoError.unavailable)) }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                    self?.finishPhoto(id, with: .failure(PhotoError.timedOut))
+                }
+            }
+        } onCancel: { [weak self] in
+            Task { @MainActor in self?.finishPhoto(id, with: .failure(CancellationError())) }
+        }
+        try Task.checkCancellation()
+        guard state == .ready, lifecycle.accepts(generation) else { throw CancellationError() }
+        return image
+    }
+
+    private func finishPhoto(_ id: UUID, with result: Result<CGImage, Error>) {
+        guard let request = pendingPhoto, request.id == id else { return }
+        pendingPhoto = nil
+        driver.cancelTrainingPhoto(id)
+        request.continuation.resume(with: result)
+    }
+
     func record(station: GymStation?, confirmed: Bool, prepare: () -> URL?, save: @escaping @MainActor (URL) async -> Void) {
-        guard lifecycle.intent == .running, state == .ready else { return }
+        guard lifecycle.intent == .running, state == .ready, pendingPhoto == nil else { return }
         expireMeasurements()
         guard station == displayedStation,
               PhoneFraming.ready(station: station, level: level, outlineReady: outlineReady, confirmed: confirmed) else {

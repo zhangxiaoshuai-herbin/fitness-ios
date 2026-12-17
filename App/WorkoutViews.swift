@@ -666,6 +666,7 @@ struct CaptureView: View {
     var exerciseName: String?
 
     var exerciseUnit = "次"
+    @State private var standalonePhoto: TrainingPhotoLock?
 
     private var plan: CapturePlan {
         if let exerciseName { return CapturePlan(name: exerciseName, unit: exerciseUnit) }
@@ -685,12 +686,15 @@ struct CaptureView: View {
                     .font(.subheadline.weight(.medium)).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("capture.movement")
             }
+            TrainingPhotoEntry(workoutID: workoutID, standalone: $standalonePhoto)
             ForEach(CaptureSource.allCases) { source in
                 NavigationLink {
                     if source == .phone {
                         PhoneCaptureView(workoutID: workoutID, plan: plan) { dismiss() }
+                            .environment(\.capturePhoto, standalonePhoto)
                     } else {
                         ExternalCaptureView(source: source, workoutID: workoutID, plan: plan) { dismiss() }
+                            .environment(\.capturePhoto, standalonePhoto)
                     }
                 } label: {
                     Panel {

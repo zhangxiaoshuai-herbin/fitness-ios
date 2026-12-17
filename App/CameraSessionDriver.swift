@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreImage
 import Foundation
 
 // All session mutations, output commands and recording state live on queue.
@@ -74,6 +75,24 @@ final class CameraSessionDriver: NSObject, @unchecked Sendable, AVCaptureFileOut
                 report: @escaping @MainActor @Sendable (_ ready: Bool, _ percent: Int, _ sampledAt: Double) -> Void) {
         guard let station else { sampler.pause(); return }
         sampler.select(station, report: report)
+    }
+
+    func trainingPhoto(_ id: UUID, finish: @escaping @MainActor @Sendable (CGImage?) -> Void) {
+        queue.async { [self] in
+            guard !closing, recording.file == nil, session.isRunning, !session.isInterrupted,
+                  let clock = session.synchronizationClock else {
+                DispatchQueue.main.async { finish(nil) }
+                return
+            }
+            // Video output timestamps use this clock. A callback arriving after
+            // the countdown may still carry an earlier frame from the pipeline.
+            sampler.requestPhoto(id, after: CMClockGetTime(clock), finish: finish)
+        }
+    }
+
+    func cancelTrainingPhoto(_ id: UUID) {
+        // Serialize with registration, even when cancellation is immediate.
+        queue.async { [self] in sampler.cancelPhoto(id) }
     }
 
     func record(to file: URL, finish: @escaping @MainActor @Sendable (URL) -> Void) {
@@ -153,6 +172,41 @@ private final class AlignmentSampler: NSObject, @unchecked Sendable, AVCaptureVi
     private var previousSample = -1.0
     private var alignedSamples = 0
     private var report: (@MainActor @Sendable (Bool, Int, Double) -> Void)?
+    private lazy var photoContext = CIContext(options: [.cacheIntermediates: false])
+    private var photo: (id: UUID, after: CMTime, finish: @MainActor @Sendable (CGImage?) -> Void)?
+
+    func requestPhoto(_ id: UUID, after: CMTime,
+                      finish: @escaping @MainActor @Sendable (CGImage?) -> Void) {
+        queue.async { [self] in
+            guard photo == nil, after.isNumeric else {
+                DispatchQueue.main.async { finish(nil) }
+                return
+            }
+            photo = (id, after, finish)
+        }
+    }
+
+    func cancelPhoto(_ id: UUID) {
+        queue.async { [self] in
+            if photo?.id == id { photo = nil }
+        }
+    }
+
+    private func deliverPhoto(_ sample: CMSampleBuffer, at timestamp: CMTime) {
+        guard let request = photo, timestamp.isNumeric, timestamp > request.after,
+              CMSampleBufferDataIsReady(sample),
+              let buffer = CMSampleBufferGetImageBuffer(sample) else { return }
+        photo = nil
+        // AVCaptureVideoDataOutput already rotates pixels by 90 degrees. Render
+        // eagerly, without retaining the pool buffer or rotating a second time.
+        let image: CGImage? = autoreleasepool {
+            guard CVPixelBufferGetHeight(buffer) > CVPixelBufferGetWidth(buffer) else { return nil }
+            let input = CIImage(cvPixelBuffer: buffer)
+            return photoContext.createCGImage(input, from: input.extent, format: .RGBA8,
+                                              colorSpace: CGColorSpaceCreateDeviceRGB(), deferred: false)
+        }
+        DispatchQueue.main.async { request.finish(image) }
+    }
 
     func select(_ station: GymStation, report: @escaping @MainActor @Sendable (Bool, Int, Double) -> Void) {
         queue.async { [self] in
@@ -171,7 +225,9 @@ private final class AlignmentSampler: NSObject, @unchecked Sendable, AVCaptureVi
                        from connection: AVCaptureConnection) {
         dispatchPrecondition(condition: .onQueue(queue))
         let sampledAt = ProcessInfo.processInfo.systemUptime
-        let time = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
+        let timestamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+        if photo != nil { deliverPhoto(sampleBuffer, at: timestamp) }
+        let time = timestamp.seconds
         guard let report, time.isFinite, time - previousSample >= 0.25 || time < previousSample,
               let buffer = CMSampleBufferGetImageBuffer(sampleBuffer),
               CVPixelBufferGetPlaneCount(buffer) >= 1 else { return }

@@ -182,8 +182,29 @@ struct PhoneCaptureView: View {
 
 struct ClipLibrary: View {
     @EnvironmentObject private var store: FitnessStore
-    @State private var deleting: TrainingClip?
+    @State private var exporting: TrainingClip?
+    @State private var deleting: Removal?
+    @State private var recordingChanged = false
     var workoutID: UUID?
+
+    struct Removal {
+        let clip: TrainingClip
+        let pending: Bool
+
+        @MainActor
+        func removeIfUnchanged(in store: FitnessStore) -> Bool {
+            // Recovery keeps the original ID. Permission to discard an unfinished
+            // file must never be treated as permission to delete a recovered movie.
+            let waiting = store.pendingPhoneClips(for: nil).first { $0.id == clip.id }
+            let saved = store.clips.first { $0.id == clip.id }
+            guard !store.busyPhoneClips.contains(clip.id),
+                  pending ? (waiting == clip && saved == nil) : (saved == clip && waiting == nil)
+            else { return false }
+            store.removeClip(clip)
+            return true
+        }
+    }
+
     private var clips: [TrainingClip] { store.clips.filter { workoutID == nil || $0.workoutID == workoutID } }
     private var pending: [TrainingClip] {
         store.pendingPhoneClips(for: workoutID)
@@ -213,18 +234,33 @@ struct ClipLibrary: View {
                                 } else { retryMessage = "暂时无法读取片段。" }
                             }
                         }
-                        Button("删除未完成录像", role: .destructive) { deleting = clip }
+                        Button("删除未完成录像", role: .destructive) { deleting = Removal(clip: clip, pending: true) }
                     }
                 }
             }
             if let retryMessage { Text(retryMessage).font(.footnote) }
             ForEach(clips) { clip in
                 Panel {
-                    NavigationLink {
-                        ClipPlayer(url: store.clipURL(clip))
-                    } label: {
-                        ChoiceRow(title: clip.displayStation, subtitle: clip.date.formatted(date: .abbreviated, time: .shortened), icon: "play.circle")
-                    }.buttonStyle(.plain)
+                    HStack(spacing: 8) {
+                        NavigationLink {
+                            ClipPlayer(url: store.clipURL(clip))
+                        } label: {
+                            ChoiceRow(title: clip.displayStation, subtitle: clip.date.formatted(date: .abbreviated, time: .shortened), icon: "play.circle")
+                        }.buttonStyle(.plain)
+                        SwiftUI.Menu {
+                            Button { exporting = clip } label: {
+                                Label("另存到「文件」", systemImage: "square.and.arrow.down")
+                            }.accessibilityIdentifier("clip.library.export")
+                            Button(role: .destructive) { deleting = Removal(clip: clip, pending: false) } label: {
+                                Label("删除录像", systemImage: "trash")
+                            }.accessibilityIdentifier("clip.library.delete")
+                        } label: {
+                            Image(systemName: "ellipsis.circle").font(.title3)
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("录像选项")
+                        .accessibilityIdentifier("clip.library.more")
+                    }
                     if clip.recordedExerciseName != nil {
                         NavigationLink {
                             ClipAnalysisView(clip: clip)
@@ -232,13 +268,23 @@ struct ClipLibrary: View {
                     }
                     if let source = clip.source { Text(source.rawValue).font(.caption).foregroundStyle(Ink.muted) }
                     ClipWorkoutLink(clip: clip)
-                    Button("删除录像", role: .destructive) { deleting = clip }
                 }
             }
         }.navigationTitle("本机录像")
-        .confirmationDialog("从本机删除这段录像？", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
-            Button("删除", role: .destructive) { if let deleting { store.removeClip(deleting) } }
+        .clipFileExport(clip: $exporting)
+        .confirmationDialog("从本机删除这段录像？", isPresented: Binding(
+            get: { deleting != nil }, set: { if !$0 { deleting = nil } }
+        ), titleVisibility: .visible, presenting: deleting) { request in
+            Button("删除", role: .destructive) { recordingChanged = !request.removeIfUnchanged(in: store) }
             Button("取消", role: .cancel) {}
+        } message: { request in
+            Text(request.clip.displayStation + " · " + request.clip.date.formatted(date: .abbreviated, time: .standard)
+                 + (request.pending ? "。删除后无法恢复。" : "。已记的组数和另存的副本会保留。"))
+        }
+        .alert("录像状态已变化", isPresented: $recordingChanged) {
+            Button("知道了") {}
+        } message: {
+            Text("这次没有删除。请先查看本机录像中的最新状态。")
         }
     }
 }

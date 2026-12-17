@@ -56,6 +56,7 @@ struct ClipSelectionDraft: Identifiable {
 
 struct ClipSelectionPanel: View {
     @EnvironmentObject private var store: FitnessStore
+    @Environment(\.capturePhoto) private var standalonePhoto
     let clip: TrainingClip
     let draft: ClipSelectionDraft
     let onQueued: () -> Void
@@ -64,6 +65,7 @@ struct ClipSelectionPanel: View {
         let clipID: UUID
         let time: Double
         let attempt: Int
+        let photoID: UUID?
     }
 
     private struct Search: Equatable {
@@ -72,6 +74,7 @@ struct ClipSelectionPanel: View {
         let last: Double
         let end: Double?
         let area: ClipSearchArea?
+        var photo: TrainingAppearance? = nil
     }
 
     private struct Jump {
@@ -94,6 +97,8 @@ struct ClipSelectionPanel: View {
     @State private var selection: Int?
     @State private var warning: String?
     @State private var sideConfirmed = false
+    @State private var automatic = false
+    @State private var lookedAhead = false
 
     init(clip: TrainingClip, draft: ClipSelectionDraft, onQueued: @escaping () -> Void) {
         self.clip = clip
@@ -102,7 +107,15 @@ struct ClipSelectionPanel: View {
         _window = State(initialValue: draft.window)
     }
 
-    private var request: Request { Request(clipID: clip.id, time: window.start, attempt: retry) }
+    private var reference: TrainingPhotoLock? {
+        guard !resuming, let latest = store.clips.first(where: { $0.id == clip.id }),
+              let lock = latest.workoutID == nil ? standalonePhoto : store.trainingLock,
+              lock.applies(to: latest) else { return nil }
+        return lock
+    }
+    private var request: Request {
+        Request(clipID: clip.id, time: window.start, attempt: retry, photoID: reference?.id)
+    }
     private var last: Double { window.lastStart(duration: duration) }
     private var resuming: Bool { draft.earlier != nil }
     private var tooShort: Bool { duration > 0 && !draft.canOpen(duration: duration) }
@@ -131,6 +144,19 @@ struct ClipSelectionPanel: View {
                         .font(.subheadline)
                     Text("从 \(stamp(earlier.end)) 到新起点之间不计次。原来的手动记录会保留。")
                         .font(.footnote).foregroundStyle(Ink.muted)
+                }
+            } else if reference != nil {
+                if automatic, selection != nil, current == pending {
+                    Label("已按训练照选中你，核对绿框后开始分析。", systemImage: "person.crop.circle.badge.checkmark")
+                        .font(.subheadline.weight(.medium)).foregroundStyle(Ink.accent)
+                        .accessibilityIdentifier("photo.matched")
+                } else if current != pending || seed == nil || search?.photo != nil {
+                    Text("正在用训练照找你，不会自动记组。").font(.subheadline).foregroundStyle(Ink.muted)
+                        .accessibilityIdentifier("photo.matching")
+                } else if selection == nil, !locating {
+                    Text("请点自己的编号。穿着相近、被挡住或关节不清楚时，需要你来选。")
+                        .font(.subheadline).foregroundStyle(Ink.warning)
+                        .accessibilityIdentifier("photo.manual")
                 }
             } else {
                 Text("把起点调到准备姿势，点选自己的编号。最后一次回位后还有休息画面，可以调整终点。")
@@ -209,6 +235,7 @@ struct ClipSelectionPanel: View {
         guard current == request, last > window.start, search == nil, !locating || area != nil else { return }
         warning = nil
         selection = nil
+        automatic = false
         search = Search(request: request, last: last, end: window.end, area: locating ? area : nil)
     }
 
@@ -234,7 +261,8 @@ struct ClipSelectionPanel: View {
     private var stopSearch: some View {
         HStack {
             ProgressView()
-            Text("正在找清晰画面").font(.footnote).foregroundStyle(Ink.muted)
+            Text(search?.photo != nil ? "向后找你，最多 8 秒" : "正在找清晰画面")
+                .font(.footnote).foregroundStyle(Ink.muted)
             Spacer()
             Button("停止查找") { search = nil }
                 .frame(minHeight: 44).accessibilityIdentifier("clip.stopSearch")
@@ -300,6 +328,7 @@ struct ClipSelectionPanel: View {
     private func picker(_ frame: PoseFrame) -> some View {
         TrainingPersonPicker(frame: frame, selected: selection) { index in
             search = nil
+            automatic = false
             selection = selection == index ? nil : index
             warning = nil
         }
@@ -335,6 +364,7 @@ struct ClipSelectionPanel: View {
     }
 
     private var startTitle: String {
+        if automatic { return store.analyzingClip == nil ? "是我，分析这组" : "是我，加入分析队列" }
         if resuming { return store.analyzingClip == nil ? "接着分析" : "排队接着分析" }
         if clip.review != nil { return "重新分析并替换结果" }
         return store.analyzingClip == nil ? "分析选中的训练者" : "加入分析队列"
@@ -346,22 +376,25 @@ struct ClipSelectionPanel: View {
     private func seek(_ target: Search) async {
         let reader = ClipPreviewReader(url: store.clipURL(clip), station: clip.station)
         do {
-            let found = try await reader.nextStart(after: target.request.time, through: target.last, area: target.area)
+            let found = try await reader.nextStart(after: target.request.time, through: target.last,
+                                                   area: target.area, photo: target.photo)
             guard !Task.isCancelled, search == target, request == target.request, last == target.last,
                   window.end == target.end, !editingEnd else { return }
             search = nil
             if let found {
-                let destination = Request(clipID: clip.id, time: found.requestedTime, attempt: retry)
+                let destination = Request(clipID: clip.id, time: found.requestedTime, attempt: retry,
+                                          photoID: target.request.photoID)
                 jump = Jump(from: target.request.time, to: destination)
                 resetSearch()
-                selection = nil
+                selection = found.photoMatch
+                automatic = found.photoMatch != nil
                 current = destination
                 seed = found.frame
                 still = nil
                 usable = found.usable
                 warning = nil
                 window.start = found.requestedTime
-            } else {
+            } else if target.photo == nil {
                 warning = target.area == nil ? "没找到清晰画面，试试手动调整起点。"
                     : "这一区域没找到单独清楚的人。可以换个位置，或手动调整起点。"
             }
@@ -381,6 +414,7 @@ struct ClipSelectionPanel: View {
         if current == pending && seed != nil { return }
         current = pending
         selection = nil
+        automatic = false
         seed = nil
         still = nil
         usable = []
@@ -401,9 +435,23 @@ struct ClipSelectionPanel: View {
             let frame = try await reader.identify(image)
             let valid = try await reader.usablePeople(in: frame)
             guard !Task.isCancelled, pending == request else { return }
+            let lock = reference
+            let match: Int?
+            if let lock { match = await reader.matchedPerson(lock.appearance, in: frame, usable: valid) }
+            else { match = nil }
+            guard !Task.isCancelled, pending == request else { return }
             usable = valid
             seed = frame
             still = nil
+            selection = match
+            automatic = match != nil
+            // A tripod often catches an empty rack before the lifter walks in.
+            // Only look ahead once. Never move a user-edited start or undo.
+            if let lock, !lookedAhead, pending.time == 0, match == nil, last > 0,
+               !locating, !editingEnd, search == nil {
+                search = Search(request: pending, last: last, end: window.end, area: nil, photo: lock.appearance)
+            }
+            lookedAhead = true
         } catch {
             guard !Task.isCancelled, pending == request else { return }
             if still != nil {
@@ -420,6 +468,7 @@ struct ClipSelectionPanel: View {
         guard current == request, search == nil, !locating, !editingEnd, selection == index,
               seed?.time == frame.time, usable.contains(index), frame.people.indices.contains(index),
               frame.association.isDistinct(index) else { return }
+        if automatic && (reference == nil || current?.photoID != reference?.id) { return }
         let selection = ClipAnalysisSelection(requestedTime: window.start, frameTime: frame.time,
             torso: frame.people[index].torso, requestedEnd: window.end, resumeAfter: draft.earlier?.end)
         guard let latest = store.clips.first(where: { $0.id == clip.id }),

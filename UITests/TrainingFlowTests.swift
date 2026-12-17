@@ -79,6 +79,17 @@ final class TrainingFlowTests: XCTestCase {
         if !library.isHittable { app.swipeUp() }
         waitForVisibleAction(library)
         library.tap()
+        let more = app.buttons["clip.library.more"].firstMatch
+        waitForVisibleAction(more)
+        more.tap()
+        let export = app.buttons["clip.library.export"].firstMatch
+        let copy = export.waitForExistence(timeout: 3) ? export : app.buttons["另存到「文件」"].firstMatch
+        waitForVisibleAction(copy)
+        copy.tap()
+        XCTAssertTrue(app.staticTexts["clip.export.notice"].waitForExistence(timeout: 10))
+        let cancelCopy = app.buttons["clip.export.cancel"]
+        waitForVisibleAction(cancelCopy)
+        cancelCopy.tap()
         let attach = app.buttons["clip.attach"]
         waitForVisibleAction(attach)
         attach.tap()
@@ -948,6 +959,77 @@ final class TrainingFlowTests: XCTestCase {
         print("FITNESS_RECAP_AFTER_CAPTURE " + ready.label)
         app.swipeUp()
         attachPreview("报告用时", in: app)
+    }
+
+    @MainActor
+    func testTrainingPhotoSelectsMeUntilUnlockedWithoutSubmittingAnAnalysis() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
+        app.launchEnvironment["FITNESS_UI_TEST_CAPTURE_SAVE"] = "1"
+        app.launchEnvironment["FITNESS_UI_TEST_PLANNED_TODAY"] = "1"
+        app.launchEnvironment["FITNESS_UI_TEST_CAPTURE_SQUAT"] = "1"
+        app.launchEnvironment["FITNESS_UI_TEST_PHOTO"] = "1"
+        app.launch()
+        let start = app.buttons["today.start"]
+        waitForVisibleAction(start)
+        start.tap()
+        func openCapture() {
+            let capture = app.buttons["选择拍摄方式"]
+            XCTAssertTrue(capture.waitForExistence(timeout: 12))
+            if !capture.isHittable { app.swipeUp() }
+            waitForVisibleAction(capture)
+            capture.tap()
+        }
+        openCapture()
+        let open = app.buttons["photo.open"]
+        waitForVisibleAction(open)
+        open.tap()
+        let take = app.buttons["photo.take"]
+        waitForVisibleAction(take)
+        take.tap()
+        let confirm = app.buttons["photo.confirm"]
+        waitForVisibleAction(confirm)
+        let person = app.buttons["pose.person.1"].firstMatch
+        XCTAssertEqual(person.value as? String, "已选中")
+        attachPreview("确认训练照", in: app)
+        confirm.tap()
+        let unlock = app.buttons["photo.unlock"]
+        waitForVisibleAction(unlock)
+        attachPreview("训练前锁定本人", in: app)
+        let phone = app.buttons["capture.source.手机三脚架"]
+        waitForVisibleAction(phone)
+        phone.tap()
+        let save = app.buttons["capture.fixture"]
+        waitForVisibleAction(save)
+        save.tap()
+        let matched = app.staticTexts["photo.matched"]
+        XCTAssertTrue(matched.waitForExistence(timeout: 20))
+        XCTAssertEqual(person.value as? String, "已选中")
+        let analyze = app.buttons["clip.analyzeSelected"]
+        XCTAssertTrue(analyze.waitForExistence(timeout: 10))
+        XCTAssertEqual(analyze.label, "是我，分析这组")
+        XCTAssertFalse(app.buttons["capture.review"].exists)
+        attachPreview("按训练照选人", in: app)
+        if !person.isHittable { app.swipeUp() }
+        waitForVisibleAction(person)
+        person.tap()
+        XCTAssertTrue(analyze.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["photo.manual"].waitForExistence(timeout: 8))
+        let done = app.buttons["capture.done"]
+        waitForVisibleAction(done)
+        done.tap()
+        openCapture()
+        waitForVisibleAction(unlock)
+        unlock.tap()
+        waitForVisibleAction(open)
+        phone.tap()
+        waitForVisibleAction(save)
+        save.tap()
+        XCTAssertTrue(person.waitForExistence(timeout: 20))
+        XCTAssertEqual(person.value as? String, "未选中")
+        XCTAssertFalse(matched.exists)
+        XCTAssertFalse(analyze.exists)
     }
 
     @MainActor

@@ -51,6 +51,16 @@ final class FitnessStore: ObservableObject {
     private let stateURL: URL
     private var canWrite = true
     @Published private(set) var busyPhoneClips: Set<UUID> = []
+    // Never include a training photo, appearance or lock in AppData or the queue.
+    @Published private(set) var trainingLock: TrainingPhotoLock?
+
+    @discardableResult
+    func setTrainingLock(_ lock: TrainingPhotoLock?, for workoutID: UUID) -> Bool {
+        guard data.workoutDraft?.id == workoutID,
+              lock == nil || lock?.workoutID == workoutID else { return false }
+        trainingLock = lock
+        return true
+    }
 
     init(stateURL: URL = URL.applicationSupportDirectory.appending(path: "PrivateFitness/training-state.json")) {
         self.stateURL = stateURL
@@ -378,6 +388,12 @@ final class FitnessStore: ObservableObject {
 
     func reservePhoneClip(station: String, workoutID: UUID?, manualMovement: String? = nil) -> URL? {
         guard canWrite else { storageError = "现有记录暂时无法读取，请重新打开应用后再拍摄。"; return nil }
+        // A sheet can outlive a draft. Already reserved movies still belong
+        // to their original workout and can finish after its report is saved.
+        if let workoutID, data.workoutDraft?.id != workoutID {
+            storageError = "这次训练已经结束。请关闭拍摄页，从当前训练或首页重新打开相机。"
+            return nil
+        }
         let clip = TrainingClip(station: station, workoutID: workoutID, source: .phone,
                                 manualMovement: station == ImportedExercise.other.station ? manualMovement : nil)
         let url = clipURL(clip)
@@ -1054,6 +1070,7 @@ final class FitnessStore: ObservableObject {
         do {
             try prepareDirectory(stateURL.deletingLastPathComponent())
             try JSONEncoder().encode(next).write(to: stateURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            if let lock = trainingLock, next.workoutDraft?.id != lock.workoutID { trainingLock = nil }
             data = next
             storageError = nil
             return true

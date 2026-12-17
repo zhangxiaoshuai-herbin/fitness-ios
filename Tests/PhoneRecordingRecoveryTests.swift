@@ -135,6 +135,93 @@ final class PhoneRecordingRecoveryTests: XCTestCase {
     }
 
     @MainActor
+    func testClosedOrDiscardedWorkoutCannotClaimANewCameraReservation() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let state = root.appending(path: "state.json")
+        let store = FitnessStore(stateURL: state)
+        let old = try XCTUnwrap(store.openWorkout(TrainingSession(name: "腿日"), withinPlan: false))
+        XCTAssertTrue(store.addSet(SetRecord(exercise: "深蹲", reps: 6, kilograms: nil), to: old.id, exerciseIndex: 0))
+        XCTAssertNotNil(store.finishWorkout(old.id))
+        XCTAssertNil(store.reservePhoneClip(station: "深蹲架", workoutID: old.id))
+        let discarded = try XCTUnwrap(store.openWorkout(TrainingSession(name: "背日"), withinPlan: false))
+        XCTAssertTrue(store.discardWorkout(discarded.id))
+        let current = try XCTUnwrap(store.openWorkout(TrainingSession(name: "胸日"), withinPlan: false))
+        XCTAssertNil(store.reservePhoneClip(station: "深蹲架", workoutID: discarded.id))
+        XCTAssertNil(store.reservePhoneClip(station: "深蹲架", workoutID: old.id))
+        XCTAssertNotNil(store.storageError)
+        XCTAssertTrue(store.busyPhoneClips.isEmpty)
+        XCTAssertTrue(FitnessStore(stateURL: state).pendingPhoneClips(for: nil).isEmpty)
+        XCTAssertNotNil(store.reservePhoneClip(station: "卧推凳", workoutID: current.id))
+        XCTAssertEqual(store.pendingPhoneClips(for: nil).map(\.workoutID), [current.id])
+    }
+
+    func testOpenEndedAndRewrittenMediaLengthsCannotHideMissingSamples() throws {
+        let sample = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "phone-interrupted", withExtension: "mov"))
+        let original = try Data(contentsOf: sample)
+        let prefix = try XCTUnwrap(PhoneRecordingFile.completePrefix(of: sample))
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: file) }
+        for complete in [true, false] {
+            let body = Data(original.prefix(complete ? Int(prefix) : original.count))
+            let type = try XCTUnwrap(body.range(of: Data("mdat".utf8), options: .backwards))
+            let box = type.lowerBound - 4
+            for length in [0, body.count - box] {
+                var copy = body
+                var size = UInt32(length).bigEndian
+                withUnsafeBytes(of: &size) { copy.replaceSubrange(box..<box+4, with: $0) }
+                try copy.write(to: file)
+                let cut = try PhoneRecordingFile.completePrefix(of: file)
+                if complete { XCTAssertNil(cut, "A legal size-zero mdat must keep every frame") }
+                else { XCTAssertEqual(cut, prefix) }
+                XCTAssertEqual(try Data(contentsOf: file), copy)
+            }
+        }
+    }
+
+    func testUnrecognizedFragmentOffsetsAndInvalidRunCountsAreNeverGuessed() throws {
+        let sample = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "phone-interrupted", withExtension: "mov"))
+        var original = try Data(contentsOf: sample)
+        let type = try XCTUnwrap(original.range(of: Data("mdat".utf8), options: .backwards))
+        original.resetBytes(in: type.lowerBound-4..<type.lowerBound)
+        let run = try XCTUnwrap(original.range(of: Data("trun".utf8), options: .backwards))
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: file) }
+        for offset in [4, 8] { // sample count, data offset
+            var copy = original
+            let start = run.upperBound + offset
+            copy.replaceSubrange(start..<start+4, with: [255, 255, 255, 255])
+            try copy.write(to: file)
+            XCTAssertNil(try PhoneRecordingFile.completePrefix(of: file))
+            XCTAssertEqual(try Data(contentsOf: file), copy)
+        }
+    }
+
+    @MainActor
+    func testOpenEndedInterruptedCameraMovieRestoresOnlyPlayableFragmentsOnce() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let state = root.appending(path: "state.json")
+        let store = FitnessStore(stateURL: state)
+        let movie = try XCTUnwrap(store.reservePhoneClip(station: "深蹲架", workoutID: nil))
+        let sample = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "phone-interrupted", withExtension: "mov"))
+        var data = try Data(contentsOf: sample)
+        let prefix = try XCTUnwrap(PhoneRecordingFile.completePrefix(of: sample))
+        let type = try XCTUnwrap(data.range(of: Data("mdat".utf8), options: .backwards))
+        data.resetBytes(in: type.lowerBound-4..<type.lowerBound)
+        try data.write(to: movie)
+
+        let reopened = FitnessStore(stateURL: state)
+        await reopened.recoverPendingPhoneClips()
+        await reopened.recoverPendingPhoneClips()
+        XCTAssertEqual(reopened.clips.count, 1)
+        XCTAssertTrue(reopened.pendingPhoneClips(for: nil).isEmpty)
+        XCTAssertEqual(try Data(contentsOf: movie), Data(data.prefix(Int(prefix))))
+        try await PhoneRecordingFile.requireDecodableSilentVideo(at: movie)
+        XCTAssertEqual(FitnessStore(stateURL: state).clips.map(\.id), reopened.clips.map(\.id))
+    }
+
+    @MainActor
     func testIncompleteDataCanBeRemovedWithoutRevivingItOnRestart() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
