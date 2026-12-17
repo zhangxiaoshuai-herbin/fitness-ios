@@ -240,7 +240,7 @@ struct WorkoutRecorder: View {
             }
         }
         .sheet(isPresented: $showCapture) {
-            NavigationStack { CaptureView(workoutID: workoutID, exerciseName: exerciseName) }
+            NavigationStack { CaptureView(workoutID: workoutID, exerciseName: exerciseName, exerciseUnit: unit) }
         }
         .sheet(isPresented: $showMovements) {
             MovementPicker(actionTitle: "记录这个动作") { move in
@@ -645,14 +645,12 @@ struct CaptureView: View {
     var workoutID: UUID?
     var exerciseName: String?
 
-    private var suggestedExercise: ImportedExercise? {
-        if let exerciseName { return ImportedExercise(rawValue: exerciseName) }
-        guard let draft = store.data.workoutDraft, draft.id == workoutID else { return nil }
-        let planned = draft.session.exercises
-        if planned.indices.contains(draft.exerciseIndex) {
-            return ImportedExercise(rawValue: planned[draft.exerciseIndex].name)
-        }
-        return draft.sets.last.flatMap { ImportedExercise(rawValue: $0.exercise) }
+    var exerciseUnit = "次"
+
+    private var plan: CapturePlan {
+        if let exerciseName { return CapturePlan(name: exerciseName, unit: exerciseUnit) }
+        let draft = store.data.workoutDraft
+        return CapturePlan(draft: draft?.id == workoutID ? draft : nil)
     }
 
     var body: some View {
@@ -662,12 +660,17 @@ struct CaptureView: View {
             } else {
                 Text("录像先存到本机，拍完可以用它开始训练。").font(.subheadline).foregroundStyle(Ink.muted)
             }
+            if let name = plan.name {
+                Text(plan.suggestion == .other ? "\(name) · 仅录像，回到训练页手动记组" : "\(name) · 拍完后可点选本人计次")
+                    .font(.subheadline.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("capture.movement")
+            }
             ForEach(CaptureSource.allCases) { source in
                 NavigationLink {
                     if source == .phone {
-                        PhoneCaptureView(workoutID: workoutID, suggestedStation: suggestedExercise?.cameraStation) { dismiss() }
+                        PhoneCaptureView(workoutID: workoutID, plan: plan) { dismiss() }
                     } else {
-                        ExternalCaptureView(source: source, workoutID: workoutID, suggestedExercise: suggestedExercise) { dismiss() }
+                        ExternalCaptureView(source: source, workoutID: workoutID, plan: plan) { dismiss() }
                     }
                 } label: {
                     Panel {
@@ -685,7 +688,7 @@ struct CaptureView: View {
 
     private func subtitle(_ source: CaptureSource) -> String {
         switch source {
-        case .phone: "按器械虚线校准，在本机录下训练"
+        case .phone: plan.suggestion == .other ? "调平手机，按画面四角确认全身入镜" : "按器械虚线校准，在本机录下训练"
         case .gym: "扫描器械旁的二维码，校准并接收本组录像"
         case .owned: "扫描兼容设备的连接码，或导入相机录像"
         }

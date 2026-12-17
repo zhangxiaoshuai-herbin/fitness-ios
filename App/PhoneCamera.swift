@@ -18,7 +18,7 @@ final class PhoneCamera: ObservableObject {
     private var lifecycle = CameraLifecycle()
     private var outline = CameraSampleWindow()
     private var tilt = CameraSampleWindow()
-    private var displayedStation: GymStation = .rack
+    private var displayedStation: GymStation?
     private var freshnessCheck: Task<Void, Never>?
     private var recordingFile: URL?
     private var saveTime: UIBackgroundTaskIdentifier = .invalid
@@ -52,7 +52,7 @@ final class PhoneCamera: ObservableObject {
         }
     }
 
-    func select(_ station: GymStation) {
+    func select(_ station: GymStation?) {
         displayedStation = station
         outlineReady = false
         fitPercent = 0
@@ -118,11 +118,12 @@ final class PhoneCamera: ObservableObject {
         fitPercent = 0
     }
 
-    func record(prepare: () -> URL?, save: @escaping @MainActor (URL) async -> Void) {
+    func record(station: GymStation?, confirmed: Bool, prepare: () -> URL?, save: @escaping @MainActor (URL) async -> Void) {
         guard lifecycle.intent == .running, state == .ready else { return }
         expireMeasurements()
-        guard level, outlineReady else {
-            message = "请重新调平手机，让器械边缘贴合虚线。"
+        guard station == displayedStation,
+              PhoneFraming.ready(station: station, level: level, outlineReady: outlineReady, confirmed: confirmed) else {
+            message = station == nil ? "请重新调平手机，确认全身入镜。" : "请重新调平手机，让器械边缘贴合虚线。"
             return
         }
         guard let file = prepare() else { return }

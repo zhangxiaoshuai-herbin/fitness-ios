@@ -202,6 +202,7 @@ struct TrainingClip: Codable, Equatable, Identifiable {
     let station: String
     var workoutID: UUID?
     var source: CaptureSource?
+    var manualMovement: String?
     var canAnalyze: Bool { GymStation(rawValue: station)?.supportsAutomaticCounting == true }
     var review: MotionReview?
     var confirmedRepetitions: Int?

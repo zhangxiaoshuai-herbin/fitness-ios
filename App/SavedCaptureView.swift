@@ -15,9 +15,9 @@ struct CaptureReceipt {
     let id: UUID
     private(set) var reviewing: Bool
 
-    init(_ clip: TrainingClip, offerSelection: Bool = true) {
+    init(_ clip: TrainingClip, offerSelection: Bool = true, offerPlayback: Bool = false) {
         id = clip.id
-        reviewing = offerSelection && clip.canOfferFirstAnalysis
+        reviewing = (offerSelection && clip.canOfferFirstAnalysis) || (offerPlayback && clip.station == ImportedExercise.other.station)
     }
 
     mutating func continueCapturing() { reviewing = false }
@@ -52,18 +52,24 @@ struct SavedCaptureView: View {
     var body: some View {
         Screen {
             VStack(alignment: .leading, spacing: 6) {
-                Label((clip.recordedExerciseName ?? clip.station) + " · 已存到本机", systemImage: "checkmark.circle")
+                Label((clip.recordedExerciseName ?? clip.displayStation) + " · 已存到本机", systemImage: "checkmark.circle")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Ink.accent)
                     .accessibilityIdentifier("capture.saved")
                 if let draft = store.data.workoutDraft, clip.workoutID == draft.id {
-                    Text("已加入「" + draft.session.name + "」，练完可在报告里核对次数。")
+                    Text("已加入「" + draft.session.name + "」" + (clip.canAnalyze ? "，练完可在报告里核对次数。" : "，回到训练页手动记组。"))
                         .font(.footnote).foregroundStyle(Ink.muted)
                         .accessibilityIdentifier("clip.attached")
                 } else if store.canAttachClip(clip) {
                     ClipWorkoutLink(clip: clip)
                 }
             }
-            if selecting {
+            if !clip.canAnalyze {
+                NavigationLink {
+                    ClipPlayer(url: store.clipURL(clip))
+                } label: {
+                    ChoiceRow(title: "回看刚才这组", subtitle: "仅保存录像，不自动计次或记组", icon: "play.circle")
+                }.buttonStyle(.plain).accessibilityIdentifier("capture.playback")
+            } else if selecting {
                 ClipSelectionPanel(clip: clip, draft: ClipSelectionDraft()) {
                     submitted = true
                 }

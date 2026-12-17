@@ -13,18 +13,21 @@ struct ExternalCaptureView: View {
     @State private var browsing = false
     @State private var picking = false
     @State private var invitation: URL?
+    private let plan: CapturePlan
     @State private var exercise: ImportedExercise
+    @State private var confirmPreset = false
     @State private var processing = false
     @State private var status = ""
     @State private var browserProblem = ""
     @State private var receipt: CaptureReceipt?
     private let done: () -> Void
 
-    init(source: CaptureSource, workoutID: UUID?, suggestedExercise: ImportedExercise?, done: @escaping () -> Void) {
+    init(source: CaptureSource, workoutID: UUID?, plan: CapturePlan, done: @escaping () -> Void) {
         self.done = done
         self.source = source
         initialWorkoutID = workoutID
-        _exercise = State(initialValue: suggestedExercise ?? .other)
+        self.plan = plan
+        _exercise = State(initialValue: plan.suggestion)
     }
 
     var body: some View {
@@ -40,7 +43,7 @@ struct ExternalCaptureView: View {
         .navigationBarBackButtonHidden(processing)
         .interactiveDismissDisabled(processing)
         .sheet(isPresented: $scanning, onDismiss: {
-            if invitation != nil { browsing = true }
+            if invitation != nil { openInvitation() }
         }) {
             NavigationStack {
                 InvitationScanner { value in
@@ -50,6 +53,14 @@ struct ExternalCaptureView: View {
                 }.navigationTitle("对准设备上的二维码")
                     .toolbar { Button("取消") { scanning = false } }
             }
+        }
+        .alert("工位和当前动作不同", isPresented: $confirmPreset) {
+            Button("取消", role: .cancel) { invitation = nil }
+            if let fixed = invitation.flatMap(StationInvitation.exercise(in:)) {
+                Button("按\(fixed.rawValue)拍摄") { browsing = true }
+            }
+        } message: {
+            Text("目前选择「\(plan.title(for: exercise))」。这个工位有固定的取景模板，继续后会按工位动作保存本段录像。")
         }
         .onChange(of: browsing) { _, open in
             if !open { invitation = nil }
@@ -101,8 +112,7 @@ struct ExternalCaptureView: View {
         Screen {
             #if DEBUG && targetEnvironment(simulator)
             if let movie = CaptureReceipt.testMovie {
-                Button("导入深蹲样片") {
-                    exercise = .squat
+                Button("用当前动作导入样片") {
                     receive(movie, temporary: false)
                 }.accessibilityIdentifier("capture.importFixture")
             }
@@ -117,7 +127,7 @@ struct ExternalCaptureView: View {
                     Text("已复制设备链接？").font(.subheadline)
                     Spacer()
                     PasteButton(payloadType: String.self) { values in
-                        if let link = values.first, accept(link) { browsing = true }
+                        if let link = values.first, accept(link) { openInvitation() }
                     }
                     .labelStyle(.titleAndIcon)
                     .accessibilityLabel("粘贴设备链接")
@@ -151,7 +161,7 @@ struct ExternalCaptureView: View {
                     if current.recordedExerciseName != nil { ClipAnalysisView(clip: current) }
                     else { ClipPlayer(url: store.clipURL(current)) }
                 } label: {
-                    ChoiceRow(title: current.station, subtitle: store.analysisLabel(for: current), icon: "film")
+                    ChoiceRow(title: current.displayStation, subtitle: store.analysisLabel(for: current), icon: "film")
                 }
                 ClipWorkoutLink(clip: current)
             }
@@ -164,7 +174,16 @@ struct ExternalCaptureView: View {
 
     private var exercisePicker: some View {
         Picker("通用工位或导入录像的动作", selection: $exercise) {
-            ForEach(ImportedExercise.allCases) { Text($0.rawValue).tag($0) }
+            ForEach(ImportedExercise.allCases) { Text(plan.title(for: $0)).tag($0) }
+        }
+    }
+
+    private func openInvitation() {
+        guard let invitation else { return }
+        if plan.needsConfirmation(for: StationInvitation.exercise(in: invitation), selected: exercise) {
+            confirmPreset = true
+        } else {
+            browsing = true
         }
     }
 
@@ -192,7 +211,8 @@ struct ExternalCaptureView: View {
         status = ""
         receipt = nil
         let destination = workoutID
-        let station = (temporary ? invitation.flatMap { StationInvitation.exercise(in: $0) } ?? exercise : exercise).station
+        let selected = temporary ? (invitation.flatMap { StationInvitation.exercise(in: $0) } ?? exercise) : exercise
+        let manual = plan.manualName(for: selected)
         Task { @MainActor in
             let scoped = !temporary && input.startAccessingSecurityScopedResource()
             defer {
@@ -203,8 +223,9 @@ struct ExternalCaptureView: View {
             do {
                 let output = try await ExternalRecording.silentMovie(from: input)
                 defer { try? FileManager.default.removeItem(at: output) }
-                if let clip = await store.saveImportedClip(file: output, station: station, workoutID: destination, source: source) {
-                    receipt = CaptureReceipt(clip)
+                if let clip = await store.saveImportedClip(file: output, station: selected.station, workoutID: destination,
+                                                           source: source, manualMovement: manual) {
+                    receipt = CaptureReceipt(clip, offerPlayback: true)
                     status = destination == nil ? "录像已存入本机录像库。" : "录像已保存到本次训练。"
                     if temporary { browsing = false; browserProblem = "" }
                 } else {

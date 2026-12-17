@@ -66,6 +66,7 @@ private struct RepTempoView: View {
     let comparison: RepComparison?
     @State private var comparing = false
     @State private var selected = 0
+    @State private var part = RepBreakdown.Part.whole
     @State private var speed = 0.5
     @StateObject private var playback = RepPlayback()
     @Environment(\.scenePhase) private var scenePhase
@@ -81,8 +82,37 @@ private struct RepTempoView: View {
         _selected = State(initialValue: tempo.showsContrast ? tempo.longestIndex : 0)
     }
 
+    private var breakdown: RepBreakdown? {
+        guard !isExcerpt, let splits = comparison?.breakdowns, splits.count == tempo.cycles.count,
+              splits.indices.contains(selected) else { return nil }
+        return splits[selected]
+    }
+
+    private var playbackRange: ClosedRange<Double> {
+        let cycle = tempo.cycles[selected]
+        return breakdown?.range(for: part) ?? cycle.start...cycle.end
+    }
+
+    private var currentLabel: String {
+        let name = "\(isExcerpt ? "选段内" : "")第 \(selected + 1) 次  ·  "
+        if let breakdown, part != .whole {
+            return name + part.rawValue + " " + seconds(breakdown.duration(for: part)) + " 秒"
+        }
+        return name + seconds(tempo.durations[selected]) + " 秒"
+    }
+
     private var cue: String {
-        switch station {
+        if breakdown != nil, part != .whole {
+            let approach = part == .approach
+            switch station {
+            case .rack: return approach ? "看下蹲时，脚跟和脚尖的位置有没有变。" : "看站起时，肩和髋是不是同时开始上移。"
+            case .bench: return approach ? "看杠铃下放时，杠铃杆靠近胸前的哪个位置。" : "看推起时，杠铃杆往哪个方向移动。"
+            case .pushup: return approach ? "看身体下放时，胸口和髋部是否一起靠近地面。" : "看撑起时，肩和髋有没有一起抬高。"
+            case .cable: return approach ? "看拉杆靠近时，上身有没有跟着向后摆。" : "看拉杆上放时，肩膀和身体怎么移动。"
+            case .legPress: return approach ? "看踏板靠近时，髋部与靠垫的位置有没有变。" : "看推远踏板时，双脚在踏板上的位置有没有变。"
+            }
+        }
+        return switch station {
         case .rack: "对照下蹲和站起，看看用时差别出现在下蹲、底部停留还是站起。"
         case .bench: "对照杠铃下放、停留和推起，看看哪个阶段用时不同。"
         case .pushup: "对照身体下放和撑起，看看最低点停留的时间有没有变化。"
@@ -103,6 +133,7 @@ private struct RepTempoView: View {
                 if comparing, let comparison {
                     RepComparisonView(comparison: comparison, url: url, station: station) { index in
                         selected = index
+                        part = .whole
                         comparing = false
                     }
                 } else {
@@ -122,9 +153,9 @@ private struct RepTempoView: View {
                 }
             }
         }
-        .task(id: comparing ? nil : selected) {
-            guard !comparing else { return }
-            await playback.load(url: url, cycle: tempo.cycles[selected], speed: speed,
+        .task(id: comparing ? nil : playbackRange) {
+            guard !comparing, !Task.isCancelled else { return }
+            await playback.load(url: url, window: playbackRange, speed: speed,
                                 autoplay: !reduceMotion && scenePhase == .active)
         }
         .onChange(of: comparing) { _, next in
@@ -139,9 +170,24 @@ private struct RepTempoView: View {
     @ViewBuilder private var playbackContent: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(tempo.summary).font(.title3.bold())
-            Text(cue).font(.subheadline).foregroundStyle(Ink.muted)
+            if breakdown == nil { Text(cue).font(.subheadline).foregroundStyle(Ink.muted) }
             preview.id("repPreview")
             controls
+            if let breakdown {
+                Picker("回放片段", selection: $part) {
+                    ForEach(RepBreakdown.Part.allCases, id: \.self) { option in
+                        Text(option.rawValue).tag(option)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("tempo.part")
+                Text("到定格 \(seconds(breakdown.duration(for: .approach))) 秒 · 定格到回位 \(seconds(breakdown.duration(for: .returning))) 秒")
+                    .font(.subheadline.weight(.medium).monospacedDigit())
+                    .accessibilityIdentifier("tempo.split")
+                Text(cue).font(.subheadline).foregroundStyle(Ink.muted)
+                Text("以弯曲时的一帧为界，分段用时是估计值。")
+                    .font(.footnote).foregroundStyle(Ink.muted)
+            }
         }
         Panel {
             HStack {
@@ -167,12 +213,14 @@ private struct RepTempoView: View {
             Color.black
             RepVideoLayer(player: playback.player)
             if playback.failed {
-                Text("无法播放这一段，请返回录像详情查看原片。")
+                Text(breakdown != nil && part != .whole
+                     ? "这一段暂时无法循环。可以切回整次，或返回录像详情查看原片。"
+                     : "无法播放这一段，请返回录像详情查看原片。")
                     .padding().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if !playback.ready {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            Text("\(isExcerpt ? "选段内" : "")第 \(selected + 1) 次  ·  \(seconds(tempo.durations[selected])) 秒")
+            Text(currentLabel)
                 .font(.caption.bold().monospacedDigit()).padding(.horizontal, 10).padding(.vertical, 6)
                 .background(.black.opacity(0.75), in: Capsule()).padding(10)
                 .accessibilityIdentifier("tempo.current")
@@ -263,7 +311,8 @@ final class RepPlayback: ObservableObject {
     @Published private(set) var playing = false
     @Published private(set) var failed = false
 
-    func load(url: URL, cycle: ObservedCycle, speed: Double, autoplay: Bool) async {
+    func load(url: URL, window: ClosedRange<Double>, speed: Double, autoplay: Bool) async {
+        guard !Task.isCancelled else { return }
         clear()
         let id = token
         allowAutoplay = autoplay
@@ -271,15 +320,16 @@ final class RepPlayback: ObservableObject {
             let asset = AVURLAsset(url: url)
             let length = try await asset.load(.duration).seconds
             let tracks = try await asset.loadTracks(withMediaType: .video)
-            guard let track = tracks.first, length.isFinite, cycle.start >= 0, cycle.end <= length,
-                  cycle.end - cycle.start >= 0.2 else { throw CocoaError(.fileReadCorruptFile) }
+            guard let track = tracks.first, length.isFinite, window.lowerBound >= 0, window.upperBound <= length,
+                  window.upperBound - window.lowerBound >= RepBreakdown.minimumPlaybackDuration
+            else { throw CocoaError(.fileReadCorruptFile) }
             let size = try await track.load(.naturalSize)
             let transform = try await track.load(.preferredTransform)
             guard token == id, !Task.isCancelled else { return }
             let display = size.applying(transform)
             portrait = abs(display.height) > abs(display.width)
-            let range = CMTimeRange(start: CMTime(seconds: cycle.start, preferredTimescale: 6000),
-                                    end: CMTime(seconds: cycle.end, preferredTimescale: 6000))
+            let range = CMTimeRange(start: CMTime(seconds: window.lowerBound, preferredTimescale: 6000),
+                                    end: CMTime(seconds: window.upperBound, preferredTimescale: 6000))
             let item = AVPlayerItem(asset: asset)
             player.isMuted = true
             let looper = AVPlayerLooper(player: player, templateItem: item, timeRange: range)

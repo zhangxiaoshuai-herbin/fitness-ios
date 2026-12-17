@@ -63,13 +63,56 @@ final class RepTempoTests: XCTestCase {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "squat-observed", withExtension: "mp4"))
         let playback = RepPlayback()
         defer { playback.clear() }
-        let cycle = ObservedCycle(start: 4.375, bent: 4.75, end: 6.375)
-        await playback.load(url: url, cycle: cycle, speed: 1, autoplay: false)
+        let window = 4.375...6.375
+        await playback.load(url: url, window: window, speed: 1, autoplay: false)
         XCTAssertTrue(playback.ready)
         XCTAssertFalse(playback.playing)
         XCTAssertTrue(playback.player.isMuted)
         let loop = try XCTUnwrap(playback.loop)
         playback.play(speed: 1)
+        try await assertLoop(playback, within: window)
+        playback.pause()
+        XCTAssertEqual(playback.player.rate, 0)
+        await playback.load(url: url, window: 7.5...9.25, speed: 0.5, autoplay: true)
+        XCTAssertTrue(playback.ready)
+        XCTAssertEqual(playback.player.defaultRate, 0.5)
+        XCTAssertFalse(playback.loop === loop)
+        playback.clear()
+        XCTAssertNil(playback.player.currentItem)
+        XCTAssertNil(playback.loop)
+        XCTAssertFalse(playback.playing)
+        await playback.load(url: url, window: 9...15, speed: 1, autoplay: true)
+        XCTAssertFalse(playback.ready)
+        XCTAssertTrue(playback.failed)
+    }
+
+    @MainActor
+    func testSwitchingSegmentsLoopsOnlyOnTheChosenSideOfTheObservedStill() async throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "squat-observed", withExtension: "mp4"))
+        let joints = [CGPoint(x: 0.61, y: 0.74), CGPoint(x: 0.50, y: 0.74), CGPoint(x: 0.56, y: 0.94)]
+        let cycles = [
+            ObservedCycle(start: 1.124333, bent: 1.499333, end: 3.249333,
+                          bendFrame: BendFrame(time: 2.249333, angle: 61, points: joints, requestedTime: 2.291)),
+            ObservedCycle(start: 7.499333, bent: 7.874333, end: 9.249333,
+                          bendFrame: BendFrame(time: 8.249333, angle: 59, points: joints, requestedTime: 8.291))
+        ]
+        let review = MotionReview(start: 0.041, end: 9.874333, completions: cycles.map(\.end),
+                                  visibleSamples: 80, samples: 80, interrupted: false, cycles: cycles)
+        let split = try XCTUnwrap(RepComparison(review: review, confirmed: 2)?.breakdowns?.first)
+        let playback = RepPlayback()
+        defer { playback.clear() }
+        await playback.load(url: url, window: split.range(for: .approach), speed: 1, autoplay: true)
+        let approach = try XCTUnwrap(playback.loop)
+        try await assertLoop(playback, within: 1.124333...2.249333)
+        await playback.load(url: url, window: split.range(for: .returning), speed: 1, autoplay: true)
+        XCTAssertFalse(playback.loop === approach)
+        try await assertLoop(playback, within: 2.249333...3.249333)
+    }
+
+    @MainActor
+    private func assertLoop(_ playback: RepPlayback, within window: ClosedRange<Double>) async throws {
+        XCTAssertTrue(playback.ready)
+        let loop = try XCTUnwrap(playback.loop)
         var seen = [Double]()
         for _ in 0..<160 {
             try await Task.sleep(for: .milliseconds(100))
@@ -78,21 +121,9 @@ final class RepTempoTests: XCTestCase {
             if loop.loopCount >= 1 && seen.count >= 4 { break }
         }
         XCTAssertGreaterThanOrEqual(loop.loopCount, 1)
-        XCTAssertTrue(seen.contains { $0 >= cycle.start && $0 <= cycle.end }, "No playback inside the selected interval: \(seen.prefix(12))")
-        XCTAssertTrue(seen.allSatisfy { $0 >= cycle.start - 0.1 && $0 <= cycle.end + 0.1 }, "Escaped interval: \(seen.prefix(30))")
-        playback.pause()
-        XCTAssertEqual(playback.player.rate, 0)
-        let next = ObservedCycle(start: 7.5, bent: 7.875, end: 9.25)
-        await playback.load(url: url, cycle: next, speed: 0.5, autoplay: true)
-        XCTAssertTrue(playback.ready)
-        XCTAssertEqual(playback.player.defaultRate, 0.5)
-        XCTAssertFalse(playback.loop === loop)
-        playback.clear()
-        XCTAssertNil(playback.player.currentItem)
-        XCTAssertNil(playback.loop)
-        XCTAssertFalse(playback.playing)
-        await playback.load(url: url, cycle: .init(start: 9, bent: 10, end: 15), speed: 1, autoplay: true)
-        XCTAssertFalse(playback.ready)
-        XCTAssertTrue(playback.failed)
+        XCTAssertGreaterThanOrEqual(seen.count, 4)
+        XCTAssertTrue(seen.contains(where: window.contains), "No playback inside \(window): \(seen.prefix(12))")
+        XCTAssertTrue(seen.allSatisfy { $0 >= window.lowerBound - 0.1 && $0 <= window.upperBound + 0.1 },
+                      "Escaped interval \(window): \(seen.prefix(30))")
     }
 }

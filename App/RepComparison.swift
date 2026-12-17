@@ -40,6 +40,7 @@ struct RepComparison {
     let second: Entry
     let reason: Reason
     let angleDifference: Double?
+    let breakdowns: [RepBreakdown]?
     var durationDifference: Double { abs(second.duration - first.duration) }
     var hasContrast: Bool { reason != .firstAndLast }
 
@@ -55,6 +56,8 @@ struct RepComparison {
 
         let entries = tempo.cycles.enumerated().map { Entry(index: $0.offset, cycle: $0.element) }
         let allFrames = entries.allSatisfy { $0.frame != nil }
+        let splits = entries.compactMap { RepBreakdown(entry: $0) }
+        breakdowns = splits.count == entries.count ? splits : nil
         let highlights = allFrames ? review.bendHighlights : []
         if highlights.count == 2 {
             reason = .angle
@@ -78,6 +81,23 @@ struct RepComparison {
 
     var title: String { "第 \(first.index + 1) 次和第 \(second.index + 1) 次" }
 
+    // Compare only the two repetitions shown on screen. A different pair can
+    // have the widest timing spread, especially when the angle drove selection.
+    var splitSummary: String? {
+        guard let breakdowns else { return nil }
+        var sentences: [String] = []
+        for part in [RepBreakdown.Part.approach, .returning] {
+            let lhs = breakdowns[first.index].duration(for: part)
+            let rhs = breakdowns[second.index].duration(for: part)
+            let gap = abs(lhs - rhs)
+            guard gap >= 0.5 - 0.000_001 else { continue }
+            let (longer, shorter) = lhs > rhs ? (first, second) : (second, first)
+            let seconds = String(format: "%.1f", gap)
+            sentences.append("「\(part.rawValue)」这段，第 \(longer.index + 1) 次比第 \(shorter.index + 1) 次多用约 \(seconds) 秒。")
+        }
+        return sentences.isEmpty ? nil : sentences.joined()
+    }
+
     var summary: String {
         switch reason {
         case .angle:
@@ -99,5 +119,43 @@ struct RepComparison {
         case .duration: "选了用时最长和最短的两次。只算动作往返的时间，两次之间的休息不计入。"
         case .firstAndLast: "把第一遍和最后一遍放在一起，看看收尾时的动作和刚开始有什么不同。"
         }
+    }
+}
+
+/// The observed still is a visual bookmark, not the bend threshold or a measured
+/// change of direction. A split must leave two independently playable windows.
+struct RepBreakdown {
+    enum Part: String, CaseIterable {
+        case whole = "整次"
+        case approach = "到定格"
+        case returning = "定格到回位"
+    }
+
+    static let minimumPlaybackDuration = 0.2
+    private let start: Double
+    private let still: Double
+    private let end: Double
+
+    fileprivate init?(entry: RepComparison.Entry) {
+        let cycle = entry.cycle
+        guard let frame = entry.frame, cycle.bent <= frame.time,
+              frame.time - cycle.start >= Self.minimumPlaybackDuration,
+              cycle.end - frame.time >= Self.minimumPlaybackDuration else { return nil }
+        start = cycle.start
+        still = frame.time
+        end = cycle.end
+    }
+
+    func range(for part: Part) -> ClosedRange<Double> {
+        switch part {
+        case .whole: start...end
+        case .approach: start...still
+        case .returning: still...end
+        }
+    }
+
+    func duration(for part: Part) -> Double {
+        let window = range(for: part)
+        return window.upperBound - window.lowerBound
     }
 }

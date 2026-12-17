@@ -19,6 +19,7 @@ targets:
       - App/WeeklyPlanner.swift
       - App/RepComparison.swift
       - Tests/RepComparisonTests.swift
+      - Tests/RepBreakdownTests.swift
       - App/RepFrameReader.swift
       - Tests/RepFrameReaderTests.swift
       - App/GymStation.swift

@@ -114,7 +114,7 @@ struct WorkoutVideoPanel: View {
     @ViewBuilder
     private func videoRow(_ item: WorkoutVideoReport.Item) -> some View {
         let clip = item.clip
-        let title = "第 \(item.number) 段 · \(clip.station)"
+        let title = "第 \(item.number) 段 · \(clip.displayStation)"
         Button { selectedID = clip.id } label: {
             ChoiceRow(title: title,
                       subtitle: detail(item),

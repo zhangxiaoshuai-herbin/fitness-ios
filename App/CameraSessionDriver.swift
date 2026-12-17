@@ -70,8 +70,9 @@ final class CameraSessionDriver: NSObject, @unchecked Sendable, AVCaptureFileOut
         configured = true
     }
 
-    func select(_ station: GymStation,
+    func select(_ station: GymStation?,
                 report: @escaping @MainActor @Sendable (_ ready: Bool, _ percent: Int, _ sampledAt: Double) -> Void) {
+        guard let station else { sampler.pause(); return }
         sampler.select(station, report: report)
     }
 

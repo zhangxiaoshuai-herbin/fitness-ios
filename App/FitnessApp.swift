@@ -38,8 +38,9 @@ struct FitnessApp: App {
                !FileManager.default.fileExists(atPath: file.path) {
                 // Seed one session relative to the simulator's local day. A relaunch must
                 // read the user's edits from the isolated file, never recreate the plan.
+                let first = ProcessInfo.processInfo.environment["FITNESS_UI_TEST_CAPTURE_SQUAT"] == "1" ? "杠铃背蹲" : "徒手深蹲"
                 let session = TrainingSession(name: "全身力量", exercises: [
-                    Exercise(name: "徒手深蹲"), Exercise(name: "俯卧撑"), Exercise(name: "单臂哑铃划船")
+                    Exercise(name: first), Exercise(name: "俯卧撑"), Exercise(name: "单臂哑铃划船")
                 ])
                 let plan = Plan(fixed: [Weekday.on(.now): session])
                 let data = AppData(didDismissOnboarding: true, plan: plan)

@@ -77,6 +77,13 @@ struct RepComparisonView: View {
                     .font(.footnote).foregroundStyle(Ink.muted)
             }
             Text(cue).font(.subheadline.weight(.medium))
+            if !failed, loaded?.position == request, let split = comparison.splitSummary {
+                Text(split)
+                    .font(.subheadline.monospacedDigit())
+                    .accessibilityIdentifier("compare.split")
+                Text("按各自弯曲时的一帧分段。点画面，再选对应片段慢放。")
+                    .font(.footnote).foregroundStyle(Ink.muted)
+            }
             Text(comparison.summary + comparison.detail)
                 .font(.footnote).foregroundStyle(Ink.muted)
         }

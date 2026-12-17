@@ -359,9 +359,10 @@ final class FitnessStore: ObservableObject {
         stateURL.deletingLastPathComponent().appending(path: "Clips").appending(path: clip.id.uuidString + ".mov")
     }
 
-    func reservePhoneClip(station: String, workoutID: UUID?) -> URL? {
+    func reservePhoneClip(station: String, workoutID: UUID?, manualMovement: String? = nil) -> URL? {
         guard canWrite else { storageError = "现有记录暂时无法读取，请重新打开应用后再拍摄。"; return nil }
-        let clip = TrainingClip(station: station, workoutID: workoutID, source: .phone)
+        let clip = TrainingClip(station: station, workoutID: workoutID, source: .phone,
+                                manualMovement: station == ImportedExercise.other.station ? manualMovement : nil)
         let url = clipURL(clip)
         let folder = url.deletingLastPathComponent()
         do {
@@ -488,8 +489,10 @@ final class FitnessStore: ObservableObject {
 
     // Return the exact, committed recording so callers can present it after a
     // file picker or station disappears, even if a different clip saves next.
-    func saveImportedClip(file: URL, station: String, workoutID: UUID?, source: CaptureSource) async -> TrainingClip? {
-        guard let clip = await stageImportedClip(file: file, station: station, workoutID: workoutID, source: source)
+    func saveImportedClip(file: URL, station: String, workoutID: UUID?, source: CaptureSource,
+                          manualMovement: String? = nil) async -> TrainingClip? {
+        guard let clip = await stageImportedClip(file: file, station: station, workoutID: workoutID,
+                                                source: source, manualMovement: manualMovement)
         else { return nil }
         guard commitRecording(clip) else {
             storageError = "静音录像已保留。请到「本机录像」恢复这段，暂时不要重复导入。"
@@ -499,7 +502,8 @@ final class FitnessStore: ObservableObject {
     }
 
     // Only the silent export may enter the library, including its recovery queue.
-    func stageImportedClip(file: URL, station: String, workoutID: UUID?, source: CaptureSource) async -> TrainingClip? {
+    func stageImportedClip(file: URL, station: String, workoutID: UUID?, source: CaptureSource,
+                           manualMovement: String? = nil) async -> TrainingClip? {
         guard source != .phone, file.isFileURL, !Task.isCancelled else { return nil }
         do {
             try await PhoneRecordingFile.requireSilentVideo(at: file)
@@ -512,7 +516,8 @@ final class FitnessStore: ObservableObject {
             storageError = "这次训练已结束。请从录像库入口重新保存这段录像。"
             return nil
         }
-        let clip = TrainingClip(station: station, workoutID: workoutID, source: source)
+        let clip = TrainingClip(station: station, workoutID: workoutID, source: source,
+                                manualMovement: station == ImportedExercise.other.station ? manualMovement : nil)
         return stageRecording(file: file, clip: clip) ? clip : nil
     }
 

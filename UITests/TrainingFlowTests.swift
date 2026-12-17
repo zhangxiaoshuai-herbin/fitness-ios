@@ -329,11 +329,30 @@ final class TrainingFlowTests: XCTestCase {
         }
         waitForPlayer()
         XCTAssertTrue(current.label.contains("第 1 次"))
+        let split = app.staticTexts["tempo.split"]
+        XCTAssertTrue(split.waitForExistence(timeout: 12))
+        XCTAssertTrue(split.label.contains("到定格 1.1 秒"), split.label)
+        let parts = app.segmentedControls["tempo.part"]
+        let approach = parts.buttons["到定格"]
+        if !approach.isHittable { app.swipeUp() }
+        waitForVisibleAction(approach)
+        approach.tap()
+        waitForPlayer()
+        XCTAssertTrue(current.label.contains("到定格 1.1 秒"), current.label)
+        let returning = parts.buttons["定格到回位"]
+        returning.tap()
+        waitForPlayer()
+        XCTAssertTrue(current.label.contains("定格到回位 1.0 秒"), current.label)
+        attachPreview("分段慢放", in: app)
         let second = app.buttons["tempo.rep.2"]
         if !second.isHittable { app.swipeUp() }
         second.tap()
         waitForPlayer()
         XCTAssertTrue(current.label.contains("第 2 次"))
+        XCTAssertTrue(current.label.contains("定格到回位 1.1 秒"), current.label)
+        parts.buttons["整次"].tap()
+        waitForPlayer()
+        XCTAssertFalse(current.label.contains("定格"))
         let normal = app.segmentedControls.buttons["原速"]
         normal.tap()
         XCTAssertTrue(normal.isSelected)
@@ -867,15 +886,63 @@ final class TrainingFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testBodyweightSquatKeepsItsNameAndNeverOpensBarbellAnalysis() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
+        app.launchEnvironment["FITNESS_UI_TEST_CAPTURE_SAVE"] = "1"
+        app.launchEnvironment["FITNESS_UI_TEST_PLANNED_TODAY"] = "1"
+        app.launch()
+        let start = app.buttons["today.start"]
+        waitForVisibleAction(start)
+        start.tap()
+        let capture = app.buttons["选择拍摄方式"]
+        XCTAssertTrue(capture.waitForExistence(timeout: 15))
+        if !capture.isHittable { app.swipeUp() }
+        waitForVisibleAction(capture)
+        capture.tap()
+        let source = app.buttons["capture.source.手机三脚架"]
+        waitForVisibleAction(source)
+        XCTAssertTrue(app.staticTexts["capture.movement"].label.contains("徒手深蹲"))
+        source.tap()
+        let save = app.buttons["capture.fixture"]
+        waitForVisibleAction(save)
+        XCTAssertTrue(app.staticTexts["capture.manualGuide"].exists)
+        save.tap()
+        let playback = app.buttons["capture.playback"]
+        XCTAssertTrue(playback.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["capture.saved"].label.contains("徒手深蹲"))
+        XCTAssertFalse(app.navigationBars["点选自己"].exists)
+        XCTAssertFalse(app.buttons["capture.manual"].exists)
+        attachPreview("徒手深蹲仅回看", in: app)
+        let done = app.buttons["capture.done"]
+        waitForVisibleAction(done)
+        done.tap()
+        let finish = app.navigationBars.buttons["workout.finish"]
+        waitForVisibleAction(finish)
+        finish.tap()
+        let summary = app.staticTexts["report.videoSummary"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 20))
+        XCTAssertEqual(summary.label, "1 段仅回看")
+        let clip = app.buttons["report.clip.1"]
+        XCTAssertTrue(clip.waitForExistence(timeout: 10))
+        XCTAssertTrue(clip.label.contains("徒手深蹲"), clip.label)
+        XCTAssertFalse(app.buttons["report.verify.1"].exists)
+        XCTAssertFalse(app.buttons["tempo.open"].exists)
+    }
+
+    @MainActor
     func testSavedPhoneSetsAndImportedMovieOpenSelectionWithoutCountingForMe() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
         app.launchEnvironment["FITNESS_UI_TEST_CAPTURE_SAVE"] = "1"
+        app.launchEnvironment["FITNESS_UI_TEST_PLANNED_TODAY"] = "1"
+        app.launchEnvironment["FITNESS_UI_TEST_CAPTURE_SQUAT"] = "1"
         app.launch()
-        skipWelcome(in: app)
-        app.tabBars.buttons["训练"].tap()
-        app.buttons["training.openWorkout"].tap()
+        let start = app.buttons["today.start"]
+        waitForVisibleAction(start)
+        start.tap()
 
         func open(_ source: String) {
             let capture = app.buttons["选择拍摄方式"]

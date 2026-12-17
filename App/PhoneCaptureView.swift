@@ -7,17 +7,23 @@ struct PhoneCaptureView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
     @StateObject private var camera = PhoneCamera()
-    @State private var station: GymStation
+    private let plan: CapturePlan
+    @State private var exercise: ImportedExercise
+    private var station: GymStation? { exercise.cameraStation }
+    private var aligned: Bool {
+        PhoneFraming.ready(station: station, level: camera.level, outlineReady: camera.outlineReady, confirmed: true)
+    }
     @State private var confirmed = false
     @State private var receipt: CaptureReceipt?
     private let done: () -> Void
     private let initialWorkoutID: UUID?
     private var workoutID: UUID? { initialWorkoutID ?? store.data.workoutDraft?.id }
 
-    init(workoutID: UUID?, suggestedStation: GymStation?, done: @escaping () -> Void) {
+    init(workoutID: UUID?, plan: CapturePlan, done: @escaping () -> Void) {
         self.done = done
         initialWorkoutID = workoutID
-        _station = State(initialValue: suggestedStation ?? .rack)
+        self.plan = plan
+        _exercise = State(initialValue: plan.suggestion)
     }
 
     private var busy: Bool { camera.state == .recording || camera.state == .saving }
@@ -34,20 +40,27 @@ struct PhoneCaptureView: View {
         Screen {
             #if DEBUG && targetEnvironment(simulator)
             if let movie = CaptureReceipt.testMovie {
-                Button("保存深蹲样片") {
-                    guard let file = store.reservePhoneClip(station: GymStation.rack.rawValue, workoutID: workoutID) else { return }
+                Button("用当前动作保存样片") {
+                    guard let file = reserve() else { return }
                     try? FileManager.default.copyItem(at: movie, to: file)
                     Task { await finishRecording(file) { true } }
                 }.accessibilityIdentifier("capture.fixture")
             }
             #endif
-            Picker("取景器械", selection: $station) {
-                ForEach(GymStation.allCases) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.menu).disabled(busy)
-            Text(station.guide).font(.subheadline)
-            if !station.supportsAutomaticCounting {
-                Text("录像可回看，组数和次数在训练页手动记录。")
-                    .font(.footnote).foregroundStyle(Ink.muted)
+            Picker("拍摄动作", selection: $exercise) {
+                ForEach(ImportedExercise.allCases) { Text(plan.title(for: $0)).tag($0) }
+            }.pickerStyle(.menu).disabled(busy).accessibilityIdentifier("capture.template")
+            if let station {
+                Text(station.guide).font(.subheadline)
+                if plan.name != nil, exercise != plan.suggestion {
+                    Text("这段将按「\(exercise.rawValue)」分析，当前训练计划不变。")
+                        .font(.footnote).foregroundStyle(Ink.warning)
+                }
+            } else {
+                Text("让头顶和双脚留在四角虚线内，先试做一次，确认手脚活动时不会出画。")
+                    .font(.subheadline)
+                Text("这里只保存录像，回到训练页手动记组。")
+                    .font(.footnote).foregroundStyle(Ink.muted).accessibilityIdentifier("capture.manualGuide")
             }
             if camera.state == .denied || camera.state == .unavailable {
                 Text(camera.state == .denied ? "需要允许使用相机，才能看到取景画面。" : "没有可用的后置相机，请在 iPhone 上打开。")
@@ -55,7 +68,7 @@ struct PhoneCaptureView: View {
                     Button("打开系统设置") { openURL(url) }
                 }
             } else if camera.state == .interrupted {
-                Text("相机暂时被系统占用。恢复后请重新对齐器械。")
+                Text("相机暂时被系统占用。恢复后请重新确认取景。")
             } else if camera.state == .needsRestart {
                 Button("重新打开相机") { Task { await camera.resumeAfterInterruption(manual: true) } }
                     .buttonStyle(ActionButton())
@@ -64,7 +77,7 @@ struct PhoneCaptureView: View {
                     CameraPreview(session: camera.session)
                     Canvas { context, size in
                         var path = Path()
-                        for line in station.outline {
+                        for line in station?.outline ?? PhoneFraming.corners {
                             for (index, p) in line.enumerated() {
                                 let point = CGPoint(x: p.x * size.width, y: p.y * size.height)
                                 if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
@@ -81,22 +94,25 @@ struct PhoneCaptureView: View {
                 } else {
                     Label(camera.level ? "手机已摆正" : "请竖放手机，调平左右和前后倾角",
                           systemImage: camera.level ? "checkmark.circle" : "level")
-                    Text(camera.outlineReady ? "主要轮廓已对齐" : "轮廓覆盖 \(camera.fitPercent)% · 让\(station == .pushup ? "训练垫" : "器械")边缘贴合虚线")
-                        .font(.subheadline).foregroundStyle(camera.outlineReady ? Ink.accent : Ink.muted)
-                    Toggle("\(station == .pushup ? "训练垫" : "器械")已与虚线重合，训练者已完整入画", isOn: $confirmed)
-                        .disabled(!camera.level || !camera.outlineReady)
+                    if let station {
+                        Text(camera.outlineReady ? "主要轮廓已对齐" : "轮廓覆盖 \(camera.fitPercent)% · 让\(station == .pushup ? "训练垫" : "器械")边缘贴合虚线")
+                            .font(.subheadline).foregroundStyle(camera.outlineReady ? Ink.accent : Ink.muted)
+                        Toggle("\(station == .pushup ? "训练垫" : "器械")已与虚线重合，训练者已完整入画", isOn: $confirmed)
+                            .disabled(!aligned)
+                    } else {
+                        Toggle("已确认整个动作都在画面内", isOn: $confirmed).disabled(!aligned)
+                    }
                     Button("开始录像") {
-                        let name = station.rawValue
                         let generation = camera.previewGeneration
                         camera.message = nil
-                        camera.record {
-                            let destination = store.reservePhoneClip(station: name, workoutID: workoutID)
+                        camera.record(station: station, confirmed: confirmed) {
+                            let destination = reserve()
                             if destination != nil { receipt = nil }
                             return destination
                         } save: { file in
                             await finishRecording(file) { camera.stopForSelection(from: generation) }
                         }
-                    }.buttonStyle(ActionButton()).disabled(!confirmed || !camera.level || !camera.outlineReady || camera.state != .ready)
+                    }.buttonStyle(ActionButton()).disabled(!confirmed || !aligned || camera.state != .ready)
                     Text("每段最多 3 分钟，静音录像保存在本机。")
                         .font(.footnote).foregroundStyle(Ink.muted)
                 }
@@ -145,12 +161,17 @@ struct PhoneCaptureView: View {
         }.onDisappear { camera.close() }
     }
 
+    private func reserve() -> URL? {
+        store.reservePhoneClip(station: exercise.station, workoutID: workoutID,
+                               manualMovement: plan.manualName(for: exercise))
+    }
+
     private func finishRecording(_ file: URL, stopPreview: () -> Bool) async {
         if let clip = await store.finishPhoneClip(at: file) {
             camera.message = "已存入本机录像"
-            let offer = clip.canOfferFirstAnalysis && stopPreview()
+            let offer = stopPreview()
             confirmed = false
-            receipt = CaptureReceipt(clip, offerSelection: offer)
+            receipt = CaptureReceipt(clip, offerSelection: offer, offerPlayback: offer)
         } else if store.pendingPhoneClips(for: nil).contains(where: { store.clipURL($0) == file }) {
             camera.message = "录像还没存好。请到本机录像里尝试恢复。"
         } else {
@@ -175,7 +196,7 @@ struct ClipLibrary: View {
             }
             ForEach(pending) { clip in
                 Panel {
-                    Text(clip.station + " · 待保存").font(.headline)
+                    Text(clip.displayStation + " · 待保存").font(.headline)
                     Text(clip.date.formatted(date: .abbreviated, time: .shortened))
                     if let source = clip.source, source != .phone {
                         Text("\(source.rawValue) · 只恢复静音画面，无需重新导入。")
@@ -202,7 +223,7 @@ struct ClipLibrary: View {
                     NavigationLink {
                         ClipPlayer(url: store.clipURL(clip))
                     } label: {
-                        ChoiceRow(title: clip.station, subtitle: clip.date.formatted(date: .abbreviated, time: .shortened), icon: "play.circle")
+                        ChoiceRow(title: clip.displayStation, subtitle: clip.date.formatted(date: .abbreviated, time: .shortened), icon: "play.circle")
                     }.buttonStyle(.plain)
                     if clip.recordedExerciseName != nil {
                         NavigationLink {
