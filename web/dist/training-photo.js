@@ -65,7 +65,9 @@ const TrainingPhoto = (() => {
          x>frame.clientWidth-20 || y>frame.clientHeight-20)return null;
       return {left:x+'px',top:y+'px',width:width+'px',height:height+'px'};
     }
-    function next(delay=360){
+    // One request at a time. A quarter-second between observations on a
+    // typical device keeps a standing-up motion inside the continuity gate.
+    function next(delay=205){
       clearTimeout(loop);
       loop=setTimeout(()=>sample(false),delay);
     }
@@ -113,6 +115,10 @@ const TrainingPhoto = (() => {
       // Never leave an abandoned reference photo on screen.
       expiry=setTimeout(()=>reset('确认已超时，照片已清除。'),45000);
     }
+    function recheck(){
+      verify.hidden=recording;
+      status(recording?'录像继续，先练完这组。停录后再核对黄框。':'跟踪中断过。请确认黄框里是你，再继续跟随。');
+    }
     function highlight(match,count){
       clearTimeout(expiry);
       layer.replaceChildren();
@@ -124,20 +130,21 @@ const TrainingPhoto = (() => {
         a.y+a.height/2-match.y-match.height/2)<Math.max(.055,.55*Math.min(a.height,match.height));
       row.dataset.matched=near?'yes':'no';
       if(!near && (followed || (count>1 && !match)))confirmAgain=true;
-      verify.hidden=!(near && confirmAgain);
+      verify.hidden=true;
       if(near){
         const box=document.createElement('i');
         box.className='photo-follow'+(confirmAgain?' photo-check':'');Object.assign(box.style,position);
         layer.append(box);
         if(confirmAgain){
           row.dataset.matched='check';
-          status('跟踪中断过。请确认黄框里是你，再继续跟随。');
+          recheck();
         }else{
           followed=true;
           status('绿框跟随穿着匹配的人。只辅助取景，原片会录到旁人。');
         }
       }else{
-        status(count>1?'暂时分不清，请和旁人站开一些。':'正在找你，请让上衣和大腿露出来。');
+        status(recording?'已暂停跟随，录像继续。先练完这组。':
+          count>1?'暂时分不清，请和旁人站开一些。':'正在找你，请让上衣和大腿露出来。');
       }
       expiry=setTimeout(()=>{
         layer.replaceChildren();previous=null;row.dataset.matched='no';verify.hidden=true;
@@ -208,7 +215,7 @@ const TrainingPhoto = (() => {
       next(0);
     }
     verify.onclick=()=>{
-      if(!alive() || mode!=='tracking' || !confirmAgain || verify.hidden)return;
+      if(recording || !alive() || mode!=='tracking' || !confirmAgain || verify.hidden)return;
       confirmAgain=false;verify.hidden=true;
       status('正在重新确认位置…');
     };
@@ -230,7 +237,11 @@ const TrainingPhoto = (() => {
     buttons();
     session={input,owner,video,busy,close(){
       stop();row.hidden=true;primary.onclick=null;other.onclick=null;verify.onclick=null;status('');
-    },record(value){if(recording!==value){recording=value;buttons();}}};
+    },record(value){
+      if(recording===value)return;
+      recording=value;buttons();
+      if(confirmAgain && row.dataset.matched==='check')recheck();
+    }};
     if(owner && retained?.owner===owner)prepare(retained.cue);
   }
   function sync(options){
