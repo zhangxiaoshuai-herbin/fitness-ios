@@ -12,6 +12,28 @@ struct FitnessApp: App {
         #if DEBUG && targetEnvironment(simulator)
         if let value = ProcessInfo.processInfo.environment["FITNESS_UI_TEST_ID"], let id = UUID(uuidString: value) {
             let file = URL.applicationSupportDirectory.appending(path: "FitnessUITests/" + id.uuidString + "/state.json")
+            if ProcessInfo.processInfo.environment["FITNESS_UI_TEST_SHOPS"] == "1",
+               !FileManager.default.fileExists(atPath: file.path) {
+                // Only seed the isolated account once. Relaunch must read the edited directory.
+                let shops: MealShopDirectory = [
+                    MealCity.harbin.rawValue: [
+                        "tofu": MealShop(name: "松花小馆（示例）", url: "https://harbin.example/tofu"),
+                        "chicken": MealShop(name: "北街鸡腿饭（示例）", url: "https://harbin.example/chicken")
+                    ],
+                    MealCity.beijing.rawValue: [
+                        "tofu": MealShop(name: "槐树小馆（示例）", url: "https://beijing.example/tofu")
+                    ]
+                ]
+                let data = AppData(didDismissOnboarding: true, profile: Athlete(exclusions: ["大豆"]),
+                                   mealCity: .harbin, mealShops: shops)
+                try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? JSONEncoder().encode(data).write(to: file, options: .atomic)
+                let diary = FitnessStore(stateURL: file)
+                let today = Date.now
+                diary.recordMeal(.breakfast, date: today, description: "鸡蛋、小米粥")
+                diary.recordMeal(.lunch, date: today, description: "鸡腿杂粮饭")
+                diary.recordMeal(.dinner, date: today, description: "牛肉面、青菜")
+            }
             if ProcessInfo.processInfo.environment["FITNESS_UI_TEST_PLANNED_TODAY"] == "1",
                !FileManager.default.fileExists(atPath: file.path) {
                 // Seed one session relative to the simulator's local day. A relaunch must

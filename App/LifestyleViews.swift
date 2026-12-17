@@ -55,6 +55,12 @@ struct MealsView: View {
         .navigationTitle(isToday ? "今天吃什么" : (isPast ? "用餐记录" : "提前选餐"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink {
+                    SavedMealShopsView(initialCity: store.data.mealCity)
+                } label: { Text("常点店铺") }
+                    .accessibilityIdentifier("meal.shops")
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button("偏好") { sheet = .settings }
             }
@@ -274,8 +280,17 @@ struct MealsView: View {
                 Button("找附近外卖") { sheet = .delivery(MealDeliveryRequest(item: item, city: city)) }
                     .buttonStyle(ActionButton())
             }
-            Button(match == nil ? "添加常点店铺" : "管理店铺链接") { sheet = .shop(item, city) }
-                .frame(minHeight: 44)
+            HStack(spacing: 18) {
+                Button(store.data.mealShops?[city.rawValue]?[item.id] == nil ? "添加常点店铺" : "管理店铺链接") {
+                    sheet = .shop(item, city)
+                }
+                .frame(minHeight: 44).accessibilityIdentifier("meal.shopEditor")
+                if match != nil {
+                    Spacer(minLength: 0)
+                    Button("找附近外卖") { sheet = .delivery(MealDeliveryRequest(item: item, city: city)) }
+                        .frame(minHeight: 44).accessibilityIdentifier("meal.otherShops")
+                }
+            }
         } else {
             Text("选好城市，就能为这道菜保存常点的店。").font(.subheadline).foregroundStyle(Ink.muted)
         }
@@ -291,7 +306,7 @@ struct MealsView: View {
         case .settings: DietSettings(profile: store.profile)
         case let .delivery(request): MealDeliveryView(request: request)
         case let .shop(item, city):
-            MealShopEditor(item: item, city: city, saved: store.data.mealShops?[city.rawValue]?[item.id])
+            MealShopEditor(food: item.id, city: city, saved: store.data.mealShops?[city.rawValue]?[item.id])
         }
     }
 }
@@ -423,13 +438,13 @@ private struct EatenMealEditor: View {
     }
 }
 
-private struct MealDeliveryRequest: Identifiable {
+struct MealDeliveryRequest: Identifiable {
     let item: MealOption
     let city: MealCity
     var id: String { city.rawValue + item.id }
 }
 
-private struct MealDeliveryView: View {
+struct MealDeliveryView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var copied = false
@@ -463,49 +478,6 @@ private struct MealDeliveryView: View {
         }
         .navigationTitle("找附近外卖")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
-    }
-}
-
-private struct MealShopEditor: View {
-    @EnvironmentObject private var store: FitnessStore
-    @Environment(\.dismiss) private var dismiss
-    let item: MealOption
-    let city: MealCity
-    let saved: MealShop?
-    @State private var name: String
-    @State private var link: String
-
-    init(item: MealOption, city: MealCity, saved: MealShop?) {
-        self.item = item
-        self.city = city
-        self.saved = saved
-        _name = State(initialValue: saved?.name ?? "")
-        _link = State(initialValue: saved?.url ?? "")
-    }
-
-    var body: some View {
-        let destination = MealShop.link(inShareText: link)
-        Form {
-            Section(city.rawValue + " · " + item.name) {
-                TextField("门店名称（含分店名）", text: $name)
-                TextField("粘贴外卖分享文案或点餐链接", text: $link, axis: .vertical)
-                    .lineLimit(2...5).textInputAutocapitalization(.never).autocorrectionDisabled()
-                if let host = destination?.host {
-                    Text("将打开 \(host)").font(.footnote).foregroundStyle(Ink.muted)
-                } else if !link.isEmpty {
-                    Text("请保留一个完整的 HTTPS 门店或菜品链接。").font(.footnote).foregroundStyle(Ink.warning)
-                }
-            }
-            let shop = MealShop(name: name.trimmingCharacters(in: .whitespacesAndNewlines),
-                                url: destination?.absoluteString ?? "")
-            Button("保存店铺链接") { if store.setMealShop(shop, food: item.id, city: city) { dismiss() } }
-                .disabled(shop.destination == nil)
-            if saved != nil {
-                Button("移除我的链接", role: .destructive) { if store.setMealShop(nil, food: item.id, city: city) { dismiss() } }
-            }
-            if let error = store.storageError { Text(error).foregroundStyle(Ink.warning) }
-        }.navigationTitle("常点店铺")
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
     }
 }

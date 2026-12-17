@@ -911,11 +911,21 @@ final class FitnessStore: ObservableObject {
     }
 
     func setMealShop(_ shop: MealShop?, food: String, city: MealCity) -> Bool {
-        guard Menu.options.contains(where: { $0.id == food }), shop == nil || shop?.destination != nil else { return false }
+        replaceMealShop(shop, food: food, city: city, replacing: data.mealShops?[city.rawValue]?[food])
+    }
+
+    func replaceMealShop(_ shop: MealShop?, food: String, city: MealCity, replacing original: MealShop?) -> Bool {
+        guard data.mealShops?[city.rawValue]?[food] == original else { return false }
+        if let shop {
+            guard shop.destination != nil, Menu.options.contains(where: { $0.id == food }) else { return false }
+        } else if original == nil {
+            return Menu.options.contains(where: { $0.id == food })
+        }
         return mutate { model in
             var directory = model.mealShops ?? [:]
             directory[city.rawValue, default: [:]][food] = shop
-            model.mealShops = directory
+            if directory[city.rawValue]?.isEmpty == true { directory.removeValue(forKey: city.rawValue) }
+            model.mealShops = directory.isEmpty ? nil : directory
         }
     }
 

@@ -694,6 +694,79 @@ final class TrainingFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testManageShopsAfterAllMealsWithoutOrderingOrChangingDeliveryCity() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
+        app.launchEnvironment["FITNESS_UI_TEST_SHOPS"] = "1"
+
+        let harbin = app.segmentedControls.buttons["哈尔滨"]
+        let beijing = app.segmentedControls.buttons["北京"]
+        let tofu = app.buttons["shop.edit.tofu"]
+        let reason = app.staticTexts["shop.reason.tofu"]
+        let tofuOrder = app.buttons["shop.order.tofu"]
+        let chickenOrder = app.buttons["shop.order.chicken"]
+
+        func openDirectory() {
+            app.launch()
+            let tab = app.tabBars.buttons["饮食"]
+            waitForVisibleAction(tab)
+            tab.tap()
+            XCTAssertTrue(app.staticTexts["meal.actual"].waitForExistence(timeout: 20))
+            let directory = app.buttons["meal.shops"]
+            XCTAssertTrue(directory.waitForExistence(timeout: 15))
+            if !directory.isHittable { app.swipeUp() }
+            waitForVisibleAction(directory)
+            directory.tap()
+            XCTAssertTrue(app.navigationBars["常点店铺"].waitForExistence(timeout: 15))
+            XCTAssertTrue(harbin.waitForExistence(timeout: 10))
+            XCTAssertTrue(harbin.isSelected)
+            XCTAssertTrue(chickenOrder.waitForExistence(timeout: 10))
+        }
+
+        func checkBlockedTofu() {
+            XCTAssertTrue(tofu.waitForExistence(timeout: 10))
+            XCTAssertTrue(reason.waitForExistence(timeout: 10))
+            XCTAssertTrue(reason.label.contains("大豆"), reason.label)
+            XCTAssertFalse(tofuOrder.exists)
+        }
+
+        func checkBeijing() {
+            waitForVisibleAction(beijing)
+            beijing.tap()
+            checkBlockedTofu()
+            XCTAssertTrue(beijing.isSelected)
+            XCTAssertFalse(chickenOrder.exists)
+        }
+
+        openDirectory()
+        checkBlockedTofu()
+        attachPreview("常点店铺管理", in: app)
+        if !tofu.isHittable { app.swipeUp() }
+        waitForVisibleAction(tofu)
+        tofu.tap()
+        let remove = app.buttons["shop.remove"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 15))
+        if !remove.isHittable { app.swipeUp() }
+        waitForVisibleAction(remove)
+        remove.tap()
+        let confirm = app.buttons["确认移除"]
+        waitForVisibleAction(confirm)
+        confirm.tap()
+        XCTAssertTrue(remove.waitForNonExistence(timeout: 15))
+        XCTAssertTrue(tofu.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(chickenOrder.waitForExistence(timeout: 10))
+        checkBeijing()
+
+        // Inspecting another city's list must not switch the preferred delivery city.
+        app.terminate()
+        openDirectory()
+        XCTAssertFalse(tofu.exists)
+        XCTAssertFalse(reason.exists)
+        checkBeijing()
+    }
+
+    @MainActor
     func testBreakfastDiaryCanBeSavedReopenedAndRemoved() {
         continueAfterFailure = false
         let app = XCUIApplication()

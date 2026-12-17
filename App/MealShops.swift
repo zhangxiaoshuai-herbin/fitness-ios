@@ -44,6 +44,52 @@ typealias MealShopDirectory = [String: [String: MealShop]]
 enum MealShops {
     static let deliveryPage = URL(string: "https://i.waimai.meituan.com/")!
 
+    struct Saved: Identifiable {
+        let id: String
+        let item: MealOption?
+        let shop: MealShop
+        let reason: String?
+
+        var destination: URL? { reason == nil ? shop.destination : nil }
+
+        fileprivate init(id: String, shop: MealShop, profile: Athlete) {
+            self.id = id
+            self.shop = shop
+            item = Menu.options.first { $0.id == id }
+            var restrictions = [String]()
+            if let item {
+                let avoided = item.allergens.intersection(profile.exclusions).sorted()
+                if !avoided.isEmpty {
+                    restrictions.append("含" + avoided.joined(separator: "、") + "，已按忌口隐藏点餐入口")
+                }
+                if item.price > profile.mealBudget {
+                    restrictions.append("示例 ¥\(item.price)，超过预算 ¥\(profile.mealBudget)")
+                }
+            } else {
+                restrictions.append("这道菜已从菜单移除")
+            }
+            if shop.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                restrictions.append("缺少店铺名称")
+            } else if shop.destination == nil {
+                restrictions.append("店铺链接无效")
+            }
+            reason = restrictions.isEmpty ? nil : restrictions.joined(separator: " · ")
+        }
+
+        fileprivate var order: (Int, String, String, String) {
+            let slot = item.flatMap { Meal.allCases.firstIndex(of: $0.meal) } ?? Meal.allCases.count
+            return (slot, item?.name ?? "", shop.name, id)
+        }
+    }
+
+    // Read saved links independently of today's recommendations, diary and partner
+    // listing. Even a retired dish or invalid link must remain removable.
+    static func saved(in city: MealCity, directory: MealShopDirectory?, profile: Athlete) -> [Saved] {
+        guard let entries = directory?[city.rawValue] else { return [] }
+        return entries.map { Saved(id: $0.key, shop: $0.value, profile: profile) }
+            .sorted { $0.order < $1.order }
+    }
+
     static func deliveryKeyword(for option: MealOption) -> String {
         option.deliveryKeyword
     }
