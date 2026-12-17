@@ -4,16 +4,17 @@ import { join, extname } from 'node:path';
 
 const base = fileURLToPath(new URL('..',import.meta.url));
 const dist = join(base,'dist');
-const mime = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp'};
+const mime = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp','.txt':'text/plain; charset=utf-8'};
 const assets = {};
 for (const entry of await readdir(dist,{withFileTypes:true})) {
     const type = mime[extname(entry.name)];
     if (entry.isFile() && type) assets['/'+entry.name] = [type,(await readFile(join(dist,entry.name))).toString('base64')];
 }
-const api = (await Promise.all(['community','station'].map(name=>readFile(join(base,'worker/'+name+'.mjs'),'utf8')))).join('\n');
+const api = (await Promise.all(['community','station','pose-assets'].map(name=>readFile(join(base,'worker/'+name+'.mjs'),'utf8')))).join('\n');
 const handler = `
 export default {async fetch(request,env) {
     const path = new URL(request.url).pathname;
+    if (path.startsWith('/pose/')) return poseAsset(request);
     if (path.startsWith('/api/station/')) {
         try { return await station(request,env); }
         catch { return send({message:'工位暂时离线，请稍后重试。'},503); }

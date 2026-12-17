@@ -39,6 +39,7 @@ const FitnessWorkout = (() => {
 
   function save(key,value) {
     if (key!==draftKey) { saveSession(key,value); return true; }
+    if (value===null)TrainingPhoto.release();
     try {
       const latest=localStorage.getItem(draftKey);
       if (latest!==draftSnapshot && draftSnapshot!==undefined) {
@@ -85,6 +86,7 @@ const FitnessWorkout = (() => {
     const before=draftSnapshot;
     try { draftSnapshot=localStorage.getItem(draftKey); } catch { return; }
     if (before!==draftSnapshot || draft===undefined) draft=decodeDraft(draftSnapshot);
+    TrainingPhoto.checkWorkout(draft?.id);
     if(dialog.open && event.key!==draftKey){
       dialog.addEventListener('close',refreshAfterEdit,{once:true});
     }

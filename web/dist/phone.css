@@ -514,3 +514,26 @@ body[data-screen=camera] .page-head .muted,.camera-grid h3{overflow-wrap:anywher
 .shop-book p:last-child{margin-top:18px}
 .shop-editor [role=alert],.saved-reason{color:#e8bd8b;font-size:.85rem}
 @container(max-width:350px){.meal-tools{gap:10px}.meal-tools .button{font-size:.8rem}}
+
+.photo-guide summary{font-weight:600;padding:12px 0;cursor:pointer}
+.photo-guide p{margin-bottom:12px}
+.photo-guide a{color:var(--muted);font-size:.9rem}
+/* The photo is a temporary sheet over the same 4:3 crop as the camera. */
+#photo-overlay{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:3}
+#photo-overlay canvas{display:block;width:100%;height:100%;object-fit:cover}
+.photo-freeze #photo-overlay{pointer-events:auto;background:#111}
+#photo-overlay button.photo-person,#photo-overlay .photo-follow{position:absolute;display:grid;place-items:center;pointer-events:auto;min-width:0;min-height:0;padding:0;border:2px solid #fff;background:#0002;border-radius:6px;color:white;font:700 1.15rem/1 system-ui;text-shadow:0 1px 3px black;box-shadow:0 0 0 1px #0008}
+#photo-overlay button[aria-pressed=true],#photo-overlay i.photo-follow{border:3px solid var(--lime);background:#d7f85b0d}
+#photo-overlay i.photo-follow{pointer-events:none}
+#photo-overlay button:disabled,#photo-overlay i.photo-check{border-color:#ffbe63;border-style:dashed}
+.photo-clock{display:grid;place-items:center;position:absolute;inset:0;margin:auto;width:76px;height:76px;color:var(--lime);background:#10140fbb;border-radius:50%;font:bold 2.75rem/1 system-ui;font-variant-numeric:tabular-nums}
+#training-photo{margin:12px 0 8px;border-bottom:1px solid var(--line);padding-bottom:10px}
+#training-photo[hidden],#training-photo button[hidden]{display:none}
+.photo-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.photo-controls button{font-weight:650;color:var(--ink);background:transparent;border:0;min-height:44px;padding:0 9px;border-radius:12px}
+.photo-controls #photo-action,.photo-controls #photo-verify{background:var(--lime);color:var(--bg);padding-inline:14px}
+#training-photo[data-mode=tracking] #photo-action{background:var(--panel2);color:var(--ink)}
+.photo-controls #photo-secondary{margin-left:auto;color:var(--muted)}
+#photo-hint{color:var(--muted);font-size:.91rem;line-height:1.6;margin:6px 0 0}
+#training-photo[data-matched=yes] #photo-hint{color:var(--lime)}
+#training-photo[data-matched=check] #photo-hint{color:#ffce85}

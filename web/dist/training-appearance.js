@@ -1,0 +1,131 @@
+'use strict';
+
+// A temporary outfit cue, never an identity check. Only the two RGB triples
+// survive reference selection. No photo, face, pose or coordinates are retained.
+globalThis.OutfitMatcher = (() => {
+  const light = rgb => (rgb[0] + 2 * rgb[1] + rgb[2]) / 4;
+  const saturation = rgb => Math.max(...rgb) - Math.min(...rgb);
+  const rgb = c => Array.isArray(c) && c.length === 3 &&
+    [0, 1, 2].every(i => Number.isInteger(c[i]) && c[i] >= 0 && c[i] <= 255);
+
+  function chroma(a, b) {
+    const shift = light(a) - light(b);
+    return Math.max(...a.map((channel, i) => Math.abs(channel - b[i] - shift)));
+  }
+
+  function usable(look) {
+    if (!rgb(look?.shirt) || !rgb(look.shorts)) return false;
+    const {shirt, shorts} = look;
+    const a = light(shirt), b = light(shorts), contrast = Math.abs(a - b);
+    return Math.max(a, b) >= 45 && Math.min(a, b) <= 225 &&
+      (contrast >= 36 || chroma(shirt, shorts) >= 20 ||
+        (Math.max(saturation(shirt), saturation(shorts)) >= 22 && contrast >= 15));
+  }
+
+  function distance(a, b) {
+    const upper = light(a.shirt) - light(b.shirt), lower = light(a.shorts) - light(b.shorts);
+    const top = chroma(a.shirt, b.shirt), bottom = chroma(a.shorts, b.shorts);
+    return Math.max(Math.abs(upper + lower) / 64, Math.abs(upper - lower) / 36,
+      top / 18, bottom / 20, (top + bottom) / 27);
+  }
+
+  function median(colors) {
+    if (colors.length < 28) return null;
+    const mid = colors.length >> 1;
+    const color = [0, 1, 2].map(i => colors.map(c => c[i]).sort((a, b) => a - b)[mid]);
+    const consistent = colors.filter(c => Math.abs(light(c) - light(color)) <= 52 && chroma(c, color) <= 28);
+    return consistent.length * 5 >= colors.length * 3 ? color : null;
+  }
+
+  // MediaPipe's origin and ImageData's origin are both at the top left.
+  // Sample narrow strips along the body, including a rotated or side-on pose.
+  function strip({data, width, height}, a, b, start, end, minimum) {
+    const dx = (b.x - a.x) * width, dy = (b.y - a.y) * height;
+    if (Math.hypot(dx, dy) * Math.min(1, 720 / Math.max(width, height)) < minimum) return [];
+    const colors = [];
+    for (let row = 0; row < 7; row++) {
+      const t = start + (end - start) * row / 6;
+      for (let col = -2; col <= 2; col++) {
+        const x = Math.round(a.x * width + dx * t - dy * col * 0.035);
+        const y = Math.round(a.y * height + dy * t + dx * col * 0.035);
+        if (x < 0 || x >= width || y < 0 || y >= height) continue;
+        const i = (y * width + x) * 4;
+        if (data[i + 3] >= 240) colors.push([data[i], data[i + 1], data[i + 2]]);
+      }
+    }
+    return colors;
+  }
+
+  const inFrame = n => Number.isFinite(n) && n >= 0 && n <= 1;
+  function point(p) {
+    // Some web builds only supply visibility, without presence.
+    return inFrame(p?.x) && inFrame(p.y) && inFrame(p.visibility) && p.visibility >= 0.4 &&
+      (p.presence === undefined || (inFrame(p.presence) && p.presence >= 0.4));
+  }
+
+  function measure(image, pose) {
+    const person = {box: {x: 0, y: 0, width: 0, height: 0}, shirt: null, shorts: null};
+    if (!Array.isArray(pose) || pose.length !== 33) return person;
+    const torso = [pose[11], pose[12], pose[23], pose[24]].filter(point);
+    if (torso.length < 2) return person;
+    const xs = torso.map(p => p.x), ys = torso.map(p => p.y);
+    const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys);
+    const span = Math.max(right - left, bottom - top);
+    if (span <= 0.045) return person;
+    const pad = Math.max(0.015, span * 0.15), x = Math.max(0, left - pad), y = Math.max(0, top - pad);
+    person.box = {x, y, width: Math.min(1, right + pad) - x, height: Math.min(1, bottom + pad) - y};
+    if (!image) return person;
+    const shoulders = [], hips = [], legs = [];
+    for (const side of [0, 1]) {
+      const shoulder = pose[11 + side], hip = pose[23 + side], knee = pose[25 + side];
+      if (!point(hip)) continue;
+      if (point(shoulder)) { shoulders.push(shoulder); hips.push(hip); }
+      if (point(knee)) legs.push(...strip(image, hip, knee, 0.14, 0.41, 12));
+    }
+    if (!shoulders.length) return person;
+    const center = ([a, b = a]) => ({x: (a.x + b.x) / 2, y: (a.y + b.y) / 2});
+    person.shirt = median(strip(image, center(shoulders), center(hips), 0.20, 0.66, 18));
+    person.shorts = median(legs);
+    return person;
+  }
+
+  function people(image, poses) {
+    if (!Array.isArray(poses)) return [];
+    const valid = Number.isSafeInteger(image?.width) && image.width > 0 &&
+      Number.isSafeInteger(image.height) && image.height > 0 && image.data?.length === image.width * image.height * 4;
+    // Keep every candidate, including partial detections, in the detector's original order.
+    return Array.from(poses, pose => measure(valid ? image : null, pose));
+  }
+
+  function overlap(a, b) {
+    const gap = Math.max(0.01, 0.15 * Math.min(a.width, a.height), 0.15 * Math.min(b.width, b.height));
+    return a.x < b.x + b.width + gap && b.x < a.x + a.width + gap &&
+      a.y < b.y + b.height + gap && b.y < a.y + a.height + gap;
+  }
+
+  function match(ref, candidates) {
+    if (!usable(ref) || !Array.isArray(candidates)) return null;
+    let found = null;
+    for (let i = 0; i < candidates.length; i++) {
+      const candidate = candidates[i], box = candidate?.box;
+      if (!usable(candidate) || !box || ![box.x, box.y, box.width, box.height].every(inFrame) ||
+          !box.width || !box.height || box.x + box.width > 1 || box.y + box.height > 1) return null;
+      for (let j = 0; j < i; j++) if (overlap(box, candidates[j].box)) return null;
+      const delta = distance(ref, candidate);
+      if (delta > 1.45) continue;
+      // Reject a near miss as well as a second match, even if the closest is exact.
+      if (delta > 1 || found !== null) return null;
+      found = i;
+    }
+    return found;
+  }
+
+  function reference(candidates, index) {
+    if (!Number.isInteger(index) || index < 0 || !Array.isArray(candidates) || index >= candidates.length) return null;
+    const chosen = candidates[index];
+    if (match(chosen, candidates) !== index) return null;
+    return {shirt: chosen.shirt.slice(), shorts: chosen.shorts.slice()};
+  }
+
+  return {people, reference, match};
+})();

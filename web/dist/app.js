@@ -638,6 +638,7 @@ window.setInterval(refreshMealPeriod,60000);
 function render() {
   syncCalendar();
   const current=page(), focused=['camera','station','workout','result','community-data','week-review'].includes(current);
+  TrainingPhoto.checkWorkout(FitnessWorkout.id());
   document.body.dataset.screen=current;
   $('.sidebar').hidden=focused;
   $('.app-bar').hidden=focused;

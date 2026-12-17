@@ -59,7 +59,8 @@ const FitnessCamera = (() => {
       '<div class="capture-frame" id="camera-viewport" tabindex="0" role="group" aria-label="'+(general?'全身取景区，请确认四角内有足够的动作空间':'实景标记区，可点击画面或用方向键移动光标、回车选点')+'">'+
       '<video id="live" autoplay muted playsinline></video><div class="machine-outline">'+renderOutline(template.id)+'</div>'+
       '<div id="point-layer" aria-hidden="true"></div><div id="aim" hidden></div>'+
-      '<span class="angle-tag">'+template.view+'</span><span class="capture-label" id="capture-label">虚线示意</span></div>'+
+      '<span class="angle-tag">'+template.view+'</span><span class="capture-label" id="capture-label">虚线示意</span><div id="photo-overlay"></div></div>'+
+      '<div id="training-photo" hidden><div class="photo-controls"><button id="photo-action" type="button">拍照锁定本人</button><button id="photo-verify" type="button" hidden>框里是我</button><button type="button" id="photo-secondary" hidden>取消</button></div><p id="photo-hint" role="status"></p></div>'+
       '<p class="capture-status" id="camera-status" role="status"></p><progress id="capture-progress" max="1" value="0" aria-label="机位稳定度"></progress>'+
       (state?.fitnessStationLink?'<p class="muted" id="station-remaining"></p>':'')+
       (general?'<label class="framing-confirm"><input type="checkbox" id="camera-confirm" disabled>已试做，确认动作全程在画面内</label>':'')+
@@ -72,6 +73,11 @@ const FitnessCamera = (() => {
         '<h3>依次点选画面中的实物位置</h3><ol class="anchor-steps">'+template.anchors.map((a,i)=>'<li id="ref-'+i+'"><b>'+(i+1)+'</b><span>'+a.label+'</span></li>').join('')+'</ol>'+
         '<p class="muted">实物边缘清晰、位置吻合并持续稳定后，录像按钮才会解锁。调整三脚架后需重新标记。</p>')+
       (exercise&&!general?'<h3>'+escape(exercise.name)+'的动作取景</h3><p class="muted">'+escape(exercise.frame)+'，动作全程留在画面内。</p>':'')+
+      '<details class="photo-guide"><summary>怎样让镜头跟着我？</summary>'+
+      '<p>打开摄像头，点「拍照锁定本人」。站到训练位置，让肩膀和膝盖都入镜。倒计时 5 秒后拍一张，确认绿框里是你。</p>'+
+      '<p>上衣和裤子颜色分明时更容易辨认。换衣服后请重拍。黄框出现时，确认是你再继续。录像仍会拍到旁人，请先征得同意。</p>'+
+      '<p>照片只在手机或电脑上处理，不保存原图。同一场训练可沿用穿着信息，解除或结束训练后清除。单独拍摄时，关掉相机即清除。</p>'+
+      '<a href="training-photo-notices.txt" rel="noopener" target="_blank">识别组件和许可</a></details>'+
       '<p class="muted">使用健身房工位时，请用系统相机扫描设备上的二维码。</p>'+FitnessStation.entrance()+'</aside></div>';
   }
 
@@ -99,6 +105,8 @@ const FitnessCamera = (() => {
   function controls() {
     if (!openPage()) return;
     const recording = !!recorder;
+    TrainingPhoto.sync({video:el('live'), input:stream, owner:owner(), recording,
+      active:!!stream && usable() && !lostWorkout(),refresh:controls});
     const remaining=el('station-remaining');
     if(remaining){
       const seconds=Math.max(0,Math.ceil((previewEnd-performance.now())/1000));
@@ -128,10 +136,15 @@ const FitnessCamera = (() => {
     el('camera-reset').hidden = !stream || recording || !taps.length;
     const approval=el('camera-confirm');
     if(approval){
-      approval.disabled=!usable()||!verdict.ready||recording||lostWorkout();
-      if(!verdict.ready||lostWorkout())approval.checked=false;
+      approval.disabled=!usable()||!verdict.ready||recording||lostWorkout()||TrainingPhoto.busy();
+      if(!verdict.ready||lostWorkout()||TrainingPhoto.busy())approval.checked=false;
     }
-    capture.disabled = !usable() || !verdict.ready || !confirmed() || lostWorkout() || recording || !window.MediaRecorder;
+    if (TrainingPhoto.busy()) {
+      el('camera-equipment').disabled=true;
+      el('camera-reset').hidden=true;
+      attach.disabled=true;
+    }
+    capture.disabled = TrainingPhoto.busy() || !usable() || !verdict.ready || !confirmed() || lostWorkout() || recording || !window.MediaRecorder;
     capture.hidden = !stream || recording;
     el('camera-stop').hidden = !recording;
     el('capture-label').textContent = recording?'● 录像中':stream?'实时取景':'虚线示意';
@@ -140,11 +153,13 @@ const FitnessCamera = (() => {
     let message = template===free?'打开摄像头，先看看四角虚线内能否装下整个动作。':'打开摄像头，把器械边缘与虚线重合。';
     if (FitnessStation.invited()) message = '已扫描工位。确认连接后，设备才会传送画面。';
     if (needsScan) message = '请用系统相机扫描工位屏幕上的新二维码。';
+    if (!pending && !stream && !needsScan && !FitnessStation.invited()) message += ' 打开后可拍照锁定本人。';
     if (pending) message = '正在连接摄像头…';
     if (stream) message = taps.length<template.anchors.length?'请点选实物上的'+template.anchors[taps.length].label+'。':verdict.message;
     if (stream && !window.MediaRecorder) message = '此浏览器可校准取景，录像需要支持 MediaRecorder 的浏览器。';
     if (stream && template===free && verdict.ready) message=confirmed()?'取景已确认，可以开拍。':'画面已稳，试做一次后确认完整入镜。';
     if (hint) message = hint;
+    if (TrainingPhoto.busy()) message='拍照和录像分开，确认后再检查取景。';
     const relevant = lastVideo && lastVideo.owner === owner() && lastVideo.source === (history.state?.fitnessStationLink ?? null);
     // Keep the save receipt visible without hiding live framing instructions.
     const receipt = el('camera-saved');
@@ -185,7 +200,7 @@ const FitnessCamera = (() => {
 
   function tap(x,y) {
     const video=el('live');
-    if (!usable() || recorder || video.readyState<2 || video.paused || taps.length>=template.anchors.length) return;
+    if (TrainingPhoto.busy() || !usable() || recorder || video.readyState<2 || video.paused || taps.length>=template.anchors.length) return;
     hint='';
     taps.push({x,y});
     paintPoints();
@@ -203,7 +218,7 @@ const FitnessCamera = (() => {
       tap((event.clientX-rect.left)/rect.width,(event.clientY-rect.top)/rect.height);
     };
     frame.onkeydown=event=>{
-      if (!usable() || recorder || template===free) return;
+      if (TrainingPhoto.busy() || !usable() || recorder || template===free) return;
       const offsets={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};
       if (event.key==='Enter') {event.preventDefault();tap(cursor.x,cursor.y);return;}
       if (!offsets[event.key]) return;
@@ -277,6 +292,7 @@ const FitnessCamera = (() => {
 
   function close(message='') {
     ++request; pending=false;
+    TrainingPhoto.close();
     clearPreviewLimit();
     if (recorder?.state==='recording') {
       interruption=message||'已离开取景。';
@@ -310,7 +326,7 @@ const FitnessCamera = (() => {
 
   function record() {
     if(previewEnd && performance.now()>=previewEnd){expirePreview();return;}
-    if (!openPage() || recorder || !usable() || !window.MediaRecorder) return;
+    if (!openPage() || recorder || !usable() || TrainingPhoto.busy() || !window.MediaRecorder) return;
     evaluate();
     if (!verdict.ready || !confirmed() || lostWorkout() || taps.length!==template.anchors.length) return;
     try {
