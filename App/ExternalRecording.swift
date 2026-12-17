@@ -27,11 +27,12 @@ enum StationInvitation {
 }
 
 enum ImportedExercise: String, CaseIterable, Identifiable {
-    case other = "仅保存录像", squat = "杠铃背蹲", bench = "杠铃卧推", pulldown = "高位下拉", legPress = "腿举", pushup = "俯卧撑"
+    case other = "仅保存录像", airSquat = "徒手深蹲", squat = "杠铃背蹲", bench = "杠铃卧推", pulldown = "高位下拉", legPress = "腿举", pushup = "俯卧撑"
     var id: Self { self }
     var presetKey: String? {
         switch self {
         case .other: nil
+        case .airSquat: "airsquat"
         case .squat: "squat"
         case .bench: "bench"
         case .pulldown: "pulldown"
@@ -51,6 +52,7 @@ enum ImportedExercise: String, CaseIterable, Identifiable {
     var cameraStation: GymStation? {
         switch self {
         case .other: nil
+        case .airSquat: .airSquat
         case .squat: .rack
         case .bench: .bench
         case .pulldown: .cable

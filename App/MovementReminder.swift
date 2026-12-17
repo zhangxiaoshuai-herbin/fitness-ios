@@ -11,7 +11,7 @@ struct MovementReminder: Codable, Equatable {
 extension GymStation {
     var reminderIdea: String {
         switch self {
-        case .rack: "下次还从侧面拍，回看最后一遍脚的位置有没有变。"
+        case .rack, .airSquat: "下次还从侧面拍，回看最后一遍脚的位置有没有变。"
         case .bench: "下次把机位放在凳子侧面，看第一遍和最后一遍杠铃落在哪儿。"
         case .pushup: "下次把脚也拍进去，看看前后两次撑起的节奏。"
         case .cable: "下次让拉杆和髋部都入镜，回看拉到胸前时上身有没有摆动。"

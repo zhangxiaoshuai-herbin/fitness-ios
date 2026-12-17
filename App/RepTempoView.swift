@@ -105,7 +105,7 @@ private struct RepTempoView: View {
         if breakdown != nil, part != .whole {
             let approach = part == .approach
             switch station {
-            case .rack: return approach ? "看下蹲时，脚跟和脚尖的位置有没有变。" : "看站起时，肩和髋是不是同时开始上移。"
+            case .rack, .airSquat: return approach ? "看下蹲时，脚跟和脚尖的位置有没有变。" : "看站起时，肩和髋是不是同时开始上移。"
             case .bench: return approach ? "看杠铃下放时，杠铃杆靠近胸前的哪个位置。" : "看推起时，杠铃杆往哪个方向移动。"
             case .pushup: return approach ? "看身体下放时，胸口和髋部是否一起靠近地面。" : "看撑起时，肩和髋有没有一起抬高。"
             case .cable: return approach ? "看拉杆靠近时，上身有没有跟着向后摆。" : "看拉杆上放时，肩膀和身体怎么移动。"
@@ -113,7 +113,7 @@ private struct RepTempoView: View {
             }
         }
         return switch station {
-        case .rack: "对照下蹲和站起，看看用时差别出现在下蹲、底部停留还是站起。"
+        case .rack, .airSquat: "对照下蹲和站起，看看用时差别出现在下蹲、底部停留还是站起。"
         case .bench: "对照杠铃下放、停留和推起，看看哪个阶段用时不同。"
         case .pushup: "对照身体下放和撑起，看看最低点停留的时间有没有变化。"
         case .cable: "对照拉杆下拉和上放，看看哪一段节奏有变化。"

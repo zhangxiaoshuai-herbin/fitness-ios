@@ -15,7 +15,7 @@ struct RepComparisonView: View {
     private var hasBends: Bool { comparison.first.frame != nil && comparison.second.frame != nil }
     private var cue: String {
         switch station {
-        case .rack: "看两次蹲下时，髋部和膝盖的相对位置有没有变。"
+        case .rack, .airSquat: "看两次蹲下时，髋部和膝盖的相对位置有没有变。"
         case .bench: "看看两次下放，杠铃停在胸前的什么位置。"
         case .pushup: "看两次撑起前，胸口离地面还有多远。"
         case .cable: "看拉杆接近身体时，两次上身后仰的幅度。"
@@ -61,7 +61,7 @@ struct RepComparisonView: View {
                     .overlay { ProgressView("正在取两张画面") }
             }
             if showingBends {
-                Text("连线标出各自弯曲时的\(station == .rack || station == .legPress ? "膝" : "肘")夹角。画面里的角度受机位影响。")
+                Text("连线标出各自弯曲时的\(station == .rack || station == .airSquat || station == .legPress ? "膝" : "肘")夹角。画面里的角度受机位影响。")
                     .font(.footnote).foregroundStyle(Ink.muted)
             } else {
                 HStack(spacing: 12) {
