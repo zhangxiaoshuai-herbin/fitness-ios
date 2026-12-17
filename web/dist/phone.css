@@ -483,3 +483,27 @@ body[data-screen=meals] .meal-suggestion .actions[aria-label="用餐城市"]{mar
 .community-contact summary {cursor:pointer;padding:12px 0;font-weight:600;min-height:44px}
 .community-contact p {margin:0 0 6px;font-size:14px;line-height:1.55}
 .community-contact strong {-webkit-user-select:all;user-select:all;-webkit-touch-callout:default}
+
+/* The saved-shop list uses the same small type and dividers as the meal diary. */
+.meal-tools,.shop-tabs,.shop-tools{display:flex;align-items:center;gap:14px}
+.meal-tools .button,.shop-tools .button,[data-action=saved-edit]{background:transparent;border:0;padding-inline:0;color:var(--muted);font-weight:500}
+.meal-tools .button{white-space:nowrap;font-size:.84rem}
+.shop-tabs{gap:3px;background:var(--bg);padding:4px;border-radius:14px}
+.shop-tabs .button{flex:1;border:0;background:none;color:var(--muted)}
+.shop-tabs .button[aria-pressed=true]{color:var(--ink);background:#383a33;border-radius:11px}
+.shop-tools{justify-content:space-between;margin:5px 0 10px}
+.shop-tools [data-action=saved-add],.shop-book [role=status],.shop-book a{color:var(--lime)}
+.shop-tools [data-action=saved-remove]{color:#efaa92}
+.shop-book,.shop-editor{overflow-wrap:anywhere;line-height:1.5}
+.shop-book [role=status]:empty,.shop-editor [role=alert]:empty{display:none}
+.shop-book :is(h3,p){font-size:.83rem;font-weight:450;color:var(--muted)}
+.shop-book h3{margin:12px 0 0}
+.shop-book [data-saved-key]{display:flex;gap:12px;align-items:center;border-bottom:1px solid var(--line);padding:11px 0}
+.shop-book [data-saved-key]>div{display:grid;flex:1;min-width:0;gap:2px}
+.shop-book [data-saved-key] span{font-size:.9rem;color:#d2d2ca}
+.shop-book [data-action=saved-edit]{flex:none;min-width:44px}
+.shop-book a{font-size:.87rem;justify-self:start;text-decoration:none;padding:9px 0}
+.shop-book .saved-empty{font-size:.96rem;line-height:1.8;padding:18px 0}
+.shop-book p:last-child{margin-top:18px}
+.shop-editor [role=alert],.saved-reason{color:#e8bd8b;font-size:.85rem}
+@container(max-width:350px){.meal-tools{gap:10px}.meal-tools .button{font-size:.8rem}}

@@ -539,7 +539,9 @@ function showMeals() {
   displayedMeal=mealContext(i);
   const tabs=mealNames.map((meal,j)=>button(meal,'meal-tab','compact quiet'+(MealDiary.entry(j,day)?' meal-noted':''),
     'data-meal="'+j+'" aria-pressed="'+(j===i)+'"')).join('');
-  const intro=head(today?'今日饮食':'用餐记录','',today?button('饮食偏好','diet','quiet compact'):button('回到今天','meal-today','quiet compact'))+
+  const tools='<div class="meal-tools">'+button('常点店铺','saved-shops','quiet compact')+
+    (today?button('饮食偏好','diet','quiet compact'):button('回到今天','meal-today','quiet compact'))+'</div>';
+  const intro=head(today?'今日饮食':'用餐记录','',tools)+
     MealDiary.calendar(today && data.dietPrefs?.carbDays?.includes((new Date().getDay()+6)%7))+'<div class="tabs meal-tabs" aria-label="选择餐次">'+tabs+'</div>';
   const trained=today?trainingBeforeMeal(i):null;
   const guidance=trained?'<p class="meal-training">练后这餐 · '+escape(trained.name)+'已完成'+(trained.sets?' · '+escape(trained.sets)+' 组':'')+'</p>':'';
@@ -557,7 +559,7 @@ function showMeals() {
   const city=mealCities.includes(data.mealCity)?data.mealCity:'';
   const {partner,merchant}=mealShop(city,i,j);
   const cityButtons=mealCities.map(c=>button(c,'meal-city','compact quiet','data-city="'+c+'" aria-pressed="'+(city===c)+'"')).join('');
-  const order=merchant?'<small>'+escape(city||'未分城市')+' · '+(merchant===partner?'门店菜单':'我的店铺链接')+'</small><a class="button primary" data-shop-order href="'+escape(merchant.url)+'" target="_blank" rel="noopener noreferrer">去'+escape(merchant.name)+'点餐</a>':
+  const order=merchant?'<small>'+escape(city||'未分城市')+' · '+(merchant===partner?'门店菜单':'我的店铺链接')+' · '+escape(new URL(merchant.url).host)+'</small><a class="button primary" data-shop-order href="'+escape(merchant.url)+'" target="_blank" rel="noopener noreferrer">去'+escape(merchant.name)+'点餐</a>':
     (city?button('找附近外卖','meal-delivery','primary'):'');
   const [file,alt]=currentDish(i)||[];
   const image=file?'<img class="dish-photo" src="'+mediaSource(file)+'" alt="'+escape(alt)+'，搭配示意">':bowlSketch();
@@ -569,7 +571,7 @@ function showMeals() {
     '<strong>'+escape(proteinLabel(food))+'</strong>'+allergens+
     '<div class="actions" aria-label="用餐城市"><span>用餐城市</span>'+cityButtons+'</div>'+order+
     '<div class="meal-buttons">'+record+(city?button(merchant?'管理店铺链接':'添加常点店铺','merchant','quiet','data-food="'+key+'"'):'')+
-    '</div><small class="muted">分量和蛋白质按示例食材估算。实际配料、过敏原和价格请向门店确认。'+
+    (merchant&&city?button('找附近外卖','meal-delivery','quiet'):'')+'</div><small class="muted">分量和蛋白质按示例食材估算。实际配料、过敏原和价格请向门店确认。'+
     ' <a href="'+nutritionReference+'" target="_blank" rel="noopener noreferrer">营养数据来源</a></small></div></article>'+section;
 }
 function nativeCommunity() {
@@ -689,6 +691,116 @@ function updatePlanFields() {
   const cycle=dialog.querySelector('[name="mode"]').value==='推拉腿轮转';
   for (const field of dialog.querySelectorAll('[data-plan-fixed]')) field.hidden=cycle;
   for (const field of dialog.querySelectorAll('[data-plan-cycle]')) field.hidden=!cycle;
+}
+// Browsing a different city must not change the delivery preference.
+function shopDirectory(city, message=''){
+  if(!readMealState()){alertText('无法读取店铺，请检查浏览器存储。');return;}
+  if(!mealCities.includes(city))city=mealCities.includes(data.mealCity)?data.mealCity:mealCities[0];
+  const entries=SavedShops.entries({data,city,foods});
+  const tabs=mealCities.map(value=>button(value,'saved-city','quiet compact',
+    'data-value="'+escape(value)+'" aria-pressed="'+(city===value)+'"')).join('');
+  const preference=city===data.mealCity?'<small class="muted">当前用餐城市</small>':
+    button('设为用餐城市','saved-use','quiet compact');
+  let group=-2;
+  const rows=entries.map((item,n)=>{
+    const section=group===item.meal?'':'<h3>'+(mealNames[item.meal]||'已下架')+'</h3>';
+    group=item.meal;
+    const name=String(item.shop?.name||'未填写店名');
+    const destination=item.destination?'<a data-saved-order href="'+escape(item.destination)+
+      '" target="_blank" rel="noopener noreferrer" aria-label="打开'+escape(name)+'的点餐链接">'+
+      escape(new URL(item.destination).host)+' ↗</a>':'<small class="saved-reason">'+escape(item.reason)+'</small>';
+    return section+'<section data-saved-key="'+escape(item.key)+'" data-index="'+n+'"><div><strong>'+
+      escape(item.food?.name||'原餐品已下架')+'</strong><span>'+escape(name)+'</span>'+destination+'</div>'+
+      button(item.food?'编辑':'管理','saved-edit','quiet compact')+'</section>';
+  }).join('');
+  const empty='<p class="saved-empty">在'+escape(city)+'还没收藏过店铺。<br>从外卖 App 复制店铺或菜品的分享链接，就能把它存到对应的那一餐。</p>';
+  const add=entries.filter(item=>item.food).length<foods.flat().length?button('添加店铺','saved-add','quiet compact'):'';
+  openDialog('常点店铺','<div class="shop-book"><div class="shop-tabs">'+tabs+'</div>'+
+    '<div class="shop-tools">'+preference+add+'</div><p role="status">'+escape(message)+'</p>'+
+    (rows||empty)+'<p class="muted">链接只存在本机。下单前请向店家核对价格、配料和过敏原。</p></div>');
+  dialog.querySelector('.shop-book').snapshot={city,entries,preference:data.mealCity};
+  dialog.scrollTop=0;
+}
+window.addEventListener('storage',event=>{
+  if(event.key!==null&&event.key!==storageKey)return;
+  const book=dialog.open&&dialog.querySelector('.shop-book');
+  if(!book)return; // Editors retain their original values for the comparison at save time.
+  if(!readMealState()){
+    book.querySelectorAll('[data-saved-order]').forEach(link=>link.removeAttribute('href'));
+    book.querySelector('[role=status]').textContent='暂时无法读取店铺，请关闭后重试。';
+    return;
+  }
+  const {city,entries,preference}=book.snapshot;
+  const latest=SavedShops.entries({data,city,foods});
+  if(preference===data.mealCity&&JSON.stringify(entries)===JSON.stringify(latest)&&
+    !book.querySelector('[data-saved-order]:not([href])'))return;
+  const top=dialog.scrollTop;
+  shopDirectory(city,'其他页面更新了店铺或饮食偏好，请核对。');
+  dialog.scrollTop=top;
+});
+function shopEditor({city,entries},item){
+  const options=item?[]:foods.flatMap((list,i)=>list.map((food,j)=>({key:i+'-'+j,name:mealNames[i]+' · '+food.name})))
+    .filter(option=>!entries.some(saved=>saved.key===option.key));
+  const dish=item?'<strong>'+escape(item.food?.name||'原餐品已下架')+'</strong>':
+    '<label>餐品<select name="food" required>'+options.map(o=>'<option value="'+o.key+'">'+escape(o.name)+'</option>').join('')+'</select></label>';
+  const remove=item?button('移除链接','saved-remove','quiet compact'):'';
+  const back=button('返回店铺','saved-back','quiet compact');
+  const details=item&&!item.food?'<p>'+escape(item.shop?.name||'未填写店名')+' · 这道菜已从菜单移除。</p>':
+    '<label>门店名称<input name="name" maxlength="60" required value="'+escape(item?.shop?.name||'')+'" placeholder="含分店名"></label>'+
+    '<label>外卖分享文案或点餐链接<textarea name="url" rows="3" required placeholder="粘贴门店或菜品分享文字">'+escape(item?.shop?.url||'')+
+    '</textarea></label><small id="shop-link-preview" role="status"></small>';
+  const content=dish+details+'<p class="saved-reason" role="alert"></p>';
+  openDialog(escape(city)+' · '+(item?'编辑店铺':'添加店铺'),'<div class="shop-editor">'+
+    (item&&!item.food?content:form('saved-shop',content,'保存店铺'))+'<div class="shop-tools">'+back+remove+'</div></div>');
+  dialog.querySelector('.shop-editor').snapshot={city,item};
+  const field=dialog.querySelector('[name=url]');
+  if(field){field.addEventListener('input',showShopLinkPreview);showShopLinkPreview();}
+  dialog.scrollTop=0;
+}
+function writeSavedShop(source){
+  const editor=dialog.querySelector('.shop-editor');
+  const {city,item}=editor.snapshot;
+  const error=message=>{editor.querySelector('[role=alert]').textContent=message;};
+  let shop=null;
+  if(source){
+    const name=String(source.get('name')||'').trim(), url=sharedShopURL(String(source.get('url')||''));
+    if(!name||name.length>60||!url)return error('请填写店名，并保留一个完整的 HTTPS 链接。');
+    shop={name,url:url.href};
+  }else if(!item||!confirm('移除'+city+'的这条店铺链接？用餐记录会保留。'))return;
+  if(!readMealState())return error('无法读取最新记录，暂未修改。');
+  const key=item?item.key:source.get('food');
+  const next=SavedShops.replace({data,city,key,before:item?item.shop:null,shop,foods});
+  if(!next)return error('店铺已更改，请返回店铺核对最新记录。');
+  if(!persist(next,{archive:false}))return error('保存失败，请检查浏览器存储。');
+  render();
+  shopDirectory(city,shop?'已保存店铺':'已移除链接');
+}
+function handleSavedShop(action,trigger){
+  if(action==='saved-shops')return shopDirectory();
+  if(action==='saved-back')return shopDirectory(dialog.querySelector('.shop-editor').snapshot.city);
+  if(action==='saved-remove')return writeSavedShop(null);
+  const snapshot=dialog.querySelector('.shop-book').snapshot;
+  if(action==='saved-city')return shopDirectory(trigger.dataset.value);
+  if(action==='saved-use'){
+    if(readMealState()&&persist({...data,mealCity:snapshot.city},{archive:false})){
+      render();
+      shopDirectory(snapshot.city,'已设为用餐城市');
+    }else dialog.querySelector('.shop-book [role=status]').textContent='暂时无法更改用餐城市。';
+  }
+  if(action==='saved-add')shopEditor(snapshot,null);
+  if(action==='saved-edit')shopEditor(snapshot,snapshot.entries[trigger.closest('[data-index]').dataset.index]);
+}
+function confirmDirectoryLink(event){
+  const link=event.target.closest('[data-saved-order]');
+  if(!link)return;
+  const {city,entries}=link.closest('.shop-book').snapshot;
+  const item=entries[link.closest('[data-index]').dataset.index];
+  const current=readMealState()&&SavedShops.entries({data,city,foods}).find(entry=>entry.key===item.key);
+  if(!current||current.destination!==link.href||current.shop?.name!==item.shop?.name){
+    event.preventDefault();
+    link.removeAttribute('href');
+    shopDirectory(city,'店铺或饮食偏好有变动，请重新核对。');
+  }
 }
 function merchantDialog(preselect){
   const choices=foods.flatMap((options,i)=>options.map((food,j)=>[i+'-'+j,mealNames[i]+' · '+escape(food.name)]));
@@ -830,6 +942,7 @@ async function compressImage(file) {
   } finally { bitmap.close(); }
 }
 function confirmShopLink(event){
+  confirmDirectoryLink(event);
   if(event.target.closest('[data-shop-order]') && !checkMealContext())event.preventDefault();
 }
 document.addEventListener('auxclick',confirmShopLink);
@@ -839,6 +952,7 @@ document.addEventListener('click',event=>{
   if(!trigger) return;
   const {action}=trigger.dataset;
   const i=Number(trigger.dataset.meal);
+  if(action.startsWith('saved-')){handleSavedShop(action,trigger);return;}
   if(action==='meal-tab'){mealPicked=true;selectedMeal=i;render();return;}
   if(action==='meal-today'){MealDiary.selectToday();mealPicked=false;selectedMeal=nextMealSlot();render();return;}
   if(page()==='meals' && ['meal-delivery','swap','merchant','meal-city'].includes(action) && !checkMealContext())return;
@@ -967,6 +1081,7 @@ document.addEventListener('submit',async event=>{
     commit({...data,nickname},'昵称已保存');
     return;
   }
+  if(kind==='saved-shop'){writeSavedShop(source);return;}
   if(kind==='merchant'){
     const url=sharedShopURL(String(source.get('url')||''));
     const name=String(source.get('name')).trim();
