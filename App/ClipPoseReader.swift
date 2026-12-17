@@ -375,6 +375,7 @@ struct ClipPoseReader {
         if usesBench || usesPulldown || usesLegPress {
             return try await analyzeFixedStation(seed: seed, index: index, duration: duration, trace: trace, progress: progress)
         }
+        var identity = TrainingAppearance.ClipContinuity(person: person, image: seed.image)
         var movement = BilateralMovementTrack()
         movement.add(left: angle(person, side: .left, image: seed.image),
                      right: angle(person, side: .right, image: seed.image), at: seed.time)
@@ -434,6 +435,13 @@ struct ClipPoseReader {
                 if next.people.isEmpty { stopReason = .personMissing }
                 else if (tracked?.confidence ?? 0) < 0.6 { stopReason = .weakTrack }
                 else { stopReason = .uncertainMatch }
+                break
+            }
+            // A positive tracking match is still unsafe if a different
+            // wearer has stepped into the same spot. Never add this sample
+            // (or retry past it) before the user can check the interruption.
+            if identity.conflicts(from: previous, selected: previousIndex, to: next, candidate: match) {
+                stopReason = .uncertainMatch
                 break
             }
             let target = next.people[match]

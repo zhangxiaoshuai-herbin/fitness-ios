@@ -133,6 +133,66 @@ final class TrainingAppearanceTests: XCTestCase {
         XCTAssertEqual(cue.match(in: side), 0)
     }
 
+    func testTrackingChecksTheSelectedShirtEvenWhenKneesAndContrastAreMissing() throws {
+        let dark = try scene([(0.5, black, black)], knees: false)
+        XCTAssertNil(TrainingAppearance(frame: dark, person: 0))
+        var check = TrainingAppearance.ClipContinuity(person: dark.people[0], image: dark.image)
+        let changedLight = try scene([(0.51, (54, 56, 62), black)], knees: false, head: red)
+        XCTAssertFalse(check.conflicts(from: dark, selected: 0, to: changedLight, candidate: 0))
+        let substitute = try scene([(0.51, blue, black)], knees: false)
+        let tracked = changedLight.people[0].box
+        XCTAssertEqual(changedLight.association.successor(of: 0, in: substitute.association, tracked: tracked), 0)
+        XCTAssertTrue(check.conflicts(from: changedLight, selected: 0, to: substitute, candidate: 0))
+        let bright = try scene([(0.51, (225, 225, 225), black)])
+        XCTAssertTrue(check.conflicts(from: changedLight, selected: 0, to: bright, candidate: 0))
+        // The next manually selected segment starts with a clean reference.
+        var resumed = TrainingAppearance.ClipContinuity(person: substitute.people[0], image: substitute.image)
+        XCTAssertFalse(resumed.conflicts(from: substitute, selected: 0, to: substitute, candidate: 0))
+    }
+
+    func testTrackingRejectsAReversedTorsoInTheSameBoxAndSameOutfit() throws {
+        let first = try scene([(0.5, blue, black)], lying: true)
+        let original = first.people[0]
+        var swapped = original.joints
+        swapped[.leftShoulder] = original.joints[.leftHip]
+        swapped[.rightShoulder] = original.joints[.rightHip]
+        swapped[.leftHip] = original.joints[.leftShoulder]
+        swapped[.rightHip] = original.joints[.rightShoulder]
+        let other = PosePerson(joints: swapped, torso: original.torso, box: original.box)
+        let next = PoseFrame(image: first.image, people: [other], time: 0.21)
+        XCTAssertEqual(first.association.successor(of: 0, in: next.association, tracked: original.box), 0)
+        XCTAssertTrue(TrainingAppearance.didReverse(original, in: first.image, other, in: next.image))
+        var check = TrainingAppearance.ClipContinuity(person: original, image: first.image)
+        XCTAssertTrue(check.conflicts(from: first, selected: 0, to: next, candidate: 0))
+    }
+
+    func testNearbyBystanderMissingForOneSampleCannotInheritTheTrack() throws {
+        let base = try scene([(0.40, blue, black), (0.56, blue, black)])
+        let alone = try scene([(0.41, blue, black)])
+        let closer = try scene([(0.47, blue, black)])
+        XCTAssertEqual(alone.association.successor(of: 0, in: closer.association, tracked: closer.people[0].box), 0)
+        for selected in [0, 1] {
+            let first = PoseFrame(image: base.image, people: selected == 0 ? base.people : Array(base.people.reversed()), time: 0)
+            XCTAssertEqual(first.association.successor(of: selected, in: alone.association, tracked: alone.people[0].box), 0)
+            var check = TrainingAppearance.ClipContinuity(person: first.people[selected], image: first.image)
+            XCTAssertFalse(check.conflicts(from: first, selected: selected, to: alone, candidate: 0))
+            var steady = check
+            XCTAssertTrue(check.conflicts(from: alone, selected: 0, to: closer, candidate: 0))
+            XCTAssertFalse(steady.conflicts(from: alone, selected: 0, to: alone, candidate: 0))
+            XCTAssertFalse(steady.conflicts(from: alone, selected: 0, to: closer, candidate: 0))
+        }
+    }
+
+    func testTrackingKeepsTheSeedColorAcrossSlowDriftAndReorderedSubjects() throws {
+        let seed = try scene([(0.25, blue, black), (0.75, red, black)])
+        let lifted = try scene([(0.26, (86, 144, 242), black), (0.74, red, black)])
+        let flipped = PoseFrame(image: lifted.image, people: Array(lifted.people.reversed()), time: 0.125)
+        var check = TrainingAppearance.ClipContinuity(person: seed.people[0], image: seed.image)
+        XCTAssertFalse(check.conflicts(from: seed, selected: 0, to: flipped, candidate: 1))
+        let changed = try scene([(0.25, (131, 189, 255), black), (0.75, red, black)])
+        XCTAssertTrue(check.conflicts(from: flipped, selected: 1, to: changed, candidate: 0))
+    }
+
     func testPhotoConfirmationRejectsRepeatedFramesDropoutsAndChangesOfWearer() throws {
         let first = try scene([(0.25, blue, black), (0.75, red, black)])
         let photo = try XCTUnwrap(TrainingAppearance(frame: first, person: 0))

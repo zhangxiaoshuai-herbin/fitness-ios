@@ -145,7 +145,8 @@ actor ClipPreviewReader {
         guard frame.people.indices.contains(index), frame.association.isDistinct(index),
               check.time >= requested - 1.0 / 600,
               FrameContinuity.check(previous: frame.time, requested: requested, actual: check.time) == .advance,
-              let other = photo.match(in: check), check.association.isDistinct(other)
+              let other = photo.match(in: check), check.association.isDistinct(other),
+              !TrainingAppearance.didReverse(frame.people[index], in: frame.image, check.people[other], in: check.image)
         else { return false }
         return frame.people[index].torso.uniqueMatch(in: check.association.torsos) == other &&
             check.people[other].torso.uniqueMatch(in: frame.association.torsos) == index

@@ -64,34 +64,105 @@ struct TrainingAppearance: Equatable, Sendable {
         return results
     }
 
+    private typealias Joint = VNHumanBodyPoseObservation.JointName
+
+    private static func point(_ name: Joint, on person: PosePerson) -> CGPoint? {
+        guard let joint = person.joints[name], joint.confidence >= 0.4,
+              (0...1).contains(joint.location.x), (0...1).contains(joint.location.y) else { return nil }
+        return CGPoint(x: joint.location.x, y: 1 - joint.location.y)
+    }
+
+    private struct Torso {
+        let neck: CGPoint
+        let waist: CGPoint
+
+        init?(_ person: PosePerson) {
+            let sides: [(Joint, Joint)] = [(.leftShoulder, .leftHip), (.rightShoulder, .rightHip)]
+            var upper: [CGPoint] = [], lower: [CGPoint] = []
+            for (shoulder, hip) in sides {
+                guard let s = TrainingAppearance.point(shoulder, on: person),
+                      let h = TrainingAppearance.point(hip, on: person) else { continue }
+                upper.append(s)
+                lower.append(h)
+            }
+            func middle(_ points: [CGPoint]) -> CGPoint? {
+                guard let a = points.first, let b = points.last else { return nil }
+                return CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+            }
+            guard let a = middle(upper), let b = middle(lower) else { return nil }
+            neck = a
+            waist = b
+        }
+
+        func shirt(in pixels: Pixels) -> Color? {
+            Color.median(pixels.strip(pixels.location(neck), pixels.location(waist),
+                                      start: 0.20, end: 0.66, minimum: 18))
+        }
+
+        func direction(in image: CGImage) -> CGPoint? {
+            let dx = (waist.x - neck.x) * CGFloat(image.width)
+            let dy = (waist.y - neck.y) * CGFloat(image.height)
+            guard hypot(dx, dy) >= 18 else { return nil }
+            return CGPoint(x: dx, y: dy)
+        }
+    }
+
+    // Compare adjacent observations within a clip, never the angle of a
+    // standing training photo against a prone or seated exercise.
+    static func didReverse(_ first: PosePerson, in image: CGImage, _ second: PosePerson, in next: CGImage) -> Bool {
+        guard let a = Torso(first)?.direction(in: image), let b = Torso(second)?.direction(in: next)
+        else { return false }
+        return a.x * b.x + a.y * b.y < 0
+    }
+
+    /// Negative evidence only, after optical tracking and the two-way torso
+    /// match have succeeded. Created afresh for each user-selected segment.
+    struct ClipContinuity {
+        private let originalShirt: Color?
+        private var missing: [TorsoLocation] = []
+
+        init(person: PosePerson, image: CGImage) {
+            originalShirt = Pixels(image).flatMap { Torso(person)?.shirt(in: $0) }
+        }
+
+        mutating func conflicts(from previous: PoseFrame, selected: Int, to current: PoseFrame, candidate: Int) -> Bool {
+            guard previous.people.indices.contains(selected), current.people.indices.contains(candidate)
+            else { return true }
+            let person = current.people[candidate]
+            if missing.contains(where: { $0.uniqueMatch(in: [person.torso]) != nil }) { return true }
+            if TrainingAppearance.didReverse(previous.people[selected], in: previous.image, person, in: current.image) {
+                return true
+            }
+            // A partially hidden knee or low contrast can invalidate an
+            // enrollment photo without contradicting an ongoing movement.
+            // Never learn a new shirt from a later, possibly occluded frame.
+            if let originalShirt, let torso = Torso(person), let pixels = Pixels(current.image),
+               let shirt = torso.shirt(in: pixels),
+               originalShirt.chromaChange(shirt) > 38 || abs(originalShirt.light - shirt.light) > 72 {
+                return true
+            }
+            // One missed detection must not erase a nearby bystander. A
+            // farther lifter in a separate lane expires after one more check.
+            let candidates = current.people.map(\.torso)
+            missing = previous.people.indices.compactMap { i in
+                guard i != selected else { return nil }
+                let other = previous.people[i].torso
+                return other.uniqueMatch(in: candidates) == nil ? other : nil
+            }
+            return false
+        }
+    }
+
     private init?(pixels: Pixels, person: PosePerson) {
-        typealias Joint = VNHumanBodyPoseObservation.JointName
-        func point(_ name: Joint) -> CGPoint? {
-            guard let joint = person.joints[name], joint.confidence >= 0.4,
-                  (0...1).contains(joint.location.x), (0...1).contains(joint.location.y) else { return nil }
-            return CGPoint(x: joint.location.x * CGFloat(pixels.width), y: (1 - joint.location.y) * CGFloat(pixels.height))
-        }
-        let sides: [(Joint, Joint, Joint)] = [(.leftShoulder, .leftHip, .leftKnee),
-                                             (.rightShoulder, .rightHip, .rightKnee)]
-        var shoulders: [CGPoint] = [], hips: [CGPoint] = []
+        guard let top = Torso(person)?.shirt(in: pixels) else { return nil }
+        let sides: [(Joint, Joint)] = [(.leftHip, .leftKnee), (.rightHip, .rightKnee)]
         var lower: [Color] = []
-        for (shoulder, hip, knee) in sides {
-            guard let h = point(hip) else { continue }
-            if let s = point(shoulder) {
-                shoulders.append(s)
-                hips.append(h)
-            }
-            if let k = point(knee) {
-                lower += pixels.strip(h, k, start: 0.14, end: 0.41, minimum: 12)
+        for (hip, knee) in sides {
+            if let h = Self.point(hip, on: person), let k = Self.point(knee, on: person) {
+                lower += pixels.strip(pixels.location(h), pixels.location(k), start: 0.14, end: 0.41, minimum: 12)
             }
         }
-        func middle(_ points: [CGPoint]) -> CGPoint? {
-            guard let a = points.first, let b = points.last else { return nil }
-            return CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
-        }
-        guard let neck = middle(shoulders), let waist = middle(hips),
-              let top = Color.median(pixels.strip(neck, waist, start: 0.20, end: 0.66, minimum: 18)),
-              let bottom = Color.median(lower),
+        guard let bottom = Color.median(lower),
               max(top.light, bottom.light) >= 45, min(top.light, bottom.light) <= 225,
               abs(top.light - bottom.light) >= 36 || top.chromaChange(bottom) >= 20 ||
                 (max(top.saturation, bottom.saturation) >= 22 && abs(top.light - bottom.light) >= 15)
@@ -143,6 +214,10 @@ struct TrainingAppearance: Equatable, Sendable {
             width = w
             height = h
             rgba = buffer
+        }
+
+        func location(_ point: CGPoint) -> CGPoint {
+            CGPoint(x: point.x * CGFloat(width), y: point.y * CGFloat(height))
         }
 
         // Follow the shoulder–hip and hip–knee axes, including a side-on or
