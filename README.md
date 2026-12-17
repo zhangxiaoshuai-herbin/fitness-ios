@@ -8,13 +8,17 @@ SwiftUI 原生工程，最低 iOS 17。采用暖黑背景、荧光绿重点操�
 - [网页版源码](web/)包含手机界面、社区和扫码工位服务。打开 `web/dist/index.html` 可预览本地界面。服务端构建与部署说明见 [Web README](web/README.md)。
 - [原生 iOS 源码](App/)使用仓库根目录的 [project.yml](project.yml) 生成 Xcode 工程，测试工作流见 [codemagic.yaml](codemagic.yaml)。
 
-在线体验仍为第 59 版。要试用新版「常点店铺」，请在本机打开 `web/dist/index.html`，进入「饮食」。第 59 版对应仓库提交 [98df8c9](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commit/98df8c9)，原生 iOS 更新见 [App 提交记录](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commits/main/App)。用手机浏览器打开上方体验链接即可试用网页版。
+在线体验仍为第 59 版。要试用新版「常点店铺」，请在本机打开 `web/dist/index.html`，进入「饮食」。新版拍摄需要相机权限，可在本机 `web/dist` 运行 `python -m http.server 8080 --bind 127.0.0.1`，然后打开 [本机预览](http://127.0.0.1:8080/)。第 59 版对应仓库提交 [98df8c9](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commit/98df8c9)，原生 iOS 更新见 [App 提交记录](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commits/main/App)。用手机浏览器打开上方体验链接即可试用网页版。
 
 首次使用网页版时，在「今天」点「帮我排课」，选每周可练日期、器械、时长和目标，再逐日预览和修改动作。已有安排可点「自己排课」。跳过设置也能直接开练。已有记录的用户从「计划 → 生成计划」进入。选填的身高和体重仅保存在当前浏览器，可在「我的 → 身体资料与高碳日」清除。
 
 网页版首页会随当天的安排和记录变化。休息日显示健身包上的猫。训练中可以查看当前动作和已记组数，点击「继续训练」接着记。练完后显示该次训练的组数、次数和计时，点击「查看训练报告」能回到对应记录。示例手记与用户发布的内容分开展示。
 
 ## 拍完这一组
+
+在训练中点「选择拍摄方式」，先核对动作名。用手机三脚架拍，杠铃背蹲、杠铃卧推、高位下拉、俯卧撑和腿举要匹配各自的器械或训练垫虚线。其余动作、按秒记录和自建动作默认仅录像。画面只显示四个虚线角时，先调平手机，试做一次并确认整个动作都能拍到。四角辅助取景不判断动作对错。扫码遇到其他器械的固定模板时，先确认是否要按工位动作保存。
+
+比如练徒手深蹲，拍完保留「徒手深蹲」原名，无须选择人物，也不会自动计次或记组。保存后显示本机原片的预览和时长。点画面回看，点「返回记组」可以继续填次数。若取不到预览图，仍可点开原片。网页版和 iPhone 的辅助方式不同。网页会检查两侧参照是否稳定，再由使用者确认取景。网页里的平板支撑和单臂哑铃划船也提供垫子和凳子的虚线，只用于摆位。
 
 拍摄或导入深蹲、卧推、高位下拉、俯卧撑后，保存成功会打开「点选自己」。手机三脚架在前台正常录完时先发出停机请求，点「再拍一组」才重新开机、对齐和确认。中断后恢复的旧录像不主动打开选人页。合作工位和自购设备收到的片段只关联本次保存的那一段。选择「仅保存录像」时保留原有的回看流程。
 
@@ -27,7 +31,7 @@ SwiftUI 原生工程，最低 iOS 17。采用暖黑背景、荧光绿重点操�
 
 ## iPhone 试用前还要做什么
 
-- **可先体验**　网页版能排课、记组、回看和手动核对录像。iPhone 的动作库有 520 项。深蹲、卧推、高位下拉和俯卧撑可在本机计次。另有正侧面斜轨腿举试用入口，结果需本人核对，不预填次数。
+- **可先体验**　网页版能排课、记组、回看和手动核对录像。iPhone 的动作库有 520 项。杠铃背蹲、杠铃卧推、高位下拉和俯卧撑可在本机计次。另有正侧面斜轨腿举试用入口，结果需本人核对，不预填次数。
 - **真机内测**　需用正式 Apple 开发者团队注册 App、配置签名并上传 TestFlight。文末有[配置步骤](#从-windows-准备-testflight)和[离线试练单](scripts/phone_trial.html)。免签归档和模拟器截图无法安装到 iPhone。
 - **试点验收**　先用手机三脚架，实测单人、旁人经过、遮挡、切后台和连续多段。优先核对跟错人、记录丢失、重复记组及报告打不开。分别记录训练报告和录像结果的等待时间。
 - **公开推广前**　确认隐私、支持和备案信息，落实社区审核与申诉处理。扫码工位目前是浏览器试点，专用相机需联调。哈尔滨和北京尚无预置合作门店，用户可自己保存外卖店铺链接。
@@ -71,7 +75,11 @@ SwiftUI 原生工程，最低 iOS 17。采用暖黑背景、荧光绿重点操�
 
 录像处理速度见[同一帧的姿态与身份检查](#同一帧的姿态与身份检查)。训练结束即可先查看手工记录的组数、次数和重量，录像结果随后更新。iPhone 上的处理耗时、稳定性和遮挡表现仍待真机核对。
 
-[第 68 版 iPhone 模拟器测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49991532566)共 223 项单元测试，208 项通过、15 项依赖姿态模型的测试跳过。21 项界面测试都在第一次运行通过。新用例覆盖三餐记完后进入常点店铺、浏览另一座城市、按忌口隐藏点餐入口、删除和重启核对。使用的是模拟器示例门店，未连接商家。模拟器仍有 `usesCPUOnly` 弃用警告。
+[第 69 版 Mac 录像和回看测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/50002062699)在 Apple 芯片上通过 43 项。腿举屈膝时，髋部有时被膝盖挡住。原来在 [第 2.375 秒停下的片段](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49997855958)现在会在原裁切位置多试一个倾角。需要同帧和上一帧的肩、髋对应，当前腿部清晰，座位、上衣和全画面人物检查通过。没有沿用上一帧的角度。该样本从 0.25 秒跟到 4.25 秒，记录 1 次。另一个遮挡样本最后确认到 1.375 秒，没有计次。近景样本仍需手动核对。测试范围只覆盖这批样片。
+
+[第 69 版 iPhone 模拟器测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/50004280001)共 238 项单元测试，223 项通过、15 项依赖姿态模型的测试跳过。22 项界面测试都在第一次运行通过。用预录的杠铃样片代替手机相机输出，检查「徒手深蹲」是否保留名称、显示预览、打开回看和返回记组。结束训练后确认报告显示 1 段仅回看，未出现自动计次。分段慢放使用单独的预设动作时间和实拍录像检查循环。模拟器仍有 `usesCPUOnly` 弃用警告。
+
+[第 68 版 iPhone 模拟器测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49991532566)还覆盖三餐记完后进入常点店铺、浏览另一座城市、按忌口隐藏点餐入口、删除和重启核对。用的是模拟器示例门店，未连接商家。
 
 <details>
 <summary>模拟器跳过的 15 项录像测试</summary>
@@ -97,11 +105,11 @@ SwiftUI 原生工程，最低 iOS 17。采用暖黑背景、荧光绿重点操�
 
 本次界面测试在模拟器用实拍样片代替相机输出，连续保存两段，再从自购设备入口导入一段。取消手工核对并跳过选人后，重启看到 3 段录像，结束训练后显示「3 段待选人」。模拟器未能启动人体姿态模型，截图保留了对应提示。真实相机停机、传感器重新对齐、扫码传输和现场跟踪仍待真机验证。
 
-[第 68 版 iPhoneOS 免签归档](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49991532742)通过了发布包检查，未见 Swift 编译警告，包内不含测试视频。尚未签名或上传 TestFlight。
+[第 69 版 iPhoneOS 免签归档](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/50004374490)通过了发布包检查，未见 Swift 编译警告，包内不含测试视频。尚未签名或上传 TestFlight。
 
 ## 在 Windows 查看模拟器截图
 
-从 [第 68 版 iPhone 测试结果，含 30 个界面](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49991532566)的 Artifacts 下载 `Fitness-xcresult.zip`，放到仓库根目录。结果保留 7 天，过期后可在 [GitHub Actions](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/workflows/xcode-tests.yml) 选择 iPhone 范围重新运行。在 PowerShell 运行以下命令即可生成单文件预览。用 Python 3.14 可跳过安装依赖的一行。
+从 [第 69 版 iPhone 测试结果，含 32 个界面](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/50004280001)的 Artifacts 下载 `Fitness-xcresult.zip`，放到仓库根目录。结果保留 7 天，过期后可在 [GitHub Actions](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/workflows/xcode-tests.yml) 选择 iPhone 范围重新运行。在 PowerShell 运行以下命令即可生成单文件预览。用 Python 3.14 可跳过安装依赖的一行。
 
 ```powershell
 python -m pip install zstandard
@@ -150,6 +158,8 @@ python -B -X utf8 scripts/preview_screens.py Fitness-xcresult.zip iPhone.html
 ### 逐次节奏与回看
 
 训练报告中点「逐次慢放」，可以逐次循环回放，速度可选 0.25 倍、0.5 倍或原速。每次用时从动作前最后一次观测到伸展算到回位，包含动作底部的停留，排除两次动作间站定休息的时间。最长和最短用时相差至少 0.5 秒时，默认选中最长的一次，方便对照。这条提示只用于选片，不评判动作是否标准。
+
+在「逐次慢放」里，点「到定格」看动作从开始到弯曲的这段，再点「定格到回位」看后半段，点「整次」恢复。仅当所有完整往返都有可核对的弯曲定格，而且每一段都至少 0.2 秒才显示分段。分界取自原片中的一帧，不一定恰好是转向时刻。两次对照中分段时长相差至少 0.5 秒时会标明差异，用来帮助选片。
 
 点「两次对照」后，横拍录像上下排列，竖拍录像左右排列。拖动进度条时，两张画面在都读到后一起更新，标注各自在原片里的秒数。例如进度为 25% 时，2 秒的动作走了 0.5 秒，3 秒的动作走了 0.75 秒。进度相同不代表动作处于相同阶段。点任一张画面可以单独循环慢放这一次。
 
@@ -242,6 +252,8 @@ python -B -X utf8 scripts/prepare_testflight.py
 
 ### 第一轮真机试练
 
+在[离线试练单](scripts/phone_trial.html)选择「徒手深蹲（仅录像）」。排查动作串名、误跳到选人、擅自记组和重启后录像丢失。这些回看记录单独统计，不会填进四个自动计次动作的覆盖表。有两次以上完整动作并正常打开报告时，另测「整次」「到定格」「定格到回位」切换和循环边界。没有可用定格时只出现整次回放是正常情况。
+
 下载 [离线试练单](scripts/phone_trial.html) 后用浏览器打开。打开「这轮试练 → 手机实拍」可以查看深蹲、卧推、高位下拉、俯卧撑在单人、旁人经过和交叉遮挡时的记录。多次实拍只增加同一格的段数，暂停与跟错人也会计入，不能据此判定通过。导入录像、工位、自购设备、开拍失败或没有跟踪结果的片段不计入这 12 种场景。记录涉及多个构建时，请先选择一个构建号。
 
 建议由同伴在另一台设备记时间，这样测试 iPhone 能持续留在前台。先实际数一遍，再看自动结果。单人、旁人经过和遮挡分开测，跟错人和主动中断分开记。测试用的是自愿参与者，反馈文字无需携带录像。
@@ -290,7 +302,9 @@ node worker/build.mjs
 node --test worker/community.test.mjs worker/station.test.mjs
 python tests/weekly_planner.py
 python tests/meal_diary.py
-node --test tests/saved_shops.js
+node --test tests/saved_shops.js tests/free_alignment.js
+python tests/general_capture.py
+python tests/observed_framing.py
 python tests/shop_directory.py
 python tests/workout_sets.py
 python tests/workout_rest.py
