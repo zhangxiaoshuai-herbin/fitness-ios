@@ -324,6 +324,7 @@ const FitnessWorkout = (() => {
       '<div class="actions workout-aux"><button type="button" class="button quiet compact" id="add-exercise">添加动作</button>'+
       '<button type="button" class="button quiet compact" id="import-clip">从相册导入</button>'+
       '<input type="file" id="workout-file" accept="video/mp4,video/quicktime,video/webm,video/x-m4v,.mov,.m4v" hidden></div></article>'+
+      (TrainingPhoto.hasReference(draft.id)?'<div class="workout-reference"><span>本次已拍照，下一组不用重拍</span><button type="button" id="workout-unlock">解除</button></div>':'')+
       '<div class="workout-actions actions"><button type="button" class="button quiet" id="workout-camera">拍摄这个动作</button>'+
       '<button type="submit" class="button primary">完成训练</button>'+
       '<button type="submit" class="button quiet" id="workout-video-only" formnovalidate hidden disabled>仅用录像完成</button></div></form><form id="next-set"></form>'+
@@ -550,6 +551,13 @@ const FitnessWorkout = (() => {
       FitnessClips.previewImport(file,owner,row.name,sameEntry,()=>{
         if(sameEntry()){refreshClips();mountClips();}
       });
+    };
+    const unlock=form.querySelector('#workout-unlock');
+    if(unlock)unlock.onclick=()=>{
+      if(!form.isConnected || !TrainingPhoto.hasReference(draft.id))return;
+      TrainingPhoto.release();
+      unlock.parentElement.remove();
+      alertText('已清除本次穿着信息，已保存的录像不变。');
     };
     const cameraButton=form.querySelector('#workout-camera');
     if(cameraButton)cameraButton.onclick=()=>{

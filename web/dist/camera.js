@@ -77,6 +77,7 @@ const FitnessCamera = (() => {
       '<p>打开摄像头，点「拍照锁定本人」。站到训练位置，让肩膀和膝盖都入镜。倒计时 5 秒后拍一张，确认绿框里是你。</p>'+
       '<p>上衣和裤子颜色分明时更容易辨认。换衣服后请重拍。黄框出现时，确认是你再继续。录像仍会拍到旁人，请先征得同意。</p>'+
       '<p>照片只在手机或电脑上处理，不保存原图。同一场训练可沿用穿着信息，解除或结束训练后清除。单独拍摄时，关掉相机即清除。</p>'+
+      '<p>关联训练后，开录第一秒仍能跟上你时，会把绿框位置和时间随这段录像保存在本机。回看时只提示位置，仍需你确认。删除录像时一起清除。</p>'+
       '<a href="training-photo-notices.txt" rel="noopener" target="_blank">识别组件和许可</a></details>'+
       '<p class="muted">使用健身房工位时，请用系统相机扫描设备上的二维码。</p>'+FitnessStation.entrance()+'</aside></div>';
   }
@@ -150,6 +151,7 @@ const FitnessCamera = (() => {
     el('camera-stop').hidden = !recording;
     el('capture-label').textContent = recording?'● 录像中':stream?'实时取景':'虚线示意';
     el('camera-viewport').classList.toggle('aligned', verdict.ready && !recording);
+    el('camera-viewport').classList.toggle('is-recording', recording);
     el('capture-progress').value = verdict.progress || 0;
     let message = template===free?'打开摄像头，先看看四角虚线内能否装下整个动作。':'打开摄像头，把器械边缘与虚线重合。';
     if (FitnessStation.invited()) message = '已扫描工位。确认连接后，设备才会传送画面。';
@@ -371,7 +373,8 @@ const FitnessCamera = (() => {
           local.message=(stopped?stopped+' ':'')+'正在保存本机录像，也可直接下载。';
           lastVideo=local;
           window.dispatchEvent(new Event('fitness-clip-ready'));
-          FitnessClips.save(clip,savedOwner,label,local.ext).then(id=>{
+          const opening=TrainingPhoto.takeHint?.(active,savedOwner);
+          FitnessClips.save(clip,savedOwner,label,local.ext,false,opening).then(id=>{
             local.id=id;
             local.message=(stopped?stopped+' ':'')+(savedOwner?'录像已保存到本次训练。':
               recordingOwner?'已录部分保存在「我的」本机录像库，未关联训练。':'录像已保存到「我的」本机录像库。');
@@ -389,6 +392,7 @@ const FitnessCamera = (() => {
         if (openPage()) { paintPoints();controls(); }
       };
       active.start(1000);
+      TrainingPhoto.beginRecording?.(active,recordingOwner);
       clearPreviewLimit();
       recorder=active;hint='';interruption='';
       limit=setTimeout(()=>{

@@ -99,6 +99,9 @@ def verify(page, origin, width):
     expect(q("#photo-overlay canvas")).to_have_count(0)
     expect(panel).to_have_attribute("data-matched", "yes", timeout=10000)
     expect(q(".photo-follow")).to_have_count(1)
+    assert "跟随中" in q("#camera-viewport").evaluate("node => getComputedStyle(node,'::after').content")
+    if os.getenv("FITNESS_PHOTO_PREVIEW"):
+        page.screenshot(path=str(Path(os.environ["FITNESS_PHOTO_PREVIEW"])/f"lock-{width}.png"))
     page.evaluate("setScene('squat-two-lanes')")
     expect(panel).to_have_attribute("data-matched", "no")
     expect(q(".photo-follow")).to_have_count(0)
@@ -138,12 +141,20 @@ def verify(page, origin, width):
     expect(panel).to_have_attribute("data-matched", "yes")
     q("#camera-back").click()
     expect(q("#workout-camera")).to_be_visible()
+    expect(q("#workout-unlock")).to_be_visible()
     q("#workout-camera").click()
     q("#camera-start").click()
     expect(panel).to_have_attribute("data-matched", "check", timeout=20000)
     q("#photo-verify").click()
     expect(panel).to_have_attribute("data-matched", "yes")
-    q("#photo-secondary").click()
+    if width == 402:
+        q("#camera-back").click()
+        q("#workout-unlock").click()
+        expect(q("#workout-unlock")).to_have_count(0)
+        q("#workout-camera").click()
+        q("#camera-start").click()
+    else:
+        q("#photo-secondary").click()
     expect(panel).to_have_attribute("data-mode", "idle")
     # Reopen inside the same workout. Explicit release must persist.
     q("#camera-start").click()

@@ -28,9 +28,19 @@ const FitnessClips=(()=>{
       tx.onabort=tx.onerror=()=>reject(tx.error || new Error('录像存储失败'));
     });
   }
-  async function save(blob,owner,label,ext,imported=false) {
+  function openingFields(owner,imported,hint){
+    if(!owner || owner==='standalone' || imported || hint?.owner!==owner || !hint.subjectHint)return {};
+    const {x,y,width,height}=hint.subjectHint;
+    const ms=hint.subjectHintMs;
+    if(![x,y,width,height].every(Number.isFinite) || x<0 || y<0 || width<=0 || height<=0 ||
+       x+width>1 || y+height>1 || !Number.isSafeInteger(ms) || ms<0 || ms>1000)return {};
+    // Only the original-image rectangle and offset live alongside this blob.
+    return {subjectHint:{x,y,width,height},subjectHintMs:ms};
+  }
+  async function save(blob,owner,label,ext,imported=false,hint=null) {
     const id=globalThis.crypto?.randomUUID?.() || Date.now()+'-'+Math.random().toString(36).slice(2);
-    await transact('readwrite',table=>table.add({id,owner:owner||'standalone',label,ext,blob,imported,time:Date.now()}));
+    const opening=openingFields(owner,imported,hint);
+    await transact('readwrite',table=>table.add({id,owner:owner||'standalone',label,ext,blob,imported,time:Date.now(),...opening}));
     return id;
   }
   function release() {
@@ -92,6 +102,49 @@ const FitnessClips=(()=>{
         if(visible()){status.textContent='未能保存录像，请确认本机空间和浏览器存储权限。';submit.disabled=false;}
       }
     };
+  }
+  // Show the confirmed location only on the original opening frame.
+  // A recording can outlive its workout. This is not a continuing identity.
+  function openingReview(row,video) {
+    const {subjectHint:box,subjectHintMs:ms}=openingFields(row.owner,row.imported,row);
+    if(!box)return;
+    const frame=element('div',null,'opening-review'),mark=element('i');
+    const button=element('button','核对开录时的位置','opening-jump');
+    mark.hidden=true;mark.setAttribute('aria-hidden','true');
+    button.type='button';button.disabled=video.readyState<1;
+    video.before(frame);frame.append(video,mark);frame.after(button);
+    let showing=false;
+    function hide(){
+      showing=false;mark.hidden=true;
+      button.textContent='核对开录时的位置';
+      button.setAttribute('aria-pressed','false');
+    }
+    function paint(){
+      if(!showing || !video.isConnected || video.seeking || video.readyState<2)return;
+      if(!video.paused || Math.abs(video.currentTime-ms/1000)>.055){hide();return;}
+      const w=video.clientWidth,h=video.clientHeight,scale=Math.min(w/video.videoWidth,h/video.videoHeight);
+      const width=video.videoWidth*scale,height=video.videoHeight*scale;
+      if(!width || !height)return;
+      Object.assign(mark.style,{left:((w-width)/2+box.x*width)+'px',top:((h-height)/2+box.y*height)+'px',
+        width:box.width*width+'px',height:box.height*height+'px'});
+      mark.hidden=false;
+      button.textContent='只标出开录时的位置 · 收起';
+      button.setAttribute('aria-pressed','true');
+    }
+    button.onclick=()=>{
+      if(showing){hide();return;}
+      video.pause();showing=true;
+      try{video.currentTime=ms/1000;paint();}catch{hide();button.disabled=true;}
+    };
+    video.addEventListener('loadedmetadata',()=>{button.disabled=ms>video.duration*1000;});
+    video.addEventListener('error',()=>{hide();button.disabled=true;});
+    video.addEventListener('play',hide);
+    video.addEventListener('seeking',()=>{mark.hidden=true;});
+    video.addEventListener('seeked',paint);
+    video.addEventListener('loadeddata',paint);
+    const observer=new ResizeObserver(paint);
+    observer.observe(video);
+    dialog.addEventListener('close',()=>observer.disconnect(),{once:true});
   }
   function playbackTools(video,bounds=null){
     const tools=element('div',null,'clip-tools');
@@ -272,6 +325,7 @@ const FitnessClips=(()=>{
         video.style.cssText='width:100%;max-height:65vh;background:#000';
         dialog.append(video,playbackTools(video));
         if(review) review.open(row,video);
+        openingReview(row,video);
         dialog.addEventListener('close',()=>{video.pause();video.removeAttribute('src');video.load();},{once:true});
       };
       const download=element('a','下载','button quiet compact');download.href=url;download.download='训练录像-'+row.time+'.'+row.ext;

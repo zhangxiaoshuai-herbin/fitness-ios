@@ -5,6 +5,17 @@
 const TrainingPhoto = (() => {
   const el=id=>document.getElementById(id);
   let retained, session;
+  // A different recording, even on the same stream, cannot use this hint.
+  // Never retain the photo, clothing, pose landmarks or a person index here.
+  const openings=new WeakMap();
+  function beginRecording(recorder,owner){
+    if(owner && session?.owner===owner && session.input===recorder.stream)session.beginRecording(recorder);
+  }
+  function takeHint(recorder,owner){
+    const result=openings.get(recorder);
+    openings.delete(recorder);
+    return owner && result?.owner===owner ? result : null;
+  }
   function release() { retained=null; session?.close(); session=null; }
   function checkWorkout(id) {
     if((retained && id!==retained.owner) || (session?.owner && id!==session.owner))release();
@@ -23,11 +34,13 @@ const TrainingPhoto = (() => {
       input.getVideoTracks()[0]?.readyState==='live' && !input.getVideoTracks()[0]?.muted;
     const verify=el('photo-verify');
     let followed=false, confirmAgain=false;
+    let retry=null,lastSample=-Infinity,lastCount=0,opening=null;
     const busy=()=>['loading','counting','reading','confirm'].includes(mode);
     const status=text=>{if(hint.textContent!==text) hint.textContent=text;};
     function clearPicture(){
       if(still) { still.width=0; still.height=0; still=null; }
-      chosen=null; previous=null; layer.replaceChildren();
+      chosen=null; previous=null; retry=null; lastSample=-Infinity; lastCount=0; opening=null;
+      layer.replaceChildren();
       frame.classList.remove('photo-freeze');
     }
     function stop(){
@@ -97,7 +110,7 @@ const TrainingPhoto = (() => {
       const pick=(entry,button)=>{
         chosen=entry.cue;
         layer.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
-        status('绿框里是你吗？确认后只用本次穿着找你。');
+        status('绿框里是你吗？确认后按这身衣服找你。');
         buttons();
       };
       entries.forEach((entry,i)=>{
@@ -119,19 +132,70 @@ const TrainingPhoto = (() => {
       verify.hidden=recording;
       status(recording?'录像继续，先练完这组。停录后再核对黄框。':'跟踪中断过。请确认黄框里是你，再继续跟随。');
     }
-    function highlight(match,count){
+    // A tentative observation can only remove a box. A second unclear
+    // sample, a stale result, an empty frame or an extra person ends the
+    // attempt. Never extend a retry deadline with later evidence.
+    function adjacent(a,b){
+      return a && b && Math.hypot(a.x+a.width/2-b.x-b.width/2,
+        a.y+a.height/2-b.y-b.height/2)<Math.max(.055,.55*Math.min(a.height,b.height));
+    }
+    function continuous(a,b){
+      if(!adjacent(a,b))return false;
+      const ratio=(u,v)=>Math.min(u,v)/Math.max(u,v);
+      return Math.abs(a.x+a.width/2-b.x-b.width/2)<Math.min(.05,.35*Math.min(a.width,b.width)) &&
+        ratio(a.height,b.height)>.72 && ratio(a.width,b.width)>.58;
+    }
+    function beginRecording(recorder){
+      const start=performance.now();
+      opening=null;
+      if(recording || recorder.state!=='recording' || !alive() || mode!=='tracking' ||
+         !followed || confirmAgain || retry || row.dataset.matched!=='yes' || !previous ||
+         video.paused || video.readyState<2 || start-lastSample>370)return;
+      opening={recorder,start,box:previous,count:lastCount,time:video.currentTime,
+        width:video.videoWidth,height:video.videoHeight};
+    }
+    function noteOpening(match,count,stamp,now){
+      if(!opening)return;
+      const {recorder,start,box,time,width,height}=opening;
+      if(!recording || recorder.state!=='recording' || row.dataset.matched!=='yes' ||
+         confirmAgain || retry || now-start>1000 || now-stamp>370 ||
+         count!==opening.count || video.videoWidth!==width || video.videoHeight!==height ||
+         !continuous(box,match)){
+        opening=null;return;
+      }
+      // An in-flight preview from before start is never an opening frame.
+      if(stamp<=start || previousTime<=time)return;
+      const {x,y,width:w,height:h}=match;
+      openings.set(recorder,{owner,subjectHint:{x,y,width:w,height:h},subjectHintMs:Math.round(stamp-start)});
+      opening=null;
+    }
+    function highlight(match,count,uncertain,stamp){
       clearTimeout(expiry);
+      const wasGreen=row.dataset.matched==='yes', now=performance.now();
+      const recent=stamp>lastSample && stamp-lastSample<=370 && now-stamp<175;
+      const solo=lastCount===1;
+      lastSample=stamp;lastCount=count;
       layer.replaceChildren();
       const a=previous;previous=match;
       const position=match && fits(match);
-      // Require two separate, nearby samples. A stale track or a person who
-      // simply moved into an empty frame must never retain the green box.
-      const near=a && position && Math.hypot(a.x+a.width/2-match.x-match.width/2,
-        a.y+a.height/2-match.y-match.height/2)<Math.max(.055,.55*Math.min(a.height,match.height));
-      row.dataset.matched=near?'yes':'no';
-      if(!near && (followed || (count>1 && !match)))confirmAgain=true;
+      const near=position && adjacent(a,match);
+      let defer=false;
+      if(retry){
+        if(!confirmAgain && recent && now-retry.since<=420 && count===1 && position &&
+           continuous(retry.box,match)){
+          if(!retry.first){ retry.first=true;retry.box=match;defer=true; }
+          else retry=null;
+        }else{retry=null;confirmAgain=true;}
+      }else if(wasGreen && followed && !confirmAgain && recent && solo && !match &&
+              uncertain && fits(uncertain) && continuous(a,uncertain)){
+        retry={box:uncertain,since:stamp,first:false};defer=true;
+      }
+      row.dataset.matched=near && !defer?'yes':'no';
+      if(!defer && !near && (followed || (count>1 && !match)))confirmAgain=true;
       verify.hidden=true;
-      if(near){
+      if(defer){
+        status(recording?'正在核对位置，录像继续。':'正在核对位置…');
+      }else if(near){
         const box=document.createElement('i');
         box.className='photo-follow'+(confirmAgain?' photo-check':'');Object.assign(box.style,position);
         layer.append(box);
@@ -140,18 +204,20 @@ const TrainingPhoto = (() => {
           recheck();
         }else{
           followed=true;
-          status('绿框跟随穿着匹配的人。只辅助取景，原片会录到旁人。');
+          status(owner && !recording?'已跟随。开录时的框会随原片保存在本机，回看请核对。旁人也会入镜。':
+            '正在跟随绿框里的人。原片也会拍到旁人。');
         }
       }else{
         status(recording?'已暂停跟随，录像继续。先练完这组。':
           count>1?'暂时分不清，请和旁人站开一些。':'正在找你，请让上衣和大腿露出来。');
       }
+      noteOpening(match,count,stamp,now);
       expiry=setTimeout(()=>{
-        layer.replaceChildren();previous=null;row.dataset.matched='no';verify.hidden=true;
+        layer.replaceChildren();previous=null;retry=null;opening=null;row.dataset.matched='no';verify.hidden=true;
         if(followed)confirmAgain=true;
         status('画面不清楚，已暂停跟随。');
-      },1050);
-      next();
+      },defer?420:1050);
+      next(defer?48:205);
     }
     async function sample(freeze){
       if(!alive()){reset('画面中断，请重新拍照。');return;}
@@ -183,9 +249,10 @@ const TrainingPhoto = (() => {
           clearTimeout(deadline);requesting=false;
           if(data.failed){fail();return;}
           if(freeze) choose(data.options);
-          else highlight(performance.now()-stamp<900?data.match:null,data.count);
+          else highlight(performance.now()-stamp<900?data.match:null,data.count,data.retry,stamp);
         };
-        worker.postMessage({image,check:freeze?null:cue},[image]);
+        const allowRetry=!freeze && row.dataset.matched==='yes' && !confirmAgain && lastCount===1 && stamp-lastSample<=370;
+        worker.postMessage({image,check:freeze?null:cue,allowRetry},[image]);
       }catch{if(token===generation)fail();}
     }
     function prepare(saved){
@@ -193,6 +260,9 @@ const TrainingPhoto = (() => {
       if(!alive())return;
       mode='loading';buttons();refresh();
       status('正在打开本机识别，首次需下载约 16 MB。');
+      // On small phones a tap below the preview can leave the face and
+      // shoulders out of view. Keep the whole selection area on screen.
+      if(!saved)frame.scrollIntoView({block:'nearest',inline:'nearest'});
       const token=generation;
       try{
         if(!globalThis.OffscreenCanvas || !globalThis.createImageBitmap)throw Error();
@@ -233,12 +303,13 @@ const TrainingPhoto = (() => {
       if(recording)return;
       reset();
     };
-    status('5 秒后拍照。仅本机比对穿着，不存照片。首次下载约 16 MB。');
+    status(owner?'倒计时 5 秒，本次训练拍一次就够。只在本机比对穿着，不存照片。':'倒计时 5 秒。仅本机比对穿着，关闭相机后清除。');
     buttons();
-    session={input,owner,video,busy,close(){
+    session={input,owner,video,busy,beginRecording,close(){
       stop();row.hidden=true;primary.onclick=null;other.onclick=null;verify.onclick=null;status('');
     },record(value){
       if(recording===value)return;
+      if(!value)opening=null;
       recording=value;buttons();
       if(confirmAgain && row.dataset.matched==='check')recheck();
     }};
@@ -252,5 +323,6 @@ const TrainingPhoto = (() => {
   }
   window.addEventListener('pagehide',release);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)close();});
-  return {sync,close,release,checkWorkout,busy:()=>!!session?.busy()};
+  return {sync,close,release,checkWorkout,beginRecording,takeHint,
+    hasReference:id=>!!id && retained?.owner===id,busy:()=>!!session?.busy()};
 })();

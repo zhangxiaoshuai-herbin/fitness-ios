@@ -127,5 +127,41 @@ globalThis.OutfitMatcher = (() => {
     return {shirt: chosen.shirt.slice(), shorts: chosen.shorts.slice()};
   }
 
-  return {people, reference, match};
+  // Additional evidence for a single uncertain observation during an
+  // already-confirmed movement. This never authorizes a selection or match.
+  function reconsider(ref, candidates, poses, aspect){
+    if(!usable(ref) || !Array.isArray(candidates) || !Array.isArray(poses) ||
+       poses.length!==candidates.length || poses.some(p=>!Array.isArray(p) || p.length!==33) ||
+       !Number.isFinite(aspect) || aspect<=0)return null;
+    const [a,b]=candidates;
+    const delta=p=>rgb(p?.shirt) && rgb(p.shorts) ? distance(ref,p) : Infinity;
+    if(candidates.length===1){
+      if(![11,12,23,24].every(i=>point(poses[0][i])))return null;
+      if(!usable(a) && delta(a)<=.55)return {box:a.box};
+      return delta(a)<=1.12 ? {box:a.box,flip:true} : null;
+    }
+    if(candidates.length!==2 || Math.max(delta(a),delta(b))>1.25 ||
+       Math.min(delta(a),delta(b))>1)return null;
+    // Reject separated people, even if the second pose is partially hidden.
+    const u=a.box,v=b.box,scale=Math.max(u.height,v.height);
+    if(!(scale>.1) || Math.min(u.height,v.height)/scale<.75)return null;
+    const w=Math.min(u.x+u.width,v.x+v.width)-Math.max(u.x,v.x);
+    const h=Math.min(u.y+u.height,v.y+v.height)-Math.max(u.y,v.y);
+    if(w<=0 || h<=0 || w*h<.8*Math.min(u.width*u.height,v.width*v.height))return null;
+    function same(i){
+      const p=poses[0][i],q=poses[1][i];
+      return point(p) && point(q) && Math.hypot((p.x-q.x)*aspect,p.y-q.y)<.2*scale;
+    }
+    if([11,12,13,14,15,16].filter(same).length<3 ||
+       [23,24,25,26,27,28].filter(same).length<4)return null;
+    return {box:u.height>=v.height?u:v,flip:true};
+  }
+  function verifyFlip(ref, others, box){
+    if(!Array.isArray(others) || !box || others.length!==1 || match(ref,others)!==0 || distance(ref,others[0])>.7)return false;
+    const b=others[0].box;
+    return Math.abs(1-b.x-b.width/2-box.x-box.width/2)<.045 &&
+      Math.abs(b.y+b.height/2-box.y-box.height/2)<.06 &&
+      Math.min(b.height,box.height)>.72*Math.max(b.height,box.height);
+  }
+  return {people, reference, match, reconsider, verifyFlip};
 })();

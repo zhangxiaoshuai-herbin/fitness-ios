@@ -527,6 +527,24 @@ body[data-screen=camera] .page-head .muted,.camera-grid h3{overflow-wrap:anywher
 #photo-overlay i.photo-follow{pointer-events:none}
 #photo-overlay button:disabled,#photo-overlay i.photo-check{border-color:#ffbe63;border-style:dashed}
 .photo-clock{display:grid;place-items:center;position:absolute;inset:0;margin:auto;width:76px;height:76px;color:var(--lime);background:#10140fbb;border-radius:50%;font:bold 2.75rem/1 system-ui;font-variant-numeric:tabular-nums}
+.workout-reference{display:flex;gap:10px;align-items:center;justify-content:space-between;color:var(--muted);font-size:.88rem;line-height:1.4}
+.workout-reference button{min-height:44px;padding:0 5px;background:none;border:0;color:var(--lime);white-space:nowrap}
+#camera-viewport{scroll-margin-block:10px}
+.capture-frame:has(+ #training-photo:not([hidden])[data-matched])::after{
+  position:absolute;top:8px;right:8px;z-index:4;
+  padding:4px 10px;border-radius:15px;pointer-events:none;background:#11150fe0;
+  color:#fff;font-size:.77rem;font-weight:650;white-space:nowrap;content:"正在找你"
+}
+.capture-frame:not(.is-recording):has(+ #training-photo:not([hidden])[data-matched]) .capture-label,
+.capture-frame.is-recording:has(+ #training-photo:not([hidden])[data-matched]) .angle-tag{visibility:hidden}
+.capture-frame.is-recording:has(+ #training-photo:not([hidden])[data-matched])::after{left:8px;right:auto}
+.capture-frame.is-recording .capture-label{color:#ff9f96}
+.opening-review{position:relative;line-height:0}
+.opening-review video{display:block;object-fit:contain}
+.opening-review i{position:absolute;pointer-events:none;border:2px solid var(--lime);border-radius:6px;box-shadow:0 0 0 1px #141912a0}
+.opening-jump{font:inherit;font-size:.88rem;background:transparent;min-height:44px;padding:4px 0;border:0;color:var(--lime);text-align:left}
+.capture-frame:has(+ #training-photo:not([hidden])[data-matched=yes])::after{content:"●  跟随中";color:var(--lime)}
+.capture-frame:has(+ #training-photo:not([hidden])[data-matched=check])::after{content:"待核对";color:#ffce85}
 #training-photo{margin:12px 0 8px;border-bottom:1px solid var(--line);padding-bottom:10px}
 #training-photo[hidden],#training-photo button[hidden]{display:none}
 .photo-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
