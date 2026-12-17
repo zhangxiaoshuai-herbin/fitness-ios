@@ -204,7 +204,7 @@ struct ClipPoseReader {
         // observations from the bench fixture only in the isolated UI test.
         // RecordedMotionTests exercises the actual Vision requests on macOS.
         let env = ProcessInfo.processInfo.environment
-        if usesKnee, !usesLegPress, time < 0.10, env["FITNESS_UI_TEST_PHOTO"] == "1",
+        if usesKnee, !usesLegPress, time < 0.30, env["FITNESS_UI_TEST_PHOTO"] == "1",
            env["FITNESS_UI_TEST_CAPTURE_SAVE"] == "1",
            let token = env["FITNESS_UI_TEST_ID"], let id = UUID(uuidString: token),
            let url = (generator.asset as? AVURLAsset)?.url,

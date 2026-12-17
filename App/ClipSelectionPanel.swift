@@ -437,7 +437,7 @@ struct ClipSelectionPanel: View {
             guard !Task.isCancelled, pending == request else { return }
             let lock = reference
             let match: Int?
-            if let lock { match = await reader.matchedPerson(lock.appearance, in: frame, usable: valid) }
+            if let lock { match = await reader.confirmedPerson(lock.appearance, in: frame, usable: valid) }
             else { match = nil }
             guard !Task.isCancelled, pending == request else { return }
             usable = valid

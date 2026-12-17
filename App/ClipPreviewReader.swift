@@ -108,6 +108,34 @@ actor ClipPreviewReader {
         return index
     }
 
+    // A single-frame pose dropout can make two similar outfits look unique.
+    // Decode a second still only for a plausible first match. Keep the original
+    // frame and its index for the picker, regardless of detection order later.
+    private static let confirmationInterval = 0.20
+
+    func confirmedPerson(_ photo: TrainingAppearance, in frame: PoseFrame, usable: Set<Int>) async -> Int? {
+        guard let index = matchedPerson(photo, in: frame, usable: usable),
+              frame.time.isFinite, frame.time >= 0,
+              let check = try? await reader.frame(frame.time + Self.confirmationInterval),
+              !Task.isCancelled, Self.corroborates(photo, index: index, in: frame, with: check)
+        else { return nil }
+        return index
+    }
+
+    // The first frame already passed matchedPerson. A second vote must come
+    // from a different sample and exactly one plausible trajectory both ways.
+    static func corroborates(_ photo: TrainingAppearance, index: Int, in frame: PoseFrame,
+                             with check: PoseFrame) -> Bool {
+        let requested = frame.time + confirmationInterval
+        guard frame.people.indices.contains(index), frame.association.isDistinct(index),
+              check.time >= requested - 1.0 / 600,
+              FrameContinuity.check(previous: frame.time, requested: requested, actual: check.time) == .advance,
+              let other = photo.match(in: check), check.association.isDistinct(other)
+        else { return false }
+        return frame.people[index].torso.uniqueMatch(in: check.association.torsos) == other &&
+            check.people[other].torso.uniqueMatch(in: frame.association.torsos) == index
+    }
+
     // A manually marked area is a search hint only. It never selects someone.
     func nextStart(after start: Double, through last: Double,
                    area: ClipSearchArea? = nil, photo: TrainingAppearance? = nil) async throws -> ClipPreviewMatch? {
@@ -124,8 +152,12 @@ actor ClipPreviewReader {
             guard !usable.isEmpty else { continue }
             if let area, !area.accepts(frame.association, usable: usable) { continue }
             try Task.checkCancellation()
-            let match = photo.flatMap { matchedPerson($0, in: frame, usable: usable) }
-            if photo != nil, match == nil { continue }
+            var match: Int?
+            if let photo {
+                match = await confirmedPerson(photo, in: frame, usable: usable)
+                try Task.checkCancellation()
+                guard match != nil else { continue }
+            }
             return ClipPreviewMatch(requestedTime: time, frame: frame, usable: usable, photoMatch: match)
         }
         try Task.checkCancellation()

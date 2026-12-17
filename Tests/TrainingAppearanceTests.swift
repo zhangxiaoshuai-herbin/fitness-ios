@@ -98,12 +98,16 @@ final class TrainingAppearanceTests: XCTestCase {
                       offsets: [Double] = [0]) async throws -> PoseFrame {
         let generator = AVAssetImageGenerator(asset: try movie(name))
         generator.requestedTimeToleranceBefore = .zero
-        generator.requestedTimeToleranceAfter = .zero
-        let image = try await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600)).image
+        // Some fixtures start after movie time zero. Ask for the first
+        // actual sample, just as the production preview does.
+        generator.requestedTimeToleranceAfter = CMTime(seconds: 0.08, preferredTimescale: 600)
+        let sample = try await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600))
+        XCTAssertEqual(sample.actualTime.seconds, seconds, accuracy: 0.081, name)
+        let image = sample.image
         let people = offsets.map { shift in
             person(points.map { CGPoint(x: ($0.0 + shift) / Double(image.width), y: 1 - $0.1 / Double(image.height)) })
         }
-        return PoseFrame(image: image, people: people, time: seconds)
+        return PoseFrame(image: image, people: people, time: sample.actualTime.seconds)
     }
 
     func testRecordedSquatMatchesLaterSetupButNotTwoWearersOrAnotherLifter() async throws {
@@ -129,6 +133,35 @@ final class TrainingAppearanceTests: XCTestCase {
         XCTAssertEqual(cue.match(in: side), 0)
     }
 
+    func testPhotoConfirmationRejectsRepeatedFramesDropoutsAndChangesOfWearer() throws {
+        let first = try scene([(0.25, blue, black), (0.75, red, black)])
+        let photo = try XCTUnwrap(TrainingAppearance(frame: first, person: 0))
+        func confirms(_ frame: PoseFrame, time: Double = 0.21) -> Bool {
+            let check = PoseFrame(image: frame.image, people: frame.people, time: time)
+            return ClipPreviewReader.corroborates(photo, index: 0, in: first, with: check)
+        }
+        let reordered = try scene([(0.76, red, black), (0.26, blue, black)])
+        XCTAssertTrue(confirms(reordered))
+        XCTAssertFalse(confirms(reordered, time: 0))
+        XCTAssertFalse(confirms(reordered, time: 0.08))
+        XCTAssertFalse(confirms(reordered, time: 0.55))
+        XCTAssertFalse(confirms(try scene([])))
+        XCTAssertFalse(confirms(try scene([(0.25, red, black)])))
+        XCTAssertFalse(confirms(try scene([(0.75, blue, black)])))
+        XCTAssertFalse(confirms(try scene([(0.25, blue, black), (0.75, blue, black)])))
+    }
+
+    func testTwoLanesRejectAnApparentSingleWearerWhenTheOtherPoseReturns() async throws {
+        let setup: [(Double, Double)] = [(394,92), (450,92), (420,203), (449,201), (409,292), (446,282)]
+        // The same shirt appears twice. Simulate a single missed detection,
+        // leaving the decoded pixels intact and bringing both skeletons back.
+        let missed = try await clip("squat-two-lanes", at: 0, points: setup, offsets: [-236])
+        let photo = try XCTUnwrap(TrainingAppearance(frame: missed, person: 0))
+        XCTAssertEqual(photo.match(in: missed), 0)
+        let both = try await clip("squat-two-lanes", at: 5.0 / 24, points: setup, offsets: [-236, 124])
+        XCTAssertFalse(ClipPreviewReader.corroborates(photo, index: 0, in: missed, with: both))
+    }
+
     #if os(macOS)
     func testVisionReferenceDeclinesBothCopiesOfTheSameLifter() async throws {
         func reader(_ name: String) throws -> ClipPoseReader {
@@ -146,9 +179,12 @@ final class TrainingAppearanceTests: XCTestCase {
         }
         let reference = try XCTUnwrap(cue)
         XCTAssertNil(reference.match(in: pair))
+        let preview = ClipPreviewReader(url: try movie("squat-observed").url, station: GymStation.rack.rawValue)
         for time in [3.5, 3.75, 4.0, 6.5, 6.75] {
             let next = try await single.frame(time)
-            if next.people.count == 1, reference.match(in: next) == 0 { return }
+            guard next.people.count == 1 else { continue }
+            let usable = try await preview.usablePeople(in: next)
+            if await preview.confirmedPerson(reference, in: next, usable: usable) == 0 { return }
         }
         XCTFail("未能从后续深蹲准备姿势重新找到同一件上衣和短裤")
     }
