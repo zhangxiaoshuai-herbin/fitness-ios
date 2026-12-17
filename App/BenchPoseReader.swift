@@ -64,6 +64,13 @@ struct StationCrop {
     private init(rect: CGRect, rotation: CGFloat) { self.rect = rect; self.rotation = rotation }
 
     var unrotated: Self { StationCrop(rect: rect, rotation: 0) }
+    var intermediateTilt: Self? {
+        guard abs(rotation) >= 0.1 else { return nil }
+        // Limit the correction for a deep recline. Keep the pelvis and
+        // knees separated without turning the seat into a standing pose.
+        let tilt = min(abs(rotation) * 0.65, 26 * CGFloat.pi / 180)
+        return StationCrop(rect: rect, rotation: rotation < 0 ? -tilt : tilt)
+    }
 
     func expandedForClippedJoints() -> Self {
         StationCrop(rect: rect.insetBy(dx: -0.225 * rect.width, dy: -0.225 * rect.height), rotation: rotation)
@@ -109,12 +116,12 @@ private let legJointNames: [[VNHumanBodyPoseObservation.JointName]] = [
     [.leftHip, .leftKnee, .leftAnkle], [.rightHip, .rightKnee, .rightAnkle]
 ]
 
-private struct StationJoint {
+struct StationJoint {
     let point: CGPoint
     let score: Double
 }
 
-private struct StationPose {
+struct StationPose {
     let joints: [StationJoint]
 
     var strongestLeg: Double {
@@ -128,6 +135,21 @@ private struct StationPose {
                 return min(a.score, b.score) >= 0.2 && hypot(a.point.x-b.point.x, a.point.y-b.point.y) <= 16
             }
         }
+    }
+
+    /// If the thighs hide both hips in the original view, a second angle may
+    /// only recover the same lifter. Do not carry over the previous leg angle.
+    func shouldersMatch(_ other: Self) -> Bool {
+        [5, 6].allSatisfy { i in
+            let a = joints[i], b = other.joints[i]
+            return min(a.score, b.score) >= 0.35 && hypot(a.point.x-b.point.x, a.point.y-b.point.y) <= 12
+        }
+    }
+
+    func recoveredLegPressCenter(fixed: Self, previous: Self, seed: Self) -> CGPoint? {
+        guard fixed.shouldersMatch(previous), shouldersMatch(fixed), shouldersMatch(previous),
+              sameTorso(as: previous), sameTorso(as: fixed), strongestLeg >= 0.35 else { return nil }
+        return torso(lockedTo: seed, previous: previous, legPress: true)
     }
 
     func matchesSelectedLimb(_ person: PosePerson, crop: StationCrop, image: CGImage, leg: Bool) -> Bool {
@@ -387,10 +409,14 @@ extension ClipPoseReader {
                 var limbPose = pose
                 var center = pose.torso(lockedTo: samples == 0 ? nil : seedPose, previous: previousPose, legPress: usesLegPress)
                 if usesLegPress && time != seed.time && (pose.strongestLeg < 0.45 || center == nil) {
-                    let alternate = try model.pose(oriented.pixels(input))
-                    let mapped = StationPose(joints: alternate.joints.map {
-                        StationJoint(point: oriented.originalPoint($0.point), score: $0.score)
-                    })
+                    func measured(in view: StationCrop) throws -> StationPose {
+                        try Task.checkCancellation()
+                        let alternate = try model.pose(view.pixels(input))
+                        return StationPose(joints: alternate.joints.map {
+                            StationJoint(point: view.originalPoint($0.point), score: $0.score)
+                        })
+                    }
+                    let mapped = try measured(in: oriented)
                     if mapped.sameTorso(as: pose),
                        let alternateCenter = mapped.torso(lockedTo: seedPose, previous: previousPose, legPress: true) {
                         if mapped.strongestLeg > pose.strongestLeg { limbPose = mapped }
@@ -398,6 +424,23 @@ extension ClipPoseReader {
                         if center == nil {
                             pose = mapped
                             center = alternateCenter
+                        }
+                    }
+                    // Try one intermediate view of this very frame. The selected
+                    // crop never moves. Seat, appearance and bystander checks
+                    // below still apply before the frame can enter the count.
+                    if center == nil, let previousPose, fixedPose.shouldersMatch(previousPose),
+                       let intermediate = oriented.intermediateTilt {
+                        let candidate = try measured(in: intermediate)
+                        if let recovered = candidate.recoveredLegPressCenter(
+                            fixed: fixedPose, previous: previousPose, seed: seedPose
+                        ) {
+                            pose = candidate
+                            limbPose = candidate
+                            center = recovered
+                        } else if let trace {
+                            let core = [5,6,11,12].map { String(describing: candidate.joints[$0]) }
+                            trace("station alternate rejected t=\(time) leg=\(candidate.strongestLeg) core=\(core) prior=\(candidate.shouldersMatch(previousPose))")
                         }
                     }
                 }

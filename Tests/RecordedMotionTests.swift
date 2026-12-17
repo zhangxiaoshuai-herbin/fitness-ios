@@ -6,6 +6,34 @@ import XCTest
 #endif
 
 final class RecordedMotionTests: XCTestCase {
+    func testAdditionalLegPressViewRequiresCurrentLimbAndContinuousIdentity() {
+        func pose(shoulderShift: CGFloat = 0, hipShift: CGFloat = 0, shoulder: Double = 0.6,
+                  hip: Double = 0.5, ankle: Double = 0.45) -> StationPose {
+            var joints = Array(repeating: StationJoint(point: .zero, score: 0), count: 17)
+            for side in 0...1 {
+                let dx = CGFloat(side) * 6
+                joints[5+side] = StationJoint(point: CGPoint(x: 40+dx+shoulderShift, y: 122), score: shoulder)
+                joints[11+side] = StationJoint(point: CGPoint(x: 66+dx+hipShift, y: 172), score: hip)
+                joints[13+side] = StationJoint(point: CGPoint(x: 60+dx, y: 123), score: 0.6)
+                joints[15+side] = StationJoint(point: CGPoint(x: 112+dx, y: 110), score: ankle)
+            }
+            return StationPose(joints: joints)
+        }
+        let previous = pose(), fixed = pose(hip: 0.21)
+        XCTAssertNil(fixed.torso(lockedTo: previous, previous: previous, legPress: true))
+        func recover(_ candidate: StationPose, from original: StationPose) -> CGPoint? {
+            candidate.recoveredLegPressCenter(fixed: original, previous: previous, seed: previous)
+        }
+        XCTAssertNotNil(recover(pose(shoulderShift: 2, hipShift: 5), from: fixed))
+        XCTAssertNil(recover(previous, from: pose(shoulderShift: 13, hip: 0.21)))
+        XCTAssertNil(recover(previous, from: pose(shoulder: 0.34, hip: 0.21)))
+        XCTAssertNil(recover(previous, from: pose(hip: 0.19)))
+        XCTAssertNil(recover(pose(shoulderShift: 15), from: fixed))
+        XCTAssertNil(recover(pose(hipShift: 17), from: fixed))
+        XCTAssertNil(recover(pose(hip: 0.21), from: fixed))
+        XCTAssertNil(recover(pose(ankle: 0.32), from: fixed))
+    }
+
     func testPreviewSearchHasNoAuthorityToPickAPersonOrCrossTheSelectedEnd() async throws {
         XCTAssertEqual(ClipPreviewReader.searchTimes(after: 0.25, through: 2.5),
                        [0.5, 0.75, 1, 1.25, 2.25, 2.5])
