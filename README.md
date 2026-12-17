@@ -8,7 +8,7 @@ SwiftUI 原生工程，最低 iOS 17。采用暖黑背景、荧光绿重点操�
 - [网页版源码](web/)包含手机界面、社区和扫码工位服务。打开 `web/dist/index.html` 可预览本地界面。服务端构建与部署说明见 [Web README](web/README.md)。
 - [原生 iOS 源码](App/)使用仓库根目录的 [project.yml](project.yml) 生成 Xcode 工程，测试工作流见 [codemagic.yaml](codemagic.yaml)。
 
-网页版第 59 版对应仓库提交 [98df8c9](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commit/98df8c9)，原生 iOS 更新见 [App 提交记录](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commits/main/App)。用手机浏览器打开上方体验链接即可试用网页版。
+在线体验仍为第 59 版。要试用新版「常点店铺」，请在本机打开 `web/dist/index.html`，进入「饮食」。第 59 版对应仓库提交 [98df8c9](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commit/98df8c9)，原生 iOS 更新见 [App 提交记录](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commits/main/App)。用手机浏览器打开上方体验链接即可试用网页版。
 
 首次使用网页版时，在「今天」点「帮我排课」，选每周可练日期、器械、时长和目标，再逐日预览和修改动作。已有安排可点「自己排课」。跳过设置也能直接开练。已有记录的用户从「计划 → 生成计划」进入。选填的身高和体重仅保存在当前浏览器，可在「我的 → 身体资料与高碳日」清除。
 
@@ -71,21 +71,37 @@ SwiftUI 原生工程，最低 iOS 17。采用暖黑背景、荧光绿重点操�
 
 录像处理速度见[同一帧的姿态与身份检查](#同一帧的姿态与身份检查)。训练结束即可先查看手工记录的组数、次数和重量，录像结果随后更新。iPhone 上的处理耗时、稳定性和遮挡表现仍待真机核对。
 
-[第 67 版 iPhone 模拟器测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49896505551)共 217 项单元测试，202 项通过、15 项依赖姿态模型的测试跳过。20 项界面测试都在第一次运行通过，覆盖从报告单击进入慢放或两次对照、从回看页保存提醒、同动作重新开练、重启后显示和移除提醒。模拟器仍有 `usesCPUOnly` 弃用警告。
+[第 68 版 iPhone 模拟器测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49991532566)共 223 项单元测试，208 项通过、15 项依赖姿态模型的测试跳过。21 项界面测试都在第一次运行通过。新用例覆盖三餐记完后进入常点店铺、浏览另一座城市、按忌口隐藏点餐入口、删除和重启核对。使用的是模拟器示例门店，未连接商家。模拟器仍有 `usesCPUOnly` 弃用警告。
+
+<details>
+<summary>模拟器跳过的 15 项录像测试</summary>
+
+以下均来自 [RecordedMotionTests](Tests/RecordedMotionTests.swift)，没有计入通过数。Mac 上使用的是相同分析代码和样片，仍须在 iPhone 验证。
+
+| 录像 | 跳过项 | 核对内容 |
+| --- | ---: | --- |
+| 卧推 | 3 | 3 次动作、旁人遮挡、透视缩短 |
+| 深蹲 | 2 | 3 次动作、遮挡后重新入画 |
+| 高位下拉 | 2 | 2 次回位、旁人经过座椅 |
+| 俯卧撑 | 1 | 3 次回位 |
+| 斜轨腿举 | 4 | 单次回位、另一组录像、座椅遮挡、斜拍 |
+| 通用 | 3 | 时间缺口、同一视频选不同训练者、选段边界 |
+
+</details>
 
 第一次启动时，「先逛逛」已独立于滚动区域。测试检查点击范围、单击进入首页、采纳周计划和重启后计划仍在。旧版曾在点过「先逛逛」后停留在引导页，见[调整前的测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49881467631)。首开和录像报告的实际响应还要在 iPhone 上复核。
 
-[第 66 版 Mac 录像和对照测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49878030092)通过 37 项，覆盖原有 22 项录像检查、12 项对照选择和 3 项取帧测试。测试时检查了同一段实拍深蹲的 6 个进度位置。两张定格中有一张偏移 17 毫秒且找不到对应原帧时，两张定格都不显示关节线。第 67 版沿用这次已测的 Mac 分析代码、测试目标和样片，未重跑 Mac 任务。模拟器用实拍录像和 Mac 测得的动作时间与关节位置检查交互，不代表 iPhone 实机模型表现。
+[第 66 版 Mac 录像和对照测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49878030092)通过 37 项，覆盖原有 22 项录像检查、12 项对照选择和 3 项取帧测试。测试时检查了同一段实拍深蹲的 6 个进度位置。两张定格中有一张偏移 17 毫秒且找不到对应原帧时，两张定格都不显示关节线。第 68 版沿用这次已测的 Mac 分析代码、测试目标和样片，未重跑 Mac 任务。模拟器用实拍录像和 Mac 测得的动作时间与关节位置检查交互，不代表 iPhone 实机模型表现。
 
 早餐记录改用独立的多行输入框，保存按钮在键盘上方。自动化测试实际填写早餐，检查按钮位置、保存后重开、原文和删除。
 
 本次界面测试在模拟器用实拍样片代替相机输出，连续保存两段，再从自购设备入口导入一段。取消手工核对并跳过选人后，重启看到 3 段录像，结束训练后显示「3 段待选人」。模拟器未能启动人体姿态模型，截图保留了对应提示。真实相机停机、传感器重新对齐、扫码传输和现场跟踪仍待真机验证。
 
-[第 67 版 iPhoneOS 免签归档](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49896505535)通过了发布包检查，未见 Swift 编译警告，包内不含测试视频。尚未签名或上传 TestFlight。
+[第 68 版 iPhoneOS 免签归档](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49991532742)通过了发布包检查，未见 Swift 编译警告，包内不含测试视频。尚未签名或上传 TestFlight。
 
 ## 在 Windows 查看模拟器截图
 
-从 [第 67 版 iPhone 测试结果，含 29 个界面](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49896505551)的 Artifacts 下载 `Fitness-xcresult.zip`，放到仓库根目录。结果保留 7 天，过期后可在 [GitHub Actions](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/workflows/xcode-tests.yml) 选择 iPhone 范围重新运行。在 PowerShell 运行以下命令即可生成单文件预览。用 Python 3.14 可跳过安装依赖的一行。
+从 [第 68 版 iPhone 测试结果，含 30 个界面](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/49991532566)的 Artifacts 下载 `Fitness-xcresult.zip`，放到仓库根目录。结果保留 7 天，过期后可在 [GitHub Actions](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/workflows/xcode-tests.yml) 选择 iPhone 范围重新运行。在 PowerShell 运行以下命令即可生成单文件预览。用 Python 3.14 可跳过安装依赖的一行。
 
 ```powershell
 python -m pip install zstandard
@@ -111,7 +127,7 @@ python -B -X utf8 scripts/preview_screens.py Fitness-xcresult.zip iPhone.html
 - 自动计数完成后，报告会提示有几段可核对。较早的片段也在「只看待处理」里。点「核对次数」可回看和改数，取消操作不会写入。遮挡中断、只分析了片段、关节不清、正在重做或已有对应训练组时，不会预填自动次数。核对录像次数后，训练报告会显示「还没记组」「已记」或原组当前的次数。点「只看待处理」可以找到需要核对的片段。确认保存时可以新增一组，或更新同一动作的一组并保留原重量。同一段录像只记一次。核对为 0 次不会自动删组，可保留原记录并解除录像关联。斜轨腿举支持取景、回看和手动记组。
 - 「饮食」早中晚各有 7 份示例搭配。先按预算和要避开的食材筛选，再考虑自设高碳日和店铺链接。过去三天同一餐已记过的同名菜往后排，越近吃过的越靠后。练后会在同一优先级内按标注食材的估算蛋白质排序，价格和营养数据均为示例。
 - 点「换一份」（网页为「换一道」）可以直接选菜。手动选择在当天保留，仍要符合预算和偏好。自己选好菜或打开外卖不会生成用餐记录。点「记录实际用餐」，输入菜名或点「填入推荐餐名」，确认保存后，餐卡显示真实记录，隐藏示例营养和下单入口。查过去的日期时只补记或修改。
-- 在饮食页选择哈尔滨或北京，可按城市和餐品添加、替换或移除个人的门店点餐链接。合作门店目录在 `App/MealPartners.json`，城市下使用餐品 ID 映射到包含 `name` 和 `url` 的对象。两个城市的目录目前均为空。点餐链接打开外部商家页面，是否配送以商家显示为准。
+- 在「饮食 → 常点店铺」按城市和餐品管理个人链接，三餐都记完后仍能查看。查看另一座城市不会改动当前点餐城市。超预算、与忌口冲突或已下架的餐品不提供直达点餐入口，可以移除旧链接。合作门店目录在 `App/MealPartners.json`，城市下使用餐品 ID 映射到包含 `name` 和 `url` 的对象。两个城市的目录目前均为空。点餐链接打开外部商家页面，是否配送以商家显示为准。
 - 「社区 → 社区动态」与网页版使用同一动态流，登录有访问权限的账号后可以发布图文、点赞、举报、屏蔽和撤下自己的笔记。「本机手记」可离线保存照片、文字和训练卡。选中手记点「发到社区」后，先在发布页核对图文，按需附上训练卡。只有照片的手记默认标题为「训练日常」，不勾选「附上训练卡」时，发布内容不会自动包含训练摘要。社区功能的访问与发布取决于站点配置和登录状态。
 - 「我的」可修改资料、查看或删除历史报告。删除时可选择保留本机录像，或同时清理关联录像并取消相关分析。档案、计划、记录和心得保存在 App 私有目录。
 - 手机三脚架入口使用后置相机和姿态传感器，提供深蹲架、卧推凳、高位下拉、斜轨腿举机和俯卧撑训练垫五套取景虚线。应用检查画面边缘与模板线段的贴合程度，要求手机摆正、轮廓连续通过及用户确认本人完整入画，才开放静音录像。每段最多三分钟。仅拍录像也可以结束训练并查看报告。斜轨腿举只尝试正侧面、靠背在左的双腿训练，用户先确认拍摄方向。预览和重新打开录像时都检查起点的侧身姿势与关节可见性。相同次数但左右膝的动作时间对不上时，提示核对。核对次数和记入训练仍是两个操作。
@@ -226,7 +242,9 @@ python -B -X utf8 scripts/prepare_testflight.py
 
 ### 第一轮真机试练
 
-下载 [离线试练单](scripts/phone_trial.html) 后用浏览器打开。建议由同伴在另一台设备记时间，这样测试 iPhone 能持续留在前台。先实际数一遍，再看自动结果。单人、旁人经过和遮挡分开测，跟错人和主动中断分开记。测试用的是自愿参与者，反馈文字无需携带录像。
+下载 [离线试练单](scripts/phone_trial.html) 后用浏览器打开。打开「这轮试练 → 手机实拍」可以查看深蹲、卧推、高位下拉、俯卧撑在单人、旁人经过和交叉遮挡时的记录。多次实拍只增加同一格的段数，暂停与跟错人也会计入，不能据此判定通过。导入录像、工位、自购设备、开拍失败或没有跟踪结果的片段不计入这 12 种场景。记录涉及多个构建时，请先选择一个构建号。
+
+建议由同伴在另一台设备记时间，这样测试 iPhone 能持续留在前台。先实际数一遍，再看自动结果。单人、旁人经过和遮挡分开测，跟错人和主动中断分开记。测试用的是自愿参与者，反馈文字无需携带录像。
 
 选「手机三脚架」后可以展开「也测一下相机」。在不影响他人的空场地，检查切换器械后是否重置对齐、立即停止是否卡住、锁屏或系统占用后能否重新拍摄，以及连续两段录像是否互相独立。「保存后跳过选人」检查预览时相机是否停用、是否意外计数。「从选人页再拍一组」检查下一段是否重新校准并清空之前选中的人。只测相机时选择「没有做分析」，这条反馈不会加入计数、报告速度或重启记组的统计。
 
@@ -272,6 +290,8 @@ node worker/build.mjs
 node --test worker/community.test.mjs worker/station.test.mjs
 python tests/weekly_planner.py
 python tests/meal_diary.py
+node --test tests/saved_shops.js
+python tests/shop_directory.py
 python tests/workout_sets.py
 python tests/workout_rest.py
 python tests/video_sets.py
