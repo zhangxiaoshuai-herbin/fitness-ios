@@ -7,7 +7,7 @@ on:
         description: 测试范围
         type: choice
         default: 全部
-        options: [全部, 原生录像, 训练照, iPhone, 发布包]
+        options: [全部, 原生录像, 训练照, iPhone, iPhone 训练照, 发布包]
       motion_runner:
         description: 原生录像测试机（默认 Apple 芯片，排队超时时可单独改用 Intel）
         type: choice
@@ -27,11 +27,12 @@ jobs:
     if: inputs.suite != '发布包'
     name: ${{ matrix.scheme }}
     runs-on: ${{ matrix.scheme == 'FitnessMotionMac' && (inputs.motion_runner || 'macos-15') || inputs.release_runner || 'macos-26' }}
-    timeout-minutes: 45
+    # Intel hosts may build XcodeGen from source before booting iOS.
+    timeout-minutes: ${{ matrix.scheme == 'Fitness' && inputs.release_runner == 'macos-26-intel' && 75 || 45 }}
     strategy:
       fail-fast: false
       matrix:
-        scheme: ${{ fromJSON((inputs.suite == '原生录像' || inputs.suite == '训练照') && '["FitnessMotionMac"]' || inputs.suite == 'iPhone' && '["Fitness"]' || '["FitnessMotionMac","Fitness"]') }}
+        scheme: ${{ fromJSON((inputs.suite == '原生录像' || inputs.suite == '训练照') && '["FitnessMotionMac"]' || startsWith(inputs.suite, 'iPhone') && '["Fitness"]' || '["FitnessMotionMac","Fitness"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -68,7 +69,17 @@ jobs:
         run: |
           # A busy hosted simulator can fail to terminate the previous app at launch.
           # Record both attempts in xcresult, and never repeat already passing tests.
-          xcodebuild test-without-building -project Fitness.xcodeproj -scheme Fitness \
+          scope=()
+          if [[ "${{ inputs.suite == 'iPhone 训练照' }}" == "true" ]]; then
+            scope=(
+              -only-testing:FitnessTests/TrainingAppearanceTests
+              -only-testing:FitnessTests/TrainingPhotoLockTests
+              -only-testing:FitnessTests/ClipFileExportTests
+              -only-testing:FitnessTests/PhoneRecordingRecoveryTests
+              -only-testing:FitnessUITests/TrainingFlowTests/testTrainingPhotoSelectsMeUntilUnlockedWithoutSubmittingAnAnalysis
+            )
+          fi
+          xcodebuild test-without-building -project Fitness.xcodeproj -scheme Fitness "${scope[@]}" \
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -derivedDataPath build/DerivedData -parallel-testing-enabled NO \
             -retry-tests-on-failure -test-iterations 2 \
             -resultBundlePath iPhone.xcresult CODE_SIGNING_ALLOWED=NO
