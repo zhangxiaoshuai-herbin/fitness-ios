@@ -914,8 +914,16 @@ final class TrainingFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["capture.saved"].label.contains("徒手深蹲"))
         XCTAssertFalse(app.navigationBars["点选自己"].exists)
         XCTAssertFalse(app.buttons["capture.manual"].exists)
+        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "录像预览"), object: playback)
+        XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 20), .completed)
+        XCTAssertTrue(playback.label.contains("徒手深蹲"))
         attachPreview("徒手深蹲仅回看", in: app)
+        playback.tap()
+        XCTAssertTrue(app.navigationBars["回看训练"].waitForExistence(timeout: 15))
+        app.navigationBars["回看训练"].buttons.firstMatch.tap()
         let done = app.buttons["capture.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 10))
+        XCTAssertEqual(done.label, "返回记组")
         waitForVisibleAction(done)
         done.tap()
         let finish = app.navigationBars.buttons["workout.finish"]

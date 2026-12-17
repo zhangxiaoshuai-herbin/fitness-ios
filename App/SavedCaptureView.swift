@@ -49,6 +49,14 @@ struct SavedCaptureView: View {
         store.analyzingClip != clip.id && store.queuedAnalysisPosition(for: clip.id) == nil
     }
 
+    private var finishTitle: String {
+        if selecting { return "稍后再选" }
+        if !clip.canAnalyze, let workout = clip.workoutID, workout == store.data.workoutDraft?.id {
+            return "返回记组"
+        }
+        return "完成"
+    }
+
     var body: some View {
         Screen {
             VStack(alignment: .leading, spacing: 6) {
@@ -64,11 +72,8 @@ struct SavedCaptureView: View {
                 }
             }
             if !clip.canAnalyze {
-                NavigationLink {
-                    ClipPlayer(url: store.clipURL(clip))
-                } label: {
-                    ChoiceRow(title: "回看刚才这组", subtitle: "仅保存录像，不自动计次或记组", icon: "play.circle")
-                }.buttonStyle(.plain).accessibilityIdentifier("capture.playback")
+                SavedMoviePreview(clip: clip, url: store.clipURL(clip))
+                    .id(clip.id)
             } else if selecting {
                 ClipSelectionPanel(clip: clip, draft: ClipSelectionDraft()) {
                     submitted = true
@@ -98,7 +103,7 @@ struct SavedCaptureView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button(selecting ? "稍后再选" : "完成", action: done)
+                Button(finishTitle, action: done)
                     .accessibilityIdentifier("capture.done")
             }
         }
@@ -108,6 +113,88 @@ struct SavedCaptureView: View {
                 .accessibilityIdentifier("capture.next")
                 .padding(.horizontal, 20).padding(.vertical, 8)
                 .background(Ink.background)
+        }
+    }
+}
+
+/// Only decode an image from the saved file. No subject detection, frame
+/// uploads or additional files on disk. Playback also works without a poster.
+private struct SavedMoviePreview: View {
+    let clip: TrainingClip
+    let url: URL
+    @State private var poster: CGImage?
+    @State private var length: Double?
+    @State private var loading = true
+
+    private var lengthText: String {
+        guard let length else { return "" }
+        return String(format: "%.1f 秒", length)
+    }
+
+    private var sourceTitle: String {
+        #if DEBUG && targetEnvironment(simulator)
+        if CaptureReceipt.testMovie != nil { return "模拟器样片" }
+        #endif
+        return clip.source?.rawValue ?? "本机录像"
+    }
+
+    var body: some View {
+        NavigationLink {
+            ClipPlayer(url: url)
+        } label: {
+            VStack(alignment: .leading, spacing: 12) {
+                ZStack {
+                    if let poster {
+                        Image(decorative: poster, scale: 1)
+                            .resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: 420)
+                    } else {
+                        Color.black.frame(height: 186)
+                    }
+                    if loading {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "play.fill")
+                            .font(.title3).padding(.leading, 3)
+                            .frame(width: 54, height: 54)
+                            .background(.black.opacity(0.62), in: Circle())
+                            .foregroundStyle(.white)
+                    }
+                }
+                .frame(maxWidth: .infinity).background(Color.black)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+                HStack {
+                    Text("回看刚才这组").font(.headline)
+                    Spacer()
+                    Text(lengthText).monospacedDigit()
+                    Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(Ink.muted)
+                }
+                HStack(spacing: 6) {
+                    Text(sourceTitle)
+                    Text("·")
+                    Text(clip.date, style: .time)
+                    Text("· 仅录像，手动记组")
+                }.font(.footnote).foregroundStyle(Ink.muted)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("回看刚才这组，" + clip.displayStation)
+        .accessibilityValue(poster == nil ? "仅录像" : "录像预览，" + lengthText)
+        .accessibilityIdentifier("capture.playback")
+        .task(id: url) {
+            guard poster == nil else { return }
+            loading = true
+            do {
+                let reader = ClipPreviewReader(url: url, station: clip.station)
+                let seconds = try await reader.duration()
+                try Task.checkCancellation()
+                length = seconds
+                let frame = try await reader.decode(at: seconds * 0.5)
+                try Task.checkCancellation()
+                poster = frame.image
+            } catch {
+                if Task.isCancelled { return }
+            }
+            loading = false
         }
     }
 }
