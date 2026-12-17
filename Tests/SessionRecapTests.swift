@@ -42,20 +42,20 @@ final class SessionRecapTests: XCTestCase {
         XCTAssertNil(SessionRecap(log, calendar: calendar).duration)
     }
 
-    func testHistoryAndCurrentCorrectionsInvalidateSnapshot() throws {
+    func testHistoryAndCurrentCorrectionsInvalidateSnapshot() async throws {
         let cache = SessionReviewCache()
         let set = SetRecord(exercise: "划船", reps: 9, kilograms: 20)
         var current = WorkoutLog(date: .now, name: "拉", sets: [set], withinPlan: true,
                                  plannedExercises: [Exercise(name: "划船", sets: 2, reps: 10)])
         var old = WorkoutLog(date: current.date.addingTimeInterval(-3000), name: "背", sets: [set], withinPlan: false)
-        let first = cache.snapshot(log: current, history: [current, old])
+        let first = await cache.snapshot(log: current, history: [current, old])
         XCTAssertEqual(first.remaining?.exercises.first?.sets, 1)
         XCTAssertEqual(first.review.rows.first?.prior?.amount, 9)
         old.sets[0] = SetRecord(exercise: "划船", reps: 8, kilograms: 20)
-        let second = cache.snapshot(log: current, history: [current, old])
+        let second = await cache.snapshot(log: current, history: [current, old])
         XCTAssertEqual(second.review.rows.first?.prior?.amount, 8)
         current.sets.append(SetRecord(exercise: "划船", reps: 11, kilograms: 20, videoClipID: UUID()))
-        let third = cache.snapshot(log: current, history: [current, old])
+        let third = await cache.snapshot(log: current, history: [current, old])
         XCTAssertEqual(third.sets.values.first?.count, 2)
         XCTAssertEqual(third.review.planProgress.met, 1)
         XCTAssertNil(third.remaining)

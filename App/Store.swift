@@ -41,6 +41,7 @@ final class FitnessStore: ObservableObject {
     @Published var storageError: String?
     @Published private(set) var analyzingClip: UUID?
     @Published private(set) var analysisPace = AnalysisPace()
+    @Published private(set) var latestReportWait: ReportWait?
     var analysisProgress: Double { analysisPace.fraction }
     @Published private(set) var analysisFailures: [UUID: String] = [:]
     @Published private var analysisQueue: [PendingAnalysis] = []
@@ -127,6 +128,7 @@ final class FitnessStore: ObservableObject {
 
     func resetLocalData() -> Bool {
         guard mutate({ $0 = AppData() }) else { return false }
+        latestReportWait = nil
         busyPhoneClips.removeAll()
         StationBrowser.clearSession()
         analysisQueue.removeAll()
@@ -264,6 +266,7 @@ final class FitnessStore: ObservableObject {
     }
 
     func finishWorkout(_ id: UUID, now: Date = .now) -> WorkoutLog? {
+        let started = ProcessInfo.processInfo.systemUptime
         if let existing = data.logs.first(where: { $0.id == id }) { return existing }
         guard let draft = data.workoutDraft, draft.id == id else { return nil }
         let count = clips.filter { $0.workoutID == id }.count
@@ -278,7 +281,20 @@ final class FitnessStore: ObservableObject {
             if planned { $0.plan.advance(on: log.date) }
             $0.recordWeeklySchedule(on: now)
         }
-        return saved ? log : nil
+        guard saved else { return nil }
+        let committed = ProcessInfo.processInfo.systemUptime
+        latestReportWait = ReportWait(workout: id, start: started, saved: committed, report: videoReport(for: id))
+        return log
+    }
+
+    func markRecapReady(for id: UUID) {
+        guard latestReportWait?.workout == id, latestReportWait?.summary == nil else { return }
+        latestReportWait?.showSummary(at: ProcessInfo.processInfo.systemUptime)
+    }
+
+    private func stopMeasuringVideo(_ id: UUID, saved: Bool = false) {
+        guard latestReportWait?.videos[id] == .waiting else { return }
+        latestReportWait?.finishVideo(id, at: saved ? ProcessInfo.processInfo.systemUptime : nil)
     }
 
     func correctSet(_ previous: SetRecord, in workoutID: UUID, amount: Int, kilograms: Double?,
@@ -322,6 +338,7 @@ final class FitnessStore: ObservableObject {
                 model.pendingPhoneClips?.removeAll { recordings.contains($0.id) }
             }
         }) else { return }
+        if latestReportWait?.workout == id { latestReportWait = nil }
         cleanupRemovedClips(recordings)
     }
 
@@ -556,6 +573,7 @@ final class FitnessStore: ObservableObject {
 
     private func cleanupRemovedClips(_ ids: Set<UUID>) {
         guard !ids.isEmpty else { return }
+        latestReportWait?.remove(ids)
         busyPhoneClips.subtract(ids)
         analysisQueue.removeAll { ids.contains($0.id) }
         if let analyzingClip, ids.contains(analyzingClip) { cancelAnalysis(for: analyzingClip) }
@@ -574,6 +592,8 @@ final class FitnessStore: ObservableObject {
         analysisRun = Task {
             defer {
                 if analysisToken == token {
+                    // Failed and stale jobs never produce a successful wait sample.
+                    stopMeasuringVideo(id)
                     analysisToken = nil
                     analyzingClip = nil
                     analysisPace = AnalysisPace()
@@ -666,6 +686,7 @@ final class FitnessStore: ObservableObject {
     }
 
     func pauseAnalysesForBackground() {
+        latestReportWait?.interrupt()
         analysisActivity.pause()
         analysisPace.resetEstimate()
     }
@@ -682,6 +703,7 @@ final class FitnessStore: ObservableObject {
 
     func suspendPendingAnalyses() {
         let pending = Set(clips.filter { $0.pendingAnalysis != nil }.map(\.id))
+        for id in pending { stopMeasuringVideo(id) }
         analysisQueue.removeAll { pending.contains($0.id) }
         if let analyzingClip, pending.contains(analyzingClip) { stopRunningAnalysis() }
     }
@@ -719,6 +741,7 @@ final class FitnessStore: ObservableObject {
 
     func cancelAnalysis(for id: UUID) {
         guard clearPendingAnalysis(for: id) else { return }
+        stopMeasuringVideo(id)
         analysisQueue.removeAll { $0.id == id }
         guard analyzingClip == id else { return }
         stopRunningAnalysis()
@@ -752,11 +775,13 @@ final class FitnessStore: ObservableObject {
 
     func saveReview(_ review: MotionReview, for id: UUID) -> Bool {
         guard let index = clips.firstIndex(where: { $0.id == id }) else { return false }
-        return mutate {
+        let saved = mutate {
             $0.clips?[index].review = review
             $0.clips?[index].pendingAnalysis = nil
             $0.clips?[index].analysisFailure = nil
         }
+        stopMeasuringVideo(id, saved: saved)
+        return saved
     }
 
     func confirmRepetitions(_ count: Int?, for id: UUID) -> Bool {

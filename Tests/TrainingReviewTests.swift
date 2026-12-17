@@ -307,6 +307,46 @@ final class TrainingReviewTests: XCTestCase {
         XCTAssertEqual(review.rows[1].comparison, "同为 1 组 · 比上次多 1 次")
     }
 
+    func testLongHistoryKeepsRareActionsAndUsesFreshValuesAfterCorrections() throws {
+        let end = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        func log(_ seconds: Int, _ sets: [SetRecord]) -> WorkoutLog {
+            WorkoutLog(date: end.addingTimeInterval(Double(seconds)), name: "训练", sets: sets, withinPlan: true)
+        }
+        let current = WorkoutLog(date: end, name: "训练", sets: [
+            SetRecord(exercise: "提踵", reps: 10, kilograms: 0),
+            SetRecord(exercise: "提踵", reps: 20, kilograms: nil, timed: true, timeUnit: "秒")
+        ], withinPlan: true, plannedExercises: [Exercise(name: "首次训练")])
+        let common = SetRecord(exercise: "卧推", reps: 8, kilograms: 30)
+        let unrelated = (1...1_000).map { log(-$0, Array(repeating: common, count: 4)) }
+        let earliest = log(-3_000, [SetRecord(exercise: "站姿提踵", reps: 7, kilograms: 10)])
+        var rare = log(-2_000, [
+            SetRecord(exercise: " 提踵 ", reps: 8, kilograms: 0),
+            SetRecord(exercise: " 提踵 ", reps: 24, kilograms: nil, timed: true, timeUnit: "秒"),
+            SetRecord(exercise: " 提踵 ", reps: 1, kilograms: nil, timed: true, timeUnit: "分钟")
+        ])
+        let future = log(1, current.sets)
+        func review() -> TrainingReview {
+            TrainingReview(log: current, history: unrelated + [future, earliest, rare, current])
+        }
+        let before = review()
+        XCTAssertNil(before.rows[0].prior)
+        XCTAssertEqual(before.rows[1].priorDate, rare.date)
+        XCTAssertEqual(before.rows[1].prior?.loads, Set([0.0]))
+        XCTAssertEqual(before.rows[1].prior?.amount, 8)
+        XCTAssertEqual(before.rows[2].prior?.amount, 24)
+        rare.sets[0] = SetRecord(exercise: " 提踵 ", reps: 11, kilograms: nil)
+        let after = review()
+        let changed = try XCTUnwrap(after.rows[1].prior)
+        XCTAssertTrue(changed.loads.isEmpty)
+        XCTAssertTrue(changed.hasUnknownLoad)
+        XCTAssertEqual(changed.amount, 11)
+        XCTAssertEqual(after.rows[2].prior?.amount, 24)
+        let visits = TrainingReview.visits(for: "站姿提踵", unit: "次", before: end,
+                                           in: unrelated + [future, earliest, rare, current])
+        XCTAssertEqual(visits.map(\.totalAmount), [11, 7])
+        XCTAssertEqual(visits.map(\.maximumRecordedWeight), [nil, 10])
+    }
+
     func testComparisonSeparatesSetChangesUnknownWeightsAndMixedLoads() {
         let now = Date.now
         func comparison(_ current: [Double?], _ previous: [Double?]) -> String? {

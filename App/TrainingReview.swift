@@ -5,6 +5,7 @@ struct TrainingReview {
         let name: String
         let unit: String
         private let key: String
+        fileprivate var hasName: Bool { !key.isEmpty }
 
         init(_ name: String, _ unit: String) {
             self.name = LibraryMovement.recordName(name.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -19,6 +20,25 @@ struct TrainingReview {
         func hash(into hasher: inout Hasher) {
             hasher.combine(key)
             hasher.combine(unit)
+        }
+    }
+
+    // A first-time movement may require scanning the entire history. Normalize
+    // each spelling and unit once per scan, never retaining sets across edits.
+    private struct HistoryActions {
+        private struct Raw: Hashable {
+            let name: String
+            let unit: String
+        }
+
+        private var resolved: [Raw: Action] = [:]
+
+        mutating func action(for record: SetRecord) -> Action {
+            let raw = Raw(name: record.exercise, unit: record.unit)
+            if let action = resolved[raw] { return action }
+            let action = Action(raw.name, raw.unit)
+            resolved[raw] = action
+            return action
         }
     }
 
@@ -118,12 +138,13 @@ struct TrainingReview {
     }
 
     static func visits(for name: String, unit: String, before start: Date, in logs: [WorkoutLog]) -> [Visit] {
-        let key = LibraryMovement.nameKey(name)
-        guard !key.isEmpty else { return [] }
+        let key = Action(name, unit)
+        guard key.hasName else { return [] }
+        var actions = HistoryActions()
         return logs.compactMap { log -> Visit? in
             let finished = log.finishedAt ?? log.date
             guard finished < start else { return nil }
-            let matches = log.sets.filter { $0.unit == unit && LibraryMovement.nameKey($0.exercise) == key }
+            let matches = log.sets.filter { $0.unit == unit && actions.action(for: $0) == key }
             guard !matches.isEmpty else { return nil }
             return Visit(id: log.id, date: finished, title: log.name, sets: matches)
         }.sorted { $0.date > $1.date }
@@ -148,6 +169,7 @@ struct TrainingReview {
         let end = log.finishedAt ?? log.date
         var previous: [Action: (Dose, Date)] = [:]
         let relevant = Set(order)
+        var historyActions = HistoryActions()
         // History may be unsorted. Once every action has a match, skip any
         // session older than the oldest match without inspecting its sets.
         var cutoff: Date?
@@ -157,7 +179,7 @@ struct TrainingReview {
             if let cutoff, finished <= cutoff { continue }
             var matches: [Action: Dose] = [:]
             for record in old.sets {
-                let key = Action(record.exercise, record.unit)
+                let key = historyActions.action(for: record)
                 guard relevant.contains(key) else { continue }
                 if let prior = previous[key], prior.1 >= finished { continue }
                 matches[key, default: Dose()].add(sets: 1, amount: record.reps, kilograms: record.kilograms)

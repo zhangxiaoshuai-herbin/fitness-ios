@@ -937,6 +937,17 @@ final class TrainingFlowTests: XCTestCase {
         XCTAssertTrue(clip.label.contains("徒手深蹲"), clip.label)
         XCTAssertFalse(app.buttons["report.verify.1"].exists)
         XCTAssertFalse(app.buttons["tempo.open"].exists)
+        let timing = app.buttons["report.wait"]
+        XCTAssertTrue(timing.waitForExistence(timeout: 12))
+        for _ in 0..<5 where !timing.isHittable { app.swipeUp() }
+        waitForVisibleAction(timing)
+        timing.tap()
+        let ready = app.descendants(matching: .any).matching(identifier: "report.readyTime").firstMatch
+        XCTAssertTrue(ready.waitForExistence(timeout: 10))
+        XCTAssertTrue(ready.label.contains("摘要就绪") && ready.label.contains("秒"), ready.label)
+        print("FITNESS_RECAP_AFTER_CAPTURE " + ready.label)
+        app.swipeUp()
+        attachPreview("报告用时", in: app)
     }
 
     @MainActor

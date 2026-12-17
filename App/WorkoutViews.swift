@@ -459,7 +459,8 @@ struct ReportView: View {
     @State private var correcting: SetRecord?
     @State private var repeating: WorkoutDraft?
     @State private var unrecorded: TrainingSession?
-    @StateObject private var cache = SessionReviewCache()
+    @State private var cache = SessionReviewCache()
+    @State private var details: SessionReviewCache.Snapshot?
     let log: WorkoutLog
     var presented = false
     private var currentLog: WorkoutLog { store.data.logs.first { $0.id == log.id } ?? log }
@@ -467,89 +468,22 @@ struct ReportView: View {
     var body: some View {
         let log = currentLog
         let videos = store.videoReport(for: log.id)
-        let snapshot = cache.snapshot(log: log, history: store.data.logs)
-        let review = snapshot.review
+        let source = SessionReviewCache.Source(log: log, history: store.data.logs)
         Screen {
             SessionRecapCard(log: log, clips: videos.items.count)
+                .onAppear {
+                    if presented { store.markRecapReady(for: log.id) }
+                }
             if let saved = log.capturedClips, saved > 0, videos.items.isEmpty, videos.unsaved == 0 {
                 Text("本次录像已从本机移除。").font(.footnote).foregroundStyle(Ink.muted)
             }
             if !videos.items.isEmpty || videos.unsaved > 0 {
                 WorkoutVideoPanel(workoutID: log.id, report: videos)
             }
-            if review.planProgress.planned > 0 {
-                SessionTargets(progress: review.planProgress, isReference: log.referenceDate != nil,
-                               remaining: snapshot.remaining) { unrecorded = $0 }
-            }
-            if let next = review.next {
-                VStack(alignment: .leading, spacing: 7) {
-                    Label("练后小记", systemImage: "pencil.line")
-                        .font(.headline).foregroundStyle(Ink.accent)
-                    Text(next).font(.subheadline).lineSpacing(4)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.horizontal, 4)
-            }
-            ForEach(review.rows) { row in
-                Panel {
-                    if store.reminder(for: row.id) == nil {
-                        HStack {
-                            Text(row.id.name).font(.headline)
-                            Spacer(minLength: 8)
-                            MovementReminderButton(action: row.id, placement: .report)
-                        }
-                    } else {
-                        Text(row.id.name).font(.headline)
-                        MovementReminderButton(action: row.id, placement: .report)
-                    }
-                    if let target = row.target {
-                        Text((log.referenceDate == nil ? "开练时的计划 · " : "参考记录 · ") + target.label(unit: row.id.unit))
-                            .font(.subheadline)
-                    }
-                    Text("本次记录 · " + row.actual.label(unit: row.id.unit)).font(.subheadline)
-                    if let progress = row.progress {
-                        Text(progress.label).font(.footnote).foregroundStyle(Ink.muted)
-                    }
-                    if let previous = row.prior, let date = row.priorDate {
-                        Text("上次（" + TodayView.dateLabel(date) + "）· " + previous.label(unit: row.id.unit))
-                            .font(.footnote).foregroundStyle(Ink.muted)
-                    }
-                    if let comparison = row.comparison {
-                        Text(comparison).font(.subheadline.weight(.medium)).foregroundStyle(Ink.accent)
-                            .accessibilityIdentifier("report.comparison")
-                    }
-                    let entries = snapshot.sets[row.id] ?? []
-                    ForEach(entries.indices, id: \.self) { index in
-                        let record = entries[index]
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text("第 \(index + 1) 组")
-                                if record.videoClipID != nil {
-                                    Text("从录像记入").font(.caption).foregroundStyle(Ink.muted)
-                                }
-                            }
-                            Spacer()
-                            Text(recordLabel(record)).foregroundStyle(Ink.muted).monospacedDigit()
-                            Button {
-                                correcting = record
-                            } label: {
-                                Image(systemName: "pencil").frame(width: 44, height: 44)
-                                    .foregroundStyle(Ink.accent)
-                            }.buttonStyle(.plain)
-                                .accessibilityLabel("更正\(row.id.name)第 \(index + 1) 组")
-                                .accessibilityIdentifier("report.correctSet")
-                        }
-                    }
-                    if !entries.isEmpty {
-                        NavigationLink {
-                            MovementHistoryView(name: row.id.name, unit: row.id.unit,
-                                                visits: TrainingReview.visits(for: row.id.name, unit: row.id.unit,
-                                                                             before: .now, in: store.data.logs),
-                                                select: nil)
-                        } label: { Label("动作历史", systemImage: "chart.bar.xaxis") }
-                            .accessibilityLabel("查看\(row.id.name)动作历史")
-                    }
-                }
+            if let details, details.source == source {
+                reportDetails(details, log: log)
+            } else if !log.sets.isEmpty || log.plannedExercises?.isEmpty == false {
+                ProgressView("正在对照训练记录…").font(.footnote)
             }
             if log.repeatSession != nil, store.data.logs.contains(where: { $0.id == log.id }) {
                 Button(store.data.workoutDraft == nil ? "按这次再练" : "继续当前训练") {
@@ -558,6 +492,15 @@ struct ReportView: View {
                     .accessibilityIdentifier("report.repeatWorkout")
             }
             Button("写训练心得") { showShare = true }.buttonStyle(ActionButton())
+            if let wait = store.latestReportWait, wait.workout == log.id, wait.summary != nil {
+                ReportWaitDetails(wait: wait, videos: videos)
+            }
+        }
+        .task(id: source) {
+            guard details?.source != source, !Task.isCancelled else { return }
+            let ready = await cache.snapshot(log: source.log, history: source.history)
+            guard !Task.isCancelled else { return }
+            details = ready
         }
         .toolbar(.visible, for: .navigationBar)
         .navigationTitle("训练报告")
@@ -577,7 +520,84 @@ struct ReportView: View {
         }
     }
 
-
+    @ViewBuilder
+    private func reportDetails(_ snapshot: SessionReviewCache.Snapshot, log: WorkoutLog) -> some View {
+        let review = snapshot.review
+        if review.planProgress.planned > 0 {
+            SessionTargets(progress: review.planProgress, isReference: log.referenceDate != nil,
+                           remaining: snapshot.remaining) { unrecorded = $0 }
+        }
+        if let next = review.next {
+            VStack(alignment: .leading, spacing: 7) {
+                Label("练后小记", systemImage: "pencil.line")
+                    .font(.headline).foregroundStyle(Ink.accent)
+                Text(next).font(.subheadline).lineSpacing(4)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 4)
+        }
+        ForEach(review.rows) { row in
+            Panel {
+                if store.reminder(for: row.id) == nil {
+                    HStack {
+                        Text(row.id.name).font(.headline)
+                        Spacer(minLength: 8)
+                        MovementReminderButton(action: row.id, placement: .report)
+                    }
+                } else {
+                    Text(row.id.name).font(.headline)
+                    MovementReminderButton(action: row.id, placement: .report)
+                }
+                if let target = row.target {
+                    Text((log.referenceDate == nil ? "开练时的计划 · " : "参考记录 · ") + target.label(unit: row.id.unit))
+                        .font(.subheadline)
+                }
+                Text("本次记录 · " + row.actual.label(unit: row.id.unit)).font(.subheadline)
+                if let progress = row.progress {
+                    Text(progress.label).font(.footnote).foregroundStyle(Ink.muted)
+                }
+                if let previous = row.prior, let date = row.priorDate {
+                    Text("上次（" + TodayView.dateLabel(date) + "）· " + previous.label(unit: row.id.unit))
+                        .font(.footnote).foregroundStyle(Ink.muted)
+                }
+                if let comparison = row.comparison {
+                    Text(comparison).font(.subheadline.weight(.medium)).foregroundStyle(Ink.accent)
+                        .accessibilityIdentifier("report.comparison")
+                }
+                let entries = snapshot.sets[row.id] ?? []
+                ForEach(entries.indices, id: \.self) { index in
+                    let record = entries[index]
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text("第 \(index + 1) 组")
+                            if record.videoClipID != nil {
+                                Text("从录像记入").font(.caption).foregroundStyle(Ink.muted)
+                            }
+                        }
+                        Spacer()
+                        Text(recordLabel(record)).foregroundStyle(Ink.muted).monospacedDigit()
+                        Button {
+                            correcting = record
+                        } label: {
+                            Image(systemName: "pencil").frame(width: 44, height: 44)
+                                .foregroundStyle(Ink.accent)
+                        }.buttonStyle(.plain)
+                            .accessibilityLabel("更正\(row.id.name)第 \(index + 1) 组")
+                            .accessibilityIdentifier("report.correctSet")
+                    }
+                }
+                if !entries.isEmpty {
+                    NavigationLink {
+                        MovementHistoryView(name: row.id.name, unit: row.id.unit,
+                                            visits: TrainingReview.visits(for: row.id.name, unit: row.id.unit,
+                                                                         before: .now, in: store.data.logs),
+                                            select: nil)
+                    } label: { Label("动作历史", systemImage: "chart.bar.xaxis") }
+                        .accessibilityLabel("查看\(row.id.name)动作历史")
+                }
+            }
+        }
+    }
 }
 
 private struct SetCorrectionView: View {

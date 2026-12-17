@@ -34,26 +34,29 @@ struct SessionRecap {
     }
 }
 
-/// Video processing publishes progress repeatedly. Only a changed workout or
-/// history needs a fresh comparison. This cache lives for one open report.
-final class SessionReviewCache: ObservableObject {
+/// Keep comparisons off the main actor. Video progress must not invalidate
+/// history or delay the recap, and a correction cannot reuse an old result.
+actor SessionReviewCache {
+    struct Source: Equatable {
+        let log: WorkoutLog
+        let history: [WorkoutLog]
+    }
+
     struct Snapshot {
+        let source: Source
         let review: TrainingReview
         let sets: [TrainingReview.Action: [SetRecord]]
         let remaining: TrainingSession?
     }
 
-    private var lastLog: WorkoutLog?
-    private var lastHistory: [WorkoutLog] = []
     private var cached: Snapshot?
 
     func snapshot(log: WorkoutLog, history: [WorkoutLog]) -> Snapshot {
-        if let cached, lastLog == log, lastHistory == history { return cached }
-        let result = Snapshot(review: TrainingReview(log: log, history: history),
+        let source = Source(log: log, history: history)
+        if let cached, cached.source == source { return cached }
+        let result = Snapshot(source: source, review: TrainingReview(log: log, history: history),
                               sets: Dictionary(grouping: log.sets) { TrainingReview.Action($0.exercise, $0.unit) },
                               remaining: log.unrecordedSession)
-        lastLog = log
-        lastHistory = history
         cached = result
         return result
     }
