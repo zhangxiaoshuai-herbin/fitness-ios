@@ -75,18 +75,30 @@ const FitnessWorkout = (() => {
     return draft;
   }
 
+  // A second tab can finish/discard a workout before its storage event
+  // reaches this camera. Recheck at permission, recording and save boundaries.
+  function acceptsRecording(id) {
+    if (!id || current()?.id!==id || data.logs.some(log=>log.id===id)) return false;
+    if (temporaryOnly) return true;
+    try {
+      const latest=localStorage.getItem(draftKey);
+      return latest!==null && (latest===draftSnapshot || decodeDraft(latest)?.id===id);
+    } catch { return false; }
+  }
+
   const refreshAfterEdit=()=>{
     if(!dialog.open && ['today','feed','result','profile','week-review','train'].includes(page()))render();
   };
   window.addEventListener('storage',event=>{
     if(event.key!==draftKey && event.key!==storageKey && event.key!==null) return;
     if(event.key===storageKey || event.key===null) {
-      try { data={...defaults,...JSON.parse(localStorage.getItem(storageKey)||'{}')}; } catch { return; }
+      try { data={...defaults,...JSON.parse(localStorage.getItem(storageKey)||'{}')}; } catch { FitnessCamera.checkWorkout(); return; }
     }
     const before=draftSnapshot;
-    try { draftSnapshot=localStorage.getItem(draftKey); } catch { return; }
+    try { draftSnapshot=localStorage.getItem(draftKey); } catch { FitnessCamera.checkWorkout(); return; }
     if (before!==draftSnapshot || draft===undefined) draft=decodeDraft(draftSnapshot);
     TrainingPhoto.checkWorkout(draft?.id);
+    FitnessCamera.checkWorkout();
     if(dialog.open && event.key!==draftKey){
       dialog.addEventListener('close',refreshAfterEdit,{once:true});
     }
@@ -1446,5 +1458,5 @@ const FitnessWorkout = (() => {
     }
   });
 
-  return {start,addMovement,view,mount,mountClips,resumeSummary,result,showResult,unit:unitFor,maxAmount,names:()=>catalog().map(e=>e.name),isActive:()=>!!current(),id:()=>current()?.id,name:()=>current()?.name};
+  return {start,addMovement,view,mount,mountClips,resumeSummary,result,showResult,acceptsRecording,unit:unitFor,maxAmount,names:()=>catalog().map(e=>e.name),isActive:()=>!!current(),id:()=>current()?.id,name:()=>current()?.name};
 })();
