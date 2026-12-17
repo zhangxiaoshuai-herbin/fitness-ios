@@ -106,9 +106,40 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 </select></label>
 </div>
 <div id="trackingFields">
+<details id="photoCheck">
+<summary>拍照锁定本人（第 71 版，选填）</summary>
+<p class="hint">在「训练拍摄」点「拍照锁定本人」，让肩膀和膝盖入镜。点「5 秒后拍照」，核对编号再点「是我，锁定本人」。请只邀请同意拍摄的同伴，空手试拍。</p>
+<p class="hint">训练照只给锁定后新录片段的首次分析建议人选。看清绿框再点「是我，分析这组」或「是我，加入分析队列」。确认锁定不等于同意分析。若选错，别点确认。</p>
+<label>这次测哪一步<select id="photoCase">
+<option value="">没试这项</option>
+<option data-tip="先别点分析，看看有没有自行入队。核对绿框后再点确认，也可以选「稍后再选」。">单人首次选人</option>
+<option data-tip="两人先分开站。锁定本人后交换左右位置，再录一组。只能建议本人，拿不准时应让你手选。">两人交换站位</option>
+<option data-manual data-tip="先单独锁定，再让衣着相近的同伴全程同框。画面分不清时，应让你手选。">同装双人同框</option>
+<option data-manual data-tip="先单独锁定，再让同伴全程靠近或挡住身体。没有清晰画面时不应猜测人选。">全程靠近或重叠</option>
+<option data-manual data-tip="锁定后本人离开画面，整段只拍同伴。不能把同伴当作你，也不要点确认。">本人离场</option>
+<option data-manual data-tip="核对第一段人选后回到训练拍摄，点「解除」。检查锁定标记消失，再录一段，应让你手选。">核对后手动解除</option>
+<option data-manual data-tip="结束这次训练，再开一场。检查锁定标记消失，新片段不能沿用上次建议。">结束训练再开一场</option>
+<option data-manual data-tip="不进入训练，单独拍照锁定后关闭整个拍摄页。重新打开拍摄，不能沿用刚才的锁定。">单独拍摄后关闭页面</option>
+<option data-manual data-tip="从应用切换器完全退出 App，再打开继续训练。新片段不能沿用重启前的锁定。">完全退出再打开</option>
+<option data-manual data-tip="在没有锁定时试拍训练照。先不点「是我，锁定本人」，直接取消或返回。下一段不能出现照片建议。">拍照后取消锁定</option>
+<option data-manual data-tip="先存一段录像，选「稍后再选」。拍照锁定后再打开这段旧录像，不能用后拍的照片替你选人。">锁定前已保存的录像</option>
+<option data-manual data-tip="只看中断后的接续步骤。换到清楚的画面后，必须重新手选，不能用训练照替你接回。">中断后接续</option>
+<option data-manual data-tip="打开已有结果的录像，进入重新分析。应重新手选，不能沿用训练照建议或覆盖结果。">已有结果重新分析</option>
+</select></label>
+<div id="photoAnswers" hidden>
+<p id="photoHint" class="hint"></p>
+<label>点分析之前<select id="photoPick" disabled>
+<option value="">选择实际情况</option><option>绿框建议本人</option><option>没有建议，等待手选</option><option>绿框误选旁人</option><option>未确认照片就锁定</option><option>解除后仍显示锁定</option><option>没能锁定，提示重拍</option><option>没能验证</option>
+</select></label>
+<label>入队和分析<select id="photoAction" disabled>
+<option value="">选择实际情况</option><option>没点确认，未入队或分析</option><option>点确认后才入队或分析</option><option>未确认就入队或分析</option><option>未确认就记组</option><option>点确认后没有响应</option><option>没能验证</option>
+</select></label>
+<p class="hint">只测选人时，跟踪结果选「没有做分析」。本单只记场景和操作结果，不收集照片、衣着细节或身份特征。</p>
+</div>
+</details>
 <details id="searchCheck">
 <summary>按位置找人（选填）</summary>
-<p class="hint">点一下自己上半身所在的位置。先别点编号，看看画面停在哪儿。只试查找时，跟踪结果选「没有做分析」。</p>
+<p class="hint">单独试这项时先解除拍照锁定。点一下自己上半身所在的位置，先别点编号，看看画面停在哪儿。按位置查找不应自动选人或入队。只试查找时，跟踪结果选「没有做分析」。</p>
 <label>查找结果<select id="searchResult">
 <option value="">没试这项</option><option>找到本人所在画面</option><option>只找到旁人</option><option>没有找到</option><option>取消或返回原处</option>
 </select></label>
@@ -228,7 +259,8 @@ const key = "fitness.qa.trial.v1";
 const stationFields = ["stationEnd","stationDownload","stationSwap"];
 const appTimes = ["appWrite","appReady","appVideo"];
 const appFields = [...appTimes,"appVideoState"];
-const followUp = [...stationFields,...appFields,"duration","processing","resume","before","after","verdict","cameraCase","cameraResult","searchResult","searchAction","pairResult","pairDelay","cueResult","manualResult","splitResult"];
+const photoFields = ["photoCase","photoPick","photoAction"];
+const followUp = [...stationFields,...appFields,...photoFields,"duration","processing","resume","before","after","verdict","cameraCase","cameraResult","searchResult","searchAction","pairResult","pairDelay","cueResult","manualResult","splitResult"];
 const cameraInstructions = [
   "建议在空场地测试。只测相机时，跟踪结果可选「没有做分析」。",
   "先调平并对齐，切换器械再切回来。旧的对齐和确认应清空，重新对齐并确认后才可开拍。",
@@ -237,7 +269,7 @@ const cameraInstructions = [
   "相机被系统占用时应停止录制。恢复后重新对齐，检查前段录像和下一段是否各自保存。",
   "分别拍一根、两根手指。打开本机录像，应有两个独立片段，画面各对应一次拍摄。",
   "选深蹲架并正常录完一组。保存后应显示「点选自己」，确认相机已经停用。点「稍后再选」，从报告重新打开，原片还在，没自动计次或记组。",
-  "第一段点选本人，先不开始分析。点「再拍一组」应重新调平和确认对齐。第二段保存后检查画面是否正确，人物和起点不能沿用第一段。"
+  "先解除拍照锁定。第一段手动点选本人，先不开始分析。点「再拍一组」应重新调平和确认对齐。第二段保存后检查画面是否正确，人物和起点不能沿用第一段。"
 ];
 const fields = ["model","os","build","exercise","source","scene","state","actual","auto","report","delay","video","saved",...followUp];
 const numeric = [...appTimes,"pairDelay","duration","processing","actual","auto","delay","video","before","after"];
@@ -284,11 +316,21 @@ function update() {
   $("cameraAnswer").hidden = $("cameraResult").disabled = !testing;
   $("cameraResult").required=testing;
   if (!testing) $("cameraResult").value="";
+  $("photoCase").disabled = manual;
+  if (manual) $("photoCase").value="";
+  const photo = !!$("photoCase").value;
+  $("photoAnswers").hidden = !photo;
+  $("photoHint").textContent = $("photoCase").selectedOptions[0]?.dataset.tip || "";
+  for (const id of ["photoPick","photoAction"]) {
+    $(id).required = photo;
+    $(id).disabled = !photo;
+    if (!photo) $(id).value="";
+  }
   const searched = !!$("searchResult").value;
   $("searchAnswer").hidden = $("searchAction").disabled = !searched;
   $("searchAction").required = searched;
   if (!searched) $("searchAction").value="";
-  $("noAnalysis").hidden = $("noAnalysis").disabled = !manual && !testing && !searched && !handoff;
+  $("noAnalysis").hidden = $("noAnalysis").disabled = !manual && !testing && !searched && !handoff && !photo;
   if ($("noAnalysis").disabled && selected("state",6)) $("state").value="";
   const noAnalysis = selected("state",6);
   if (noAnalysis) {
@@ -334,6 +376,7 @@ const validRow = row => row &&
     ? row.state === choice("state",6) && !!row.manualResult && row.actual == null && row.auto == null
     : !row.manualResult) &&
   (!row.splitResult || (complete(row) && row.report === choice("report",1))) &&
+  (!photoFields.some(id=>row[id]) || (photoFields.every(id=>row[id]) && row.exercise!==$("manualSquat").value)) &&
   (!stationFields.some(id=>row[id]) || [choice("source",1),choice("source",2)].includes(row.source)) &&
   (!appFields.some(id=>row[id]!=null) || (row.report===choice("report",1) && row.state!==choice("state",6))) &&
   (!row.appVideoState || row.appVideo==null) &&
@@ -416,6 +459,35 @@ function searchSummary(rows) {
   if (unknown) lines.push("没能验证选人或入队 "+unknown+" 次");
   return lines;
 }
+function needsManual(r) {
+  const scenario = Array.from($("photoCase").options).find(o=>o.value===r.photoCase);
+  return !!scenario?.hasAttribute("data-manual");
+}
+function photoIssues(r) {
+  if (!r.photoCase) return [];
+  const problems=[];
+  if (r.photoPick===choice("photoPick",1) && needsManual(r)) problems.push("应手选却仍给出建议");
+  if ([3,4,5].some(i=>r.photoPick===choice("photoPick",i))) problems.push(r.photoPick);
+  if ([3,4,5].some(i=>r.photoAction===choice("photoAction",i))) problems.push(r.photoAction);
+  return problems.map(problem=>r.photoCase+" · "+problem);
+}
+function photoDetail(r) {
+  return r.photoCase ? "拍照锁定 · "+photoFields.map(id=>r[id]).join(" · ") : "";
+}
+function photoSummary(rows) {
+  const group = rows.filter(r=>r.photoCase);
+  if (!group.length) return [];
+  const count = (id,i)=>group.filter(r=>r[id]===choice(id,i)).length;
+  const recommended = group.filter(r=>!needsManual(r) && r.photoPick===choice("photoPick",1)).length;
+  const manual = group.filter(r=>needsManual(r) && r.photoPick===choice("photoPick",1)).length;
+  const flagged = group.filter(r=>photoIssues(r).length).length;
+  const unknown = group.filter(r=>r.photoPick===choice("photoPick",7) || r.photoAction===choice("photoAction",6)).length;
+  return ["","拍照锁定 "+group.length+" 次 · 待复查 "+flagged+" 次",
+    "首次建议本人 "+recommended+" 次 · 等待手选 "+count("photoPick",2)+" 次 · 提示重拍 "+count("photoPick",6)+" 次",
+    "绿框误选旁人 "+count("photoPick",3)+" 次 · 应手选却仍给出建议 "+manual+" 次",
+    "未确认就入队或分析 "+count("photoAction",3)+" 次 · 未确认就记组 "+count("photoAction",4)+" 次",
+    "确认后才入队或分析 "+count("photoAction",2)+" 次 · 有项目没能验证 "+unknown+" 次"];
+}
 function summary(rows) {
   if (!rows.length) return "还没录入实测结果。";
   const camera = rows.filter(r=>r.cameraCase && r.cameraResult);
@@ -423,7 +495,7 @@ function summary(rows) {
   const issues = checked.filter(r=>r.cameraResult!==choice("cameraResult",1));
   const cameraLines = camera.length ? ["", "相机检查 "+camera.length+" 次 · 异常 "+issues.length+" 次 · 没能验证 "+(camera.length-checked.length)+" 次"] : [];
   const only = rows.filter(r=>r.state===choice("state",6)).length;
-  const extra = [...cameraLines,...searchSummary(rows)];
+  const extra = [...cameraLines,...photoSummary(rows),...searchSummary(rows)];
   const checksByCode = rows.filter(r=>stationFields.some(id=>r[id]));
   if (checksByCode.length) {
     const flagged = checksByCode.filter(r=>stationIssues(r).length);
@@ -527,7 +599,7 @@ function searchDetail(r) {
 function label(r) {
   if (!r.manualResult && r.state===choice("state",6) && stationDetail(r)) return r.exercise+" · 扫码交接，未做分析";
   if (r.manualResult) return r.exercise+" · "+r.scene+" · "+r.manualResult;
-  if (r.state===choice("state",6)) return r.searchResult ? r.exercise+" · "+r.scene+" · 没有做分析" : "只测相机";
+  if (r.state===choice("state",6)) return r.searchResult || r.photoCase ? r.exercise+" · "+r.scene+" · 没有做分析" : "只测相机";
   return r.exercise+" · "+r.scene+" · "+r.state+(complete(r) ? "（实做 "+r.actual+" 次，识别 "+r.auto+" 次）" : "");
 }
 function reviewDetail(r) {
@@ -537,6 +609,7 @@ function reviewDetail(r) {
 }
 function issues(r) {
   const reasons = stationIssues(r).map(issue=>"扫码交接 · "+issue);
+  reasons.push(...photoIssues(r));
   const is = (id,...indices) => indices.some(i => r[id] === choice(id,i));
   if (is("state",3,4,5)) reasons.push(r.state);
   if (paused(r) && is("resume",2)) reasons.push("重新选人后认错人");
@@ -641,6 +714,12 @@ function render() {
     }
     text.textContent = (i+1)+". "+label(r);
     if (r.state === choice("state",3)) text.className = "alert";
+    if (r.photoCase) {
+      const detail=document.createElement("small");
+      detail.textContent=photoDetail(r);
+      if (photoIssues(r).length) detail.className="alert";
+      text.append(detail);
+    }
     for (const line of [stationDetail(r),appWaitDetail(r)]) {
       if (!line) continue;
       const detail=document.createElement("small");
@@ -697,19 +776,21 @@ function feedback() {
     (i+1)+". "+r.model+" · iOS "+r.os+" · 构建 "+r.build+" · "+r.source,
     label(r)+(complete(r) || r.actual===null ? "" : " · 实做 "+r.actual+" 次"),
     issues(r).length ? "需复查 · "+issues(r).join("、") : "",
-    stationDetail(r),cameraDetail(r),searchDetail(r),reselectionDetail(r),processingDetail(r),appWaitDetail(r),reviewDetail(r),
+    stationDetail(r),cameraDetail(r),photoDetail(r),searchDetail(r),reselectionDetail(r),processingDetail(r),appWaitDetail(r),reviewDetail(r),
     r.state===choice("state",6) ? "" : "报告 "+r.report+" · 手动报告等待（秒）"+fmt(r.delay)+" · 手动录像等待（秒）"+fmt(r.video),
     r.state===choice("state",6) ? "" : "重启复查 "+r.saved].filter(Boolean).join("\n"))].join("\n\n");
 }
 $("cameraResult").addEventListener("invalid",()=>{ $("cameraCheck").open=true; });
 $("cameraCase").addEventListener("change",()=>{ $("cameraResult").value=""; update(); });
+for(const id of ["photoPick","photoAction"]) $(id).addEventListener("invalid",()=>{ $("photoCheck").open=true; });
+$("photoCase").addEventListener("change",()=>{ $("photoPick").value=$("photoAction").value=""; update(); });
 $("searchAction").addEventListener("invalid",()=>{ $("searchCheck").open=true; });
 $("searchResult").addEventListener("change",()=>{ $("searchAction").value=""; update(); });
 for(const id of ["source","exercise"]) $(id).addEventListener("change",()=>{
   for (const field of ["searchResult",...stationFields]) $(field).value="";
 });
 for(const id of ["source","exercise","scene"]) $(id).addEventListener("change",()=>{
-  for (const field of appFields) $(field).value="";
+  for (const field of [...appFields,...photoFields]) $(field).value="";
   $("manualResult").value=$("splitResult").value=$("pairResult").value=$("cueResult").value="";
   update();
 });
@@ -727,7 +808,7 @@ $("trial").onsubmit = event => {
   rows.push(row); keep();
   $("error").textContent="";
   $("note").textContent=selected("state",6) ? "已记下检查结果，不计入训练统计。" : "已记下第 "+rows.length+" 段。下一段可沿用机型和动作。";
-  [...stationFields,"appVideoState","state","report","saved","cameraCase","cameraResult","searchResult","searchAction","pairResult","cueResult","manualResult","splitResult",...numeric].forEach(id => $(id).value="");
+  [...stationFields,...photoFields,"appVideoState","state","report","saved","cameraCase","cameraResult","searchResult","searchAction","pairResult","cueResult","manualResult","splitResult",...numeric].forEach(id => $(id).value="");
   update();
 };
 $("clear").onclick = () => {

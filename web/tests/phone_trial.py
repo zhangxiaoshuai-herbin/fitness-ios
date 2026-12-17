@@ -74,7 +74,8 @@ def check(browser, width):
         const older = JSON.parse(localStorage.getItem(key))[1];
         for (const field of ['resume','before','after','verdict','cameraCase','cameraResult','duration','processing',
                              'searchResult','searchAction','manualResult','splitResult','stationEnd','stationDownload',
-                             'stationSwap','appWrite','appReady','appVideo','appVideoState'])
+                             'stationSwap','appWrite','appReady','appVideo','appVideoState',
+                             'photoCase','photoPick','photoAction'])
             delete older[field];
         localStorage.setItem(key, JSON.stringify([older]));
     }""")
@@ -709,6 +710,158 @@ def check_station_and_wait(browser, width):
     context.close()
 
 
+def check_photo_lock(browser, width):
+    context = browser.new_context(viewport={"width": width, "height": 844}, is_mobile=True,
+                                  has_touch=True, locale="zh-CN", offline=True)
+    page = context.new_page()
+    page.set_default_timeout(5000)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("request", lambda req: errors.append(req.url) if not req.url.startswith("file:") else None)
+    page.goto(TRIAL.as_uri())
+    q = page.locator
+
+    def choose(field, text):
+        q("#" + field).select_option(label=text)
+
+    def save():
+        q("button[type=submit]").click()
+        expect(q("#error")).to_have_text("")
+        for field in ("photoCase", "photoPick", "photoAction", "state"):
+            expect(q("#" + field)).to_have_value("")
+
+    choose("model", "iPhone 17")
+    q("#os").fill("26.1")
+    q("#build").fill("710")
+    q("#photoCheck summary").click()
+    expect(q("#photoCheck")).to_contain_text("第 71 版")
+    expect(q("#photoCheck")).to_contain_text("是我，加入分析队列")
+    expect(q("#photoCheck")).to_contain_text("确认锁定不等于同意分析")
+    expect(q("#photoAnswers")).to_be_hidden()
+    choose("photoCase", "单人首次选人")
+    expect(q("#photoHint")).to_contain_text("自行入队")
+    choose("state", "没有做分析")
+    q("#photoCheck summary").click()
+    q("button[type=submit]").click()
+    expect(q("#photoPick")).to_be_visible()
+    expect(q("#list li")).to_have_count(0)
+    choose("photoPick", "绿框建议本人")
+    q("button[type=submit]").click()
+    expect(q("#list li")).to_have_count(0)
+    choose("photoAction", "没点确认，未入队或分析")
+    choose("photoCase", "两人交换站位")
+    for field in ("photoPick", "photoAction"):
+        expect(q("#" + field)).to_have_value("")
+    choose("photoPick", "绿框建议本人")
+    choose("photoAction", "点确认后才入队或分析")
+    choose("exercise", "徒手深蹲（仅录像）")
+    expect(q("#photoCheck")).to_be_hidden()
+    for field in ("photoCase", "photoPick", "photoAction"):
+        expect(q("#" + field)).to_be_disabled()
+        expect(q("#" + field)).to_have_value("")
+    choose("exercise", "深蹲")
+    expect(q("#state")).to_have_value("")
+    choose("photoCase", "核对后手动解除")
+    choose("photoPick", "解除后仍显示锁定")
+    choose("source", "自购设备")
+    expect(q("#photoCase")).to_have_value("")
+    expect(q("#photoPick")).to_have_value("")
+    choose("source", "手机三脚架")
+
+    def check_only(scenario, suggestion, action="没点确认，未入队或分析"):
+        choose("photoCase", scenario)
+        choose("photoPick", suggestion)
+        choose("photoAction", action)
+        choose("state", "没有做分析")
+        expect(q("#actual")).to_be_disabled()
+        expect(q("#report")).to_be_disabled()
+        save()
+
+    check_only("单人首次选人", "绿框建议本人")
+    for scenario in ["同装双人同框", "全程靠近或重叠", "本人离场", "核对后手动解除", "结束训练再开一场",
+                     "单独拍摄后关闭页面", "完全退出再打开", "拍照后取消锁定", "锁定前已保存的录像",
+                     "中断后接续", "已有结果重新分析"]:
+        check_only(scenario, "没有建议，等待手选")
+    check_only("单人首次选人", "没能锁定，提示重拍", "没能验证")
+    expect(q("#result")).to_contain_text("拍照锁定 13 次 · 待复查 0 次")
+    expect(q("#result")).to_contain_text("未做动作分析 13 次")
+    expect(q("#result")).not_to_contain_text("按位置找人")
+    expect(q("#result")).not_to_contain_text("计数完成")
+    expect(q("#coverageTitle")).to_contain_text("0 / 12")
+    expect(q("#reviewList")).to_be_hidden()
+    choose("scene", "旁人经过，没有遮挡")
+    choose("photoCase", "两人交换站位")
+    choose("photoPick", "绿框建议本人")
+    choose("photoAction", "点确认后才入队或分析")
+    choose("state", "始终是本人，计数完成")
+    q("#actual").fill("3")
+    q("#auto").fill("3")
+    choose("report", "正常打开")
+    choose("saved", "没有测试")
+    save()
+    expect(q("#coverageTitle")).to_contain_text("1 / 12")
+    expect(q("#reviewList")).to_be_hidden()
+
+    q("#build").fill("711")
+    check_only("本人离场", "绿框误选旁人", "未确认就入队或分析")
+    check_only("核对后手动解除", "解除后仍显示锁定")
+    check_only("同装双人同框", "绿框建议本人")
+    check_only("中断后接续", "绿框建议本人")
+    check_only("已有结果重新分析", "绿框建议本人")
+    check_only("拍照后取消锁定", "未确认照片就锁定", "未确认就记组")
+    check_only("单人首次选人", "绿框建议本人", "点确认后没有响应")
+    # A suggestion is normal for the first photo match only. A location search
+    # still requires manual selection and must never silently enqueue anything.
+    q("#searchCheck summary").click()
+    choose("searchResult", "找到本人所在画面")
+    choose("searchAction", "自动选人")
+    choose("state", "没有做分析")
+    save()
+    page.reload()
+    expect(q("#list li")).to_have_count(22)
+    q("#buildFilter").select_option("711")
+    expect(q("#result")).to_contain_text("拍照锁定 7 次 · 待复查 7 次")
+    expect(q("#result")).to_contain_text("绿框误选旁人 1 次 · 应手选却仍给出建议 3 次")
+    expect(q("#result")).to_contain_text("未确认就入队或分析 1 次 · 未确认就记组 1 次")
+    expect(q("#result")).to_contain_text("按位置找人 1 次")
+    expect(q("#result")).to_contain_text("自动选人 1 次 · 自动入队 0 次")
+    expect(q("#issueLinks a")).to_have_count(8)
+    for problem in ["本人离场 · 绿框误选旁人", "本人离场 · 未确认就入队或分析", "解除后仍显示锁定",
+                    "中断后接续 · 应手选却仍给出建议", "未确认照片就锁定", "未确认就记组", "点确认后没有响应"]:
+        expect(q("#issueLinks")).to_contain_text(problem)
+    q("#export").click()
+    bad = q("#feedback").input_value()
+    assert "按位置找人 · 找到本人所在画面 · 自动选人" in bad
+    assert "拍照锁定 · 本人离场 · 绿框误选旁人 · 未确认就入队或分析" in bad
+    assert "构建 710" not in bad
+    q("#buildFilter").select_option("710")
+    expect(q("#feedback")).to_have_value("")
+    expect(q("#reviewList")).to_be_hidden()
+    expect(q("#result")).to_contain_text("实测 1 段，跟对本人且计数完成 1 段")
+    expect(q("#result")).to_contain_text("首次建议本人 2 次 · 等待手选 11 次 · 提示重拍 1 次")
+    expect(q("#result")).to_contain_text("确认后才入队或分析 1 次 · 有项目没能验证 1 次")
+    q("#export").click()
+    good = q("#feedback").input_value()
+    assert "按位置找人" not in good and "构建 711" not in good and "需复查" not in good
+    assert "拍照锁定 · 两人交换站位 · 绿框建议本人 · 点确认后才入队或分析" in good
+    assert page.evaluate("document.body.scrollWidth <= innerWidth")
+    assert q("#photoCheck :is(input,textarea)").count() == 0
+    # Do not echo free-form or partial fields from a modified local store.
+    page.evaluate("""() => {
+        const key='fitness.qa.trial.v1', rows=JSON.parse(localStorage.getItem(key));
+        const clean=rows[0];
+        localStorage.setItem(key, JSON.stringify([clean, {...clean, photoCase:'私密备注'},
+            {...clean, photoPick:null}, {...clean, photoAction:'data:image/png;不应导出'}]));
+    }""")
+    page.reload()
+    expect(q("#list li")).to_have_count(1)
+    q("#export").click()
+    feedback = q("#feedback").input_value()
+    assert "私密备注" not in feedback and "data:image" not in feedback
+    assert not errors, errors
+    context.close()
+
+
 if __name__ == "__main__":
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE"))
@@ -723,4 +876,6 @@ if __name__ == "__main__":
             print("PASS manual-only squat and split replay", width)
             check_station_and_wait(browser, width)
             print("PASS independent station handoff and report clocks", width)
+            check_photo_lock(browser, width)
+            print("PASS photo-lock suggestion, consent and release", width)
         browser.close()
