@@ -63,13 +63,30 @@ final class PoseAssociationTests: XCTestCase {
         XCTAssertTrue(disjoint.completions.isEmpty)
     }
 
-    func testKneeTimingCheckDoesNotReplaceInterruptionOrChangeArmCounting() {
-        let stop = pairedReview(left: [4, 5, 6], right: [15, 16, 17], stop: .weakTrack)
-        XCTAssertEqual(stop.stopReason, .weakTrack)
-        XCTAssertTrue(stop.completions.isEmpty)
+    func testBilateralTimingConflictPreservesAnEarlierTrackingStop() {
+        for knees in [true, false] {
+            let stop = pairedReview(left: [4, 5, 6], right: [15, 16, 17], knees: knees, stop: .weakTrack)
+            XCTAssertEqual(stop.stopReason, .weakTrack)
+            XCTAssertTrue(stop.completions.isEmpty)
+        }
+    }
+
+    func testDisjointArmsDoNotOfferToRecordAnySupportedTwoArmMovement() throws {
         let arms = pairedReview(left: [4, 5, 6], right: [15, 16, 17], knees: false)
-        XCTAssertNil(arms.stopReason)
-        XCTAssertEqual(arms.completions, [0.875])
+        let saved = try JSONDecoder().decode(MotionReview.self, from: JSONEncoder().encode(arms))
+        XCTAssertEqual(saved.stopReason, .inconsistentArms)
+        XCTAssertTrue(saved.stopReason?.guidance.contains("时间") == true)
+        XCTAssertTrue(saved.needsCountCheck)
+        XCTAssertFalse(saved.canResumeTracking)
+        XCTAssertEqual(saved.reviewLink.time, 0)
+        for station in [GymStation.bench, .cable, .pushup] {
+            var clip = TrainingClip(station: station.rawValue, workoutID: UUID(), review: saved)
+            XCTAssertNil(clip.suggestedCount)
+            XCTAssertEqual(WorkoutVideoReport.phase(for: clip, running: nil, queued: false, failed: false), .check)
+            clip.confirmedRepetitions = 1
+            XCTAssertEqual(WorkoutVideoReport.phase(for: clip, running: nil, queued: false, failed: false), .complete)
+            XCTAssertNil(clip.suggestedCount)
+        }
     }
 
     func testTrackingCannotBridgeMissingFramesOrAnExtendedFreeze() {

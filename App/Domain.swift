@@ -289,7 +289,7 @@ enum TrackingStop: String, Codable {
 
     var guidance: String {
         switch self {
-        case .inconsistentArms: "两侧手臂的往返次数不一致，请回看整组录像核对次数。"
+        case .inconsistentArms: "画面里左右手臂的次数或时间对不上，请回看整组，自己核对次数。"
         case .inconsistentLegs: "左右膝识别出的次数或时间不一致，请回看整组录像核对次数。"
         case .personMissing: "画面中未能定位训练者。请回看到中断处，检查躯干是否被器械遮挡。"
         case .weakTrack: "画面跟踪置信度不足。请回看到中断处，检查光线、拍摄距离和镜头晃动。"
@@ -423,7 +423,7 @@ struct MotionReview: Codable, Equatable {
     }
     var headline: String {
         if stopReason == .inconsistentLegs { return "左右膝的往返对不上，本组待核对" }
-        if stopReason == .inconsistentArms { return "两侧计数不一致，本组待核对" }
+        if stopReason == .inconsistentArms { return "左右手臂的往返对不上，本组待核对" }
         if hasTrackingGaps {
             let status = interrupted ? "跟踪再次中断" : "中间有未跟踪的片段"
             return completions.isEmpty ? status + "，整组次数待核对" :
@@ -776,9 +776,10 @@ struct BilateralMovementTrack {
         let other = preferLeft ? right : left
         let countConflict = samples >= 8 && min(left.visible, right.visible) >= Int(ceil(Double(samples) * 0.9))
             && left.cycles.count != right.cycles.count && !side.explainsExtraCycles(comparedWith: other)
-        // For squats and leg presses, equal totals can still describe different
-        // returns. Compare completed movements in order, not individual frames.
-        let timingConflict = usesKnee && left.cycles.count == right.cycles.count &&
+        // Every supported automatic template expects a simultaneous bilateral
+        // movement. Two clear returns at different times cannot corroborate
+        // one another. Slight timing offsets and a hidden side remain valid.
+        let timingConflict = left.cycles.count == right.cycles.count &&
             zip(left.cycles, right.cycles).contains { lhs, rhs in !lhs.overlaps(rhs) }
         let conflicting = countConflict || timingConflict
         let reason = stop ?? (conflicting ? (usesKnee ? TrackingStop.inconsistentLegs : .inconsistentArms) : nil)

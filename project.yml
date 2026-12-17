@@ -30,6 +30,7 @@ targets:
         type: file
         buildPhase: sources
       - Tests/RecordedMotionTests.swift
+      - Tests/BilateralTimingTests.swift
       - path: Tests/Fixtures
         excludes:
           - SOURCES.md
