@@ -796,15 +796,24 @@ struct TorsoLocation: Codable, Equatable {
     let center: CGPoint
     let span: Double
 
-    // Compare only consecutive frames. An ambiguous match ends this segment.
+    private func canReach(_ other: Self, distance: Double) -> Bool {
+        span > 0 && other.span / span >= 0.70 && other.span / span <= 1.43 &&
+            distance <= max(0.025, min(0.11, span * 0.48))
+    }
+
     func uniqueMatch(in candidates: [TorsoLocation]) -> Int? {
-        let matches = candidates.indices.filter { i in
-            let other = candidates[i]
-            let delta = hypot(other.center.x-center.x, other.center.y-center.y)
-            return span > 0 && other.span / span >= 0.70 && other.span / span <= 1.43 &&
-                delta <= max(0.025, min(0.11, span * 0.48))
+        var match: Int?
+        for (index, other) in candidates.enumerated() {
+            let distance = hypot(other.center.x - center.x, other.center.y - center.y)
+            let forward = canReach(other, distance: distance)
+            let reverse = other.canReach(self, distance: distance)
+            // A larger torso can cover more ground between samples. A match in
+            // either direction creates ambiguity, but tracking requires both.
+            guard forward || reverse else { continue }
+            guard forward, reverse, match == nil else { return nil }
+            match = index
         }
-        return matches.count == 1 ? matches[0] : nil
+        return match
     }
 }
 

@@ -25,6 +25,8 @@ targets:
       - App/GymStation.swift
       - App/ClipPoseReader.swift
       - App/ClipPreviewReader.swift
+      - App/TrainingAppearance.swift
+      - Tests/TrainingAppearanceTests.swift
       - App/BenchPoseReader.swift
       - path: App/BenchLandmarks.mlpackage
         type: file

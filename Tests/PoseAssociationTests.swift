@@ -276,6 +276,38 @@ final class PoseAssociationTests: XCTestCase {
         XCTAssertNil(old.successor(of: 0, in: next, tracked: next.boxes[0]))
     }
 
+    private func lanes(_ positions: [(x: Double, span: Double)]) -> PoseAssociation {
+        PoseAssociation(torsos: positions.map { TorsoLocation(center: CGPoint(x: $0.x, y: 0.5), span: $0.span) },
+                        boxes: positions.map { CGRect(x: $0.x - 0.25 * $0.span, y: 0.5 - 0.65 * $0.span,
+                                                     width: 0.5 * $0.span, height: 1.3 * $0.span) })
+    }
+
+    func testOcclusionAndSeparationRejectASecondMatchVisibleOnlyFromTheLargerTorso() {
+        // Both people can reach x=0.46 in one sample. Looking back from the
+        // smaller detection alone misses the second person's 0.09 displacement.
+        let lone = lanes([(0.46, 0.16)])
+        for index in [0, 1] {
+            let pair = index == 0 ? lanes([(0.40, 0.16), (0.55, 0.22)]) : lanes([(0.55, 0.22), (0.40, 0.16)])
+            XCTAssertTrue(pair.isDistinct(index))
+            XCTAssertNil(pair.successor(of: index, in: lone, tracked: lone.boxes[0]))
+            XCTAssertNil(lone.successor(of: 0, in: pair, tracked: pair.boxes[index]))
+        }
+    }
+
+    func testOneWayMotionAloneCannotAuthorizeTracking() {
+        let near = lanes([(0.55, 0.22)])
+        let far = lanes([(0.46, 0.16)])
+        XCTAssertNil(near.successor(of: 0, in: far, tracked: far.boxes[0]))
+        XCTAssertNil(far.successor(of: 0, in: near, tracked: near.boxes[0]))
+    }
+
+    func testDistinctParallelMotionKeepsEachPersonDespiteReorderedDetections() {
+        let first = lanes([(0.40, 0.16), (0.55, 0.22)])
+        let next = lanes([(0.58, 0.22), (0.43, 0.16)])
+        XCTAssertEqual(first.successor(of: 0, in: next, tracked: next.boxes[1]), 1)
+        XCTAssertEqual(first.successor(of: 1, in: next, tracked: next.boxes[0]), 0)
+    }
+
     func testRejectsOverlappingTorsosAndTrackerContainingABystander() {
         XCTAssertFalse(frame([0.40, 0.42], width: 0.12).isDistinct(0))
         let old = frame([0.40, 0.70])

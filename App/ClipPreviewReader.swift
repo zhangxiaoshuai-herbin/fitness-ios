@@ -40,6 +40,7 @@ struct ClipPreviewMatch {
     let requestedTime: Double
     let frame: PoseFrame
     let usable: Set<Int>
+    var photoMatch: Int? = nil
 }
 
 /// One preview request per reader. Publish the still before attempting Vision so
@@ -99,10 +100,18 @@ actor ClipPreviewReader {
         return valid
     }
 
-    // Reuse the exact still and its detections. There is no selected index:
-    // even a sole person found inside the box requires a separate, explicit tap.
+    // Always compare *all* detections before checking joint visibility.
+    // A bystander with missing joints must not silently vanish from the match.
+    func matchedPerson(_ photo: TrainingAppearance, in frame: PoseFrame, usable: Set<Int>) -> Int? {
+        guard !Task.isCancelled, let index = photo.match(in: frame),
+              usable.contains(index), frame.association.isDistinct(index) else { return nil }
+        return index
+    }
+
+    // A manually marked area is a search hint only. It never selects someone.
     func nextStart(after start: Double, through last: Double,
-                   area: ClipSearchArea? = nil) async throws -> ClipPreviewMatch? {
+                   area: ClipSearchArea? = nil, photo: TrainingAppearance? = nil) async throws -> ClipPreviewMatch? {
+        guard area == nil || photo == nil else { return nil }
         for time in Self.searchTimes(after: start, through: last) {
             try Task.checkCancellation()
             let frame: PoseFrame
@@ -115,7 +124,9 @@ actor ClipPreviewReader {
             guard !usable.isEmpty else { continue }
             if let area, !area.accepts(frame.association, usable: usable) { continue }
             try Task.checkCancellation()
-            return ClipPreviewMatch(requestedTime: time, frame: frame, usable: usable)
+            let match = photo.flatMap { matchedPerson($0, in: frame, usable: usable) }
+            if photo != nil, match == nil { continue }
+            return ClipPreviewMatch(requestedTime: time, frame: frame, usable: usable, photoMatch: match)
         }
         try Task.checkCancellation()
         return nil

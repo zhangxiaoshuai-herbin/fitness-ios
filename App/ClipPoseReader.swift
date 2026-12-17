@@ -55,6 +55,27 @@ struct PoseFrame {
     var association: PoseAssociation { PoseAssociation(torsos: people.map(\.torso), boxes: people.map(\.box)) }
 }
 
+#if DEBUG && targetEnvironment(simulator)
+// The simulator has no camera and sometimes no Vision runtime. These points
+// annotate the first still of squat-observed.mp4, in 720 x 406 source pixels.
+// Only the detector is substituted. The live appearance check still reads RGB.
+enum TrainingPhotoFixture {
+    static func frame(image: CGImage, time: Double) -> PoseFrame {
+        func joint(_ x: CGFloat, _ y: CGFloat) -> PosePerson.Joint {
+            .init(location: CGPoint(x: x / 720, y: 1 - y / 406), confidence: 0.96)
+        }
+        let subject = PosePerson(joints: [
+            .leftShoulder: joint(410, 98), .rightShoulder: joint(451, 97),
+            .leftHip: joint(414, 202), .rightHip: joint(444, 201),
+            .leftKnee: joint(409, 289), .rightKnee: joint(457, 281),
+            .leftAnkle: joint(407, 374), .rightAnkle: joint(459, 358)
+        ], torso: TorsoLocation(center: CGPoint(x: 0.595, y: 0.63), span: 0.26),
+        box: CGRect(x: 0.52, y: 0.46, width: 0.15, height: 0.34))
+        return PoseFrame(image: image, people: [subject], time: time)
+    }
+}
+#endif
+
 enum PoseSide { case left, right }
 private enum PoseSelectionError: Error { case overlappingPeople }
 struct ClipSelectionLost: Error {}
@@ -183,6 +204,13 @@ struct ClipPoseReader {
         // observations from the bench fixture only in the isolated UI test.
         // RecordedMotionTests exercises the actual Vision requests on macOS.
         let env = ProcessInfo.processInfo.environment
+        if usesKnee, !usesLegPress, time < 0.10, env["FITNESS_UI_TEST_PHOTO"] == "1",
+           env["FITNESS_UI_TEST_CAPTURE_SAVE"] == "1",
+           let token = env["FITNESS_UI_TEST_ID"], let id = UUID(uuidString: token),
+           let url = (generator.asset as? AVURLAsset)?.url,
+           Array(url.deletingLastPathComponent().pathComponents.suffix(3)) == ["FitnessUITests", id.uuidString, "Clips"] {
+            return TrainingPhotoFixture.frame(image: image, time: time)
+        }
         if usesBench, env["FITNESS_UI_TEST_LOCATE"] == "1",
            let token = env["FITNESS_UI_TEST_ID"], let id = UUID(uuidString: token),
            let url = (generator.asset as? AVURLAsset)?.url,
@@ -196,12 +224,12 @@ struct ClipPoseReader {
         #endif
         return try autoreleasepool {
             guard let source = PoseInput(image) else { return PoseFrame(image: image, people: [], time: time) }
-            var people = try detectPeople(in: source)
+            var people = try Self.detectPeople(in: source)
             if usesLegPress {
                 for radians in [-CGFloat.pi / 4, CGFloat.pi / 4] {
                     try Task.checkCancellation()
                     guard let rotated = PoseInput(image, rotating: radians) else { continue }
-                    let reclined = try detectPeople(in: rotated).filter { hasInclinedTorso($0, in: image) }
+                    let reclined = try Self.detectPeople(in: rotated).filter { hasInclinedTorso($0, in: image) }
                     let previousView = people
                     for candidate in reclined {
                         let matching = previousView.indices.filter { i in
@@ -221,7 +249,16 @@ struct ClipPoseReader {
         }
     }
 
-    private func detectPeople(in input: PoseInput) throws -> [PosePerson] {
+    // A reference photo already has an upright orientation. Reuse the movie's
+    // detector and coordinate system without creating a movie or a file.
+    static func trainingPortrait(_ image: CGImage) throws -> PoseFrame {
+        try Task.checkCancellation()
+        guard let input = PoseInput(image) else { throw ClipSelectionLost() }
+        let people = try detectPeople(in: input).sorted { $0.torso.center.x < $1.torso.center.x }
+        return PoseFrame(image: image, people: people, time: 0)
+    }
+
+    private static func detectPeople(in input: PoseInput) throws -> [PosePerson] {
         let pose = VNDetectHumanBodyPoseRequest()
         #if targetEnvironment(simulator)
         pose.usesCPUOnly = true

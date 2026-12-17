@@ -1,0 +1,156 @@
+import AVFoundation
+import CoreGraphics
+import Vision
+import XCTest
+#if os(iOS)
+@testable import Fitness
+#endif
+
+final class TrainingAppearanceTests: XCTestCase {
+    private typealias RGB = (Int, Int, Int)
+    private let blue = (36, 94, 192), red = (185, 53, 43), black = (32, 34, 40)
+
+    private func person(_ points: [CGPoint], knees: Bool = true) -> PosePerson {
+        let names: [VNHumanBodyPoseObservation.JointName] = [.leftShoulder, .rightShoulder, .leftHip,
+                                                            .rightHip, .leftKnee, .rightKnee]
+        let joints = Dictionary(uniqueKeysWithValues: zip(names, points).enumerated().map { i, pair in
+            (pair.0, PosePerson.Joint(location: pair.1, confidence: !knees && i >= 4 ? 0.2 : 0.95))
+        })
+        let xs = points.prefix(4).map(\.x), ys = points.prefix(4).map(\.y)
+        let box = CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+        let span = max(box.width, box.height)
+        return PosePerson(joints: joints, torso: TorsoLocation(center: CGPoint(x: box.midX, y: box.midY), span: span),
+                          box: box.insetBy(dx: -0.15 * span, dy: -0.15 * span))
+    }
+
+    private func scene(_ outfits: [(CGFloat, RGB, RGB)], lying: Bool = false,
+                       knees: Bool = true, head: RGB = (75, 85, 95)) throws -> PoseFrame {
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try XCTUnwrap(CGContext(data: nil, width: 320, height: 320, bitsPerComponent: 8,
+                                               bytesPerRow: 0, space: space,
+                                               bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.scaleBy(x: 320, y: 320)
+        let rotation = lying ? CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 1, ty: 0) : .identity
+        var people: [PosePerson] = []
+        for (x, shirt, shorts) in outfits {
+            func paint(_ color: RGB, _ y: CGFloat, _ height: CGFloat) {
+                context.setFillColor(red: CGFloat(color.0) / 255, green: CGFloat(color.1) / 255,
+                                     blue: CGFloat(color.2) / 255, alpha: 1)
+                context.fill(CGRect(x: x - 0.09, y: y, width: 0.18, height: height).applying(rotation))
+            }
+            paint(head, 0.8, 0.15)
+            paint(shirt, 0.48, 0.32)
+            paint(shorts, 0.23, 0.25)
+            let points = [CGPoint(x: x - 0.05, y: 0.76), CGPoint(x: x + 0.05, y: 0.76),
+                          CGPoint(x: x - 0.04, y: 0.48), CGPoint(x: x + 0.04, y: 0.48),
+                          CGPoint(x: x - 0.04, y: 0.25), CGPoint(x: x + 0.04, y: 0.25)]
+            people.append(person(points.map { $0.applying(rotation) }, knees: knees))
+        }
+        return PoseFrame(image: try XCTUnwrap(context.makeImage()), people: people, time: 0)
+    }
+
+    func testPhotoCueIgnoresHeadAndFollowsClothingAcrossPositionAndRotation() throws {
+        let standing = try scene([(0.5, blue, black)])
+        let cue = try XCTUnwrap(TrainingAppearance(frame: standing, person: 0))
+        XCTAssertEqual(MemoryLayout<TrainingAppearance>.size, 6)
+        let changedHead = try scene([(0.3, blue, black)], head: red)
+        XCTAssertEqual(TrainingAppearance(frame: changedHead, person: 0), cue)
+        let later = try scene([(0.25, red, black), (0.75, (51, 109, 207), (46, 48, 54))], lying: true)
+        XCTAssertEqual(cue.match(in: later), 1)
+        let reordered = PoseFrame(image: later.image, people: Array(later.people.reversed()), time: 1)
+        XCTAssertEqual(cue.match(in: reordered), 0)
+    }
+
+    func testAloneIsNotEnoughWhenOneGarmentChangesOrLandmarksAreMissing() throws {
+        let ref = try scene([(0.5, blue, black)])
+        let cue = try XCTUnwrap(TrainingAppearance(frame: ref, person: 0))
+        XCTAssertNil(TrainingAppearance(frame: ref, person: -1))
+        XCTAssertNil(cue.match(in: try scene([(0.5, red, black)])))
+        XCTAssertNil(cue.match(in: try scene([(0.5, blue, red)])))
+        XCTAssertNil(cue.match(in: try scene([(0.5, blue, black)], knees: false)))
+        XCTAssertNil(cue.match(in: try scene([])))
+        let blank = try scene([(0.5, blue, blue)])
+        XCTAssertNil(TrainingAppearance(frame: blank, person: 0))
+        let dim = try scene([(0.5, (36, 40, 42), (8, 4, 2))])
+        XCTAssertNil(TrainingAppearance(frame: dim, person: 0))
+    }
+
+    func testSimilarOutfitsCrowdingAndUnknownBystandersCannotPromoteOneWearer() throws {
+        let cue = try XCTUnwrap(TrainingAppearance(frame: scene([(0.5, blue, black)]), person: 0))
+        let duplicate = try scene([(0.25, blue, black), (0.75, blue, black)])
+        XCTAssertNil(cue.match(in: duplicate))
+        XCTAssertNil(TrainingAppearance(frame: duplicate, person: 0))
+        // The second shirt is just beyond the acceptance threshold. A strict
+        // cutoff that discarded this runner-up would promote the first wearer.
+        XCTAssertNil(cue.match(in: try scene([(0.25, blue, black), (0.75, (66, 94, 192), black)])))
+        XCTAssertNil(cue.match(in: try scene([(0.4, blue, black), (0.60, red, black)])))
+        XCTAssertNil(cue.match(in: try scene([(0.25, blue, black), (0.75, black, black)])))
+    }
+
+    private func movie(_ name: String) throws -> AVURLAsset {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: "mp4"))
+        return AVURLAsset(url: url)
+    }
+
+    // Use real decoded pixels and fixed landmarks to cover sampling even on
+    // simulators that cannot run Vision. Coordinates are measured from top left.
+    private func clip(_ name: String, at seconds: Double, points: [(Double, Double)],
+                      offsets: [Double] = [0]) async throws -> PoseFrame {
+        let generator = AVAssetImageGenerator(asset: try movie(name))
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        let image = try await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600)).image
+        let people = offsets.map { shift in
+            person(points.map { CGPoint(x: ($0.0 + shift) / Double(image.width), y: 1 - $0.1 / Double(image.height)) })
+        }
+        return PoseFrame(image: image, people: people, time: seconds)
+    }
+
+    func testRecordedSquatMatchesLaterSetupButNotTwoWearersOrAnotherLifter() async throws {
+        let start: [(Double, Double)] = [(394,92), (450,92), (420,203), (449,201), (409,292), (446,282)]
+        let photo = try await clip("squat-observed", at: 0, points: start)
+        let cue = try XCTUnwrap(TrainingAppearance(frame: photo, person: 0))
+        let later = try await clip("squat-observed", at: 3.5,
+                                   points: [(403,92), (451,91), (424,201), (452,200), (414,291), (447,279)])
+        XCTAssertEqual(cue.match(in: later), 0)
+        let duplicate = try await clip("squat-two-lanes", at: 0, points: start, offsets: [-236, 124])
+        XCTAssertNil(cue.match(in: duplicate))
+        let other = try await clip("pushup-observed", at: 2,
+                                   points: [(145,178), (162,163), (233,185), (241,171), (303,188), (306,185)])
+        XCTAssertNil(cue.match(in: other))
+    }
+
+    func testSameLegPressOutfitAcrossDifferentCameraAngles() async throws {
+        let angled = try await clip("legpress-oblique", at: 0,
+                                    points: [(210,225), (246,249), (327,302), (360,321), (348,189), (364,183)])
+        let side = try await clip("legpress-observed", at: 2,
+                                  points: [(203,170), (200,202), (273,264), (288,287), (281,163), (291,172)])
+        let cue = try XCTUnwrap(TrainingAppearance(frame: angled, person: 0))
+        XCTAssertEqual(cue.match(in: side), 0)
+    }
+
+    #if os(macOS)
+    func testVisionReferenceDeclinesBothCopiesOfTheSameLifter() async throws {
+        func reader(_ name: String) throws -> ClipPoseReader {
+            ClipPoseReader(asset: try movie(name), station: GymStation.rack.rawValue)
+        }
+        let single = try reader("squat-observed")
+        let pair = try await reader("squat-two-lanes").frame(0)
+        XCTAssertGreaterThanOrEqual(pair.people.count, 2)
+        var cue: TrainingAppearance?
+        for time in [0.0, 0.25, 0.5, 0.75, 1] {
+            let photo = try await single.frame(time)
+            guard photo.people.count == 1, let first = TrainingAppearance(frame: photo, person: 0) else { continue }
+            cue = first
+            break
+        }
+        let reference = try XCTUnwrap(cue)
+        XCTAssertNil(reference.match(in: pair))
+        for time in [3.5, 3.75, 4.0, 6.5, 6.75] {
+            let next = try await single.frame(time)
+            if next.people.count == 1, reference.match(in: next) == 0 { return }
+        }
+        XCTFail("未能从后续深蹲准备姿势重新找到同一件上衣和短裤")
+    }
+    #endif
+}
