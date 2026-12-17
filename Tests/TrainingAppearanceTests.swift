@@ -144,6 +144,9 @@ final class TrainingAppearanceTests: XCTestCase {
         XCTAssertTrue(confirms(reordered))
         XCTAssertFalse(confirms(reordered, time: 0))
         XCTAssertFalse(confirms(reordered, time: 0.08))
+        XCTAssertFalse(confirms(reordered, time: 4.0 / 24))
+        XCTAssertTrue(confirms(reordered, time: 5.0 / 24))
+        XCTAssertFalse(confirms(reordered, time: 0.27))
         XCTAssertFalse(confirms(reordered, time: 0.55))
         XCTAssertFalse(confirms(try scene([])))
         XCTAssertFalse(confirms(try scene([(0.25, red, black)])))
@@ -180,14 +183,25 @@ final class TrainingAppearanceTests: XCTestCase {
         let reference = try XCTUnwrap(cue)
         XCTAssertNil(reference.match(in: pair))
         let preview = ClipPreviewReader(url: try movie("squat-observed").url, station: GymStation.rack.rawValue)
+        // The first requested sample at +0.20 s can precede our lower
+        // bound. Even then the first valid 24 fps sample must be frame 5.
+        let anchor = try await single.frame(3.5)
+        let decoded = try await preview.confirmationFrame(after: anchor.time)
+        let check = try XCTUnwrap(decoded)
+        XCTAssertEqual(check.time - anchor.time, 5.0 / 24, accuracy: 1.0 / 600)
         var observations = [String]()
         for time in [3.5, 3.75, 4.0, 6.5, 6.75] {
             let next = try await single.frame(time)
             guard next.people.count == 1 else { continue }
             let usable = try await preview.usablePeople(in: next)
             if await preview.confirmedPerson(reference, in: next, usable: usable) == 0 { return }
-            let second = try await single.frame(next.time + 0.20)
-            observations.append("t=\(next.time) dt=\(second.time - next.time) usable=\(usable.contains(0)) first=\(reference.match(in: next) == 0) second=\(reference.match(in: second) == 0) count=\(second.people.count)")
+            guard let second = try await preview.confirmationFrame(after: next.time) else {
+                observations.append("t=\(next.time) no valid second sample")
+                continue
+            }
+            observations.append("t=\(next.time) dt=\(second.time - next.time) usable=\(usable.contains(0))"
+                              + " first=\(reference.match(in: next) == 0) second=\(reference.match(in: second) == 0)"
+                              + " count=\(second.people.count)")
         }
         XCTFail("未能从后续深蹲准备姿势重新找到同一件上衣和短裤 \(observations)")
     }

@@ -113,10 +113,25 @@ actor ClipPreviewReader {
     // frame and its index for the picker, regardless of detection order later.
     private static let confirmationInterval = 0.20
 
+    // A request at +0.20s can return the sample still on screen at that
+    // instant, e.g. +4/24s. Advance only on an early timestamp. Never skip
+    // over a valid sample just because a person was missing or ambiguous.
+    func confirmationFrame(after time: Double) async throws -> PoseFrame? {
+        guard time.isFinite, time >= 0 else { return nil }
+        let target = time + Self.confirmationInterval
+        for offset in [0.0, 0.01, 0.03, 0.05] {
+            let sample = try await decode(at: target + offset)
+            guard sample.time >= target - 1.0 / 600 else { continue }
+            guard FrameContinuity.check(previous: time, requested: target, actual: sample.time) == .advance
+            else { return nil }
+            return try await identify(sample)
+        }
+        return nil
+    }
+
     func confirmedPerson(_ photo: TrainingAppearance, in frame: PoseFrame, usable: Set<Int>) async -> Int? {
         guard let index = matchedPerson(photo, in: frame, usable: usable),
-              frame.time.isFinite, frame.time >= 0,
-              let check = try? await reader.frame(frame.time + Self.confirmationInterval),
+              let check = try? await confirmationFrame(after: frame.time),
               !Task.isCancelled, Self.corroborates(photo, index: index, in: frame, with: check)
         else { return nil }
         return index
