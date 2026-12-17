@@ -290,6 +290,13 @@ final class RecordedMotionTests: XCTestCase {
                         completionWindows: [2.75...3.75, 5.75...6.75, 8.75...9.75])
     }
 
+    // Same observed source validates the shared knee-cycle decoder only.
+    // This does not replace field tests with an unweighted lifter.
+    func testFreeSquatUsesTheKneeDecoderWithoutNeedingARackStation() async throws {
+        try await check("squat-observed", station: .airSquat, target: CGPoint(x: 0.55, y: 0.57),
+                        completionWindows: [2.75...3.75, 5.75...6.75, 8.75...9.75])
+    }
+
     func testInclinedLegPressAgainstOneObservedReturn() async throws {
         try await check("legpress-observed", station: .legPress, target: CGPoint(x: 0.28, y: 0.35),
                         completionWindows: [4.45...4.95])

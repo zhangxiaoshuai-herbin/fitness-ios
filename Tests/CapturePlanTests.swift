@@ -2,9 +2,9 @@ import XCTest
 @testable import Fitness
 
 final class CapturePlanTests: XCTestCase {
-    func testLibraryOnlySuggestsTheFiveSupportedRepetitionMovements() {
+    func testLibraryOnlySuggestsTheSixSupportedRepetitionMovements() {
         let templates: [String: ImportedExercise] = [
-            "杠铃背蹲": .squat, "杠铃卧推": .bench, "高位下拉": .pulldown, "腿举": .legPress, "俯卧撑": .pushup
+            "徒手深蹲": .airSquat, "杠铃背蹲": .squat, "杠铃卧推": .bench, "高位下拉": .pulldown, "腿举": .legPress, "俯卧撑": .pushup
         ]
         let moves = LibraryMovement.all
         XCTAssertGreaterThanOrEqual(moves.count, 520)
@@ -25,7 +25,7 @@ final class CapturePlanTests: XCTestCase {
             XCTAssertEqual(plan.suggestion, .other)
             XCTAssertNil(plan.manualName(for: .other))
         }
-        for name in ["徒手深蹲", "哑铃划船", "哑铃卧推", "自定义动作"] {
+        for name in ["原地分腿蹲", "哑铃划船", "哑铃卧推", "自定义动作"] {
             let plan = CapturePlan(name: "  \(name)\n")
             XCTAssertEqual(plan.suggestion, .other)
             XCTAssertEqual(plan.manualName(for: .other), name)
@@ -55,7 +55,7 @@ final class CapturePlanTests: XCTestCase {
         XCTAssertEqual(CapturePlan(draft: draft).suggestion, .squat)
         draft.exerciseIndex = 1
         XCTAssertEqual(CapturePlan(draft: draft).manualName(for: .other), "徒手深蹲")
-        XCTAssertEqual(CapturePlan(draft: draft).suggestion, .other)
+        XCTAssertEqual(CapturePlan(draft: draft).suggestion, .airSquat)
         draft.exerciseIndex = 2
         XCTAssertEqual(CapturePlan(draft: draft).suggestion, .other)
         draft.session = TrainingSession(name: "自由训练")
@@ -144,7 +144,7 @@ final class CapturePlanTests: XCTestCase {
     }
 
     @MainActor
-    func testPhoneBodyweightSquatSurvivesFinishAndRelaunchAsPlaybackOnly() async throws {
+    func testExplicitManualBodyweightSquatSurvivesFinishAndRelaunchAsPlaybackOnly() async throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? files.removeItem(at: root) }
@@ -153,8 +153,9 @@ final class CapturePlanTests: XCTestCase {
         let session = TrainingSession(name: "全身训练", exercises: [Exercise(name: "徒手深蹲")])
         let draft = try XCTUnwrap(store.openWorkout(session, withinPlan: false))
         let plan = CapturePlan(name: session.exercises[0].name)
-        let file = try XCTUnwrap(store.reservePhoneClip(station: plan.suggestion.station, workoutID: draft.id,
-                                                       manualMovement: plan.manualName(for: plan.suggestion)))
+        XCTAssertEqual(plan.suggestion, .airSquat)
+        let file = try XCTUnwrap(store.reservePhoneClip(station: ImportedExercise.other.station, workoutID: draft.id,
+                                                       manualMovement: plan.manualName(for: .other)))
         let clipID = try XCTUnwrap(store.pendingPhoneClips(for: draft.id).first?.id)
         let movie = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "squat-observed", withExtension: "mp4"))
         try files.copyItem(at: movie, to: file)

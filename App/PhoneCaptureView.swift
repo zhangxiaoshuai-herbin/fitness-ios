@@ -9,7 +9,8 @@ struct PhoneCaptureView: View {
     @StateObject private var camera = PhoneCamera()
     private let plan: CapturePlan
     @State private var exercise: ImportedExercise
-    private var station: GymStation? { exercise.cameraStation }
+    // Bodyweight squats use the full-body corners, without the rack edge detector.
+    private var station: GymStation? { exercise == .airSquat ? nil : exercise.cameraStation }
     private var aligned: Bool {
         PhoneFraming.ready(station: station, level: camera.level, outlineReady: camera.outlineReady, confirmed: true)
     }
@@ -50,7 +51,7 @@ struct PhoneCaptureView: View {
             Picker("拍摄动作", selection: $exercise) {
                 ForEach(ImportedExercise.allCases) { Text(plan.title(for: $0)).tag($0) }
             }.pickerStyle(.menu).disabled(busy).accessibilityIdentifier("capture.template")
-            if let station {
+            if let station = exercise.cameraStation {
                 Text(station.guide).font(.subheadline)
                 if plan.name != nil, exercise != plan.suggestion {
                     Text("这段将按「\(exercise.rawValue)」分析，当前训练计划不变。")
@@ -138,7 +139,7 @@ struct PhoneCaptureView: View {
             confirmed = false
             camera.select(station)
         }
-        .onChange(of: station) { _, next in confirmed = false; camera.select(next) }
+        .onChange(of: exercise) { _, _ in confirmed = false; camera.select(station) }
         .onChange(of: camera.level) { _, aligned in if !aligned { confirmed = false } }
         .onChange(of: camera.outlineReady) { _, aligned in if !aligned { confirmed = false } }
         .onReceive(NotificationCenter.default.publisher(for: AVCaptureSession.wasInterruptedNotification, object: camera.session).receive(on: DispatchQueue.main)) { _ in

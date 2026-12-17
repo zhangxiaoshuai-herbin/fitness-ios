@@ -918,7 +918,13 @@ final class TrainingFlowTests: XCTestCase {
         source.tap()
         let save = app.buttons["capture.fixture"]
         waitForVisibleAction(save)
-        XCTAssertTrue(app.staticTexts["capture.manualGuide"].exists)
+        let picker = app.buttons["capture.template"]
+        waitForVisibleAction(picker)
+        picker.tap()
+        let manual = app.buttons["徒手深蹲 · 仅录像"]
+        XCTAssertTrue(manual.waitForExistence(timeout: 10))
+        manual.tap()
+        XCTAssertTrue(app.staticTexts["capture.manualGuide"].waitForExistence(timeout: 10))
         save.tap()
         let playback = app.buttons["capture.playback"]
         XCTAssertTrue(playback.waitForExistence(timeout: 20))

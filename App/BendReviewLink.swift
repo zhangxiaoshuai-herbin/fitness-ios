@@ -6,10 +6,10 @@ struct BendReviewLink: View {
     let review: MotionReview
     let url: URL
 
-    private var joint: String { station == .rack || station == .legPress ? "膝" : "肘" }
+    private var joint: String { station == .rack || station == .airSquat || station == .legPress ? "膝" : "肘" }
     private var cue: String {
         switch station {
-        case .rack: "回放下蹲时，看髋部降到哪里，脚的位置有没有移动。"
+        case .rack, .airSquat: "回放下蹲时，看髋部降到哪里，脚的位置有没有移动。"
         case .bench: "回放杠铃下放的过程，看看杠铃在哪个位置开始推起。"
         case .cable: "回放拉杆接近身体的时刻，看看拉杆停在哪里、上身有没有摆动。"
         case .pushup: "回放下放到撑起的过程，看看胸部与地面的距离。"

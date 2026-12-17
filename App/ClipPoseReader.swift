@@ -168,7 +168,7 @@ struct ClipPoseReader {
         let legPress = station == GymStation.legPress.rawValue
         usesLegPress = legPress
         parallelStationChecks = !legPress
-        usesKnee = station == GymStation.rack.rawValue || legPress
+        usesKnee = station == GymStation.rack.rawValue || station == GymStation.airSquat.rawValue || legPress
         usesPushup = station == GymStation.pushup.rawValue
     }
 

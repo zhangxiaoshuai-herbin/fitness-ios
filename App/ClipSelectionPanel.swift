@@ -346,6 +346,9 @@ struct ClipSelectionPanel: View {
             case .legPress:
                 Text("从第一次收腿前、踏板还在高处的画面开始。收回再推回算一次，记组前请回看核对。")
                     .font(.footnote).foregroundStyle(Ink.muted)
+            case .airSquat:
+                Text("从第一次下蹲前站直的画面开始，拍清髋、膝和脚踝。蹲下后重新站起记一次。")
+                    .font(.footnote).foregroundStyle(Ink.muted)
             case .pushup:
                 Text("从侧面拍到完整身体，在手臂伸展的准备画面点选自己。一次可见的下放和撑回记为一次。")
                     .font(.footnote).foregroundStyle(Ink.muted)
