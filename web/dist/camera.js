@@ -39,7 +39,8 @@ const FitnessCamera = (() => {
     const named=(state?.fitnessCameraSession || state?.fitnessCameraGuide) && !state.fitnessStationLink &&
       typeof state.fitnessCameraExercise==='string' && state.fitnessCameraExercise.trim();
     const original=named ? workoutGuide(state.fitnessCameraExercise) : null;
-    const generalAllowed=!state?.fitnessStationLink && (!original || original.station===free.id);
+    const stationFree=state?.fitnessStationLink && state.fitnessStationPreset && state.fitnessCameraExercise==='徒手深蹲' && state.fitnessCameraEquipment===free.id;
+    const generalAllowed=stationFree || (!state?.fitnessStationLink && (!original || original.station===free.id));
     // A workout with a specific setup must not be saved under the same
     // movement name after aligning an unrelated bench, rack or mat.
     const preset = original && templates.find(item=>item.id===original.station);
@@ -54,7 +55,7 @@ const FitnessCamera = (() => {
     const options = guides.map(item => '<option value="'+item.id+'" '+(item===template?'selected':'')+'>'+item.name+'</option>').join('');
     const fromWorkout=!!owner();
     return '<a id="camera-back" class="focus-back" href="'+(fromWorkout?'#workout':'#train')+'"><span aria-hidden="true">‹</span> '+
-      (fromWorkout?'返回本次训练':'返回训练')+'</a>'+head(general?'拍摄这组':'拍摄校准',general?(exercise?escape(exercise.name)+' · ':'')+'仅录像，手动记组':'让实物边缘贴合对应器械的虚线，再开始录像。')+
+      (fromWorkout?'返回本次训练':'返回训练')+'</a>'+head(general?'拍摄这组':'拍摄校准',general?(exercise?escape(exercise.name)+' · ':'')+(exercise?.name==='徒手深蹲'&&fromWorkout?'练完可在报告里分析':'仅录像，手动记组'):'让实物边缘贴合对应器械的虚线，再开始录像。')+
       '<div class="camera-grid"><section class="panel"><div class="panel-head"><h2>取景参照</h2><label><select aria-label="取景参照" id="camera-equipment" class="select">'+options+'</select></label></div>'+
       '<div class="capture-frame" id="camera-viewport" tabindex="0" role="group" aria-label="'+(general?'全身取景区，请确认四角内有足够的动作空间':'实景标记区，可点击画面或用方向键移动光标、回车选点')+'">'+
       '<video id="live" autoplay muted playsinline></video><div class="machine-outline">'+renderOutline(template.id)+'</div>'+

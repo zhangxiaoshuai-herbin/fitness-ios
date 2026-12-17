@@ -302,7 +302,7 @@ try:
         for scenario in ('normal','idle','limit','retry'):
             check_stop(host,page('trainee-'+scenario),scenario)
         host.locator('#station-open').click()
-        for preset,expected in (('squat','rackSide'),('bench','bench'),('pulldown','pulldown'),('pushup','mat'),('','rack')):
+        for preset,expected in (('airsquat','free'),('squat','rackSide'),('bench','bench'),('pulldown','pulldown'),('pushup','mat'),('','rack')):
             pick.select_option(preset)
             host.locator('#station-open').click()
             host.locator('#station-code svg').wait_for()

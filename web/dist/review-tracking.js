@@ -1,0 +1,89 @@
+'use strict';
+
+// Geometry uses display pixels, so the same limits work in portrait and landscape.
+// The index is only meaningful in the frame in which a person was selected.
+globalThis.ReviewTracking = (() => {
+  const length = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
+  const dot = (a,b) => (a.dx*b.dx+a.dy*b.dy)/(a.span*b.span);
+  const close = (a,b) => length(a,b) < Math.max(a.span,b.span)*.78;
+  const visible = p => p && [p.x,p.y,p.visibility,p.presence ?? 1].every(n=>n>=0 && n<=1 && Number.isFinite(n))
+    && p.visibility>=.4 && (p.presence ?? 1)>=.4;
+  const changed = (a,b) => {
+    if (!a || !b) return false;
+    const delta=a.map((v,i)=>v-b[i]);
+    const light=(delta[0]+delta[1]+delta[2])/3;
+    return Math.abs(light)>72 || delta.some(d=>Math.abs(d-light)>38);
+  };
+
+  function body(points,person,w,h) {
+    const sides=[0,1].filter(i=>visible(points?.[11+i]) && visible(points?.[23+i]));
+    if (!sides.length || !person?.box?.width || !person.box.height) return null;
+    const mean = (base,key) => sides.reduce((sum,i)=>sum+points[base+i][key],0)/sides.length;
+    const x0=w*mean(11,'x'), y0=h*mean(11,'y'), dx=w*mean(23,'x')-x0, dy=h*mean(23,'y')-y0;
+    const span=Math.hypot(dx,dy);
+    if (!(span>=Math.max(12,Math.min(w,h)*.055))) return null;
+    return {x:x0+dx/2,y:y0+dy/2,dx,dy,span,box:person.box,shirt:person.shirt};
+  }
+  function overlap(a,b) {
+    const x=Math.max(0,Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x));
+    const y=Math.max(0,Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y));
+    return x*y/Math.min(a.width*a.height,b.width*b.height);
+  }
+  function selectable(bodies,i) {
+    const b=bodies[i];
+    return !!b && bodies.every((p,j)=>p && (i===j || (!close(p,b) && overlap(p.box,b.box)<.35)));
+  }
+
+  function create(bodies,index,time) {
+    if (!selectable(bodies,index)) throw new RangeError('请从人物分开的画面开始。');
+    const shirt=bodies[index].shirt;
+    let last=bodies[index], others=bodies.filter(p=>p!==last), previous=[], stopped=false;
+    const stop=reason=>{stopped=true;return {stop:reason};};
+    function next(frame,now) {
+      const elapsed=now-time;
+      if (stopped || !(elapsed>0 && elapsed<=.211)) return stop('画面不连续，跟随已停止。');
+      if (!frame.length || frame.some(p=>!p)) return stop('没看清肩膀和髋部，跟随已停止。');
+      const near=frame.filter(p=>close(p,last));
+      if (!near.length) return stop('没跟上刚才选的人。');
+      const guard=others.concat(previous);
+      if (near.some(p=>guard.some(q=>close(q,p)))) return stop('旁人靠得太近，无法分清。');
+      if (near.length>1) {
+        // A detector may return two skeletons at one location. Do not trust
+        // either of them. Inspect a neighbouring image without advancing time,
+        // position, colours or the counter, only in an otherwise solo scene.
+        const a=near[0],b=near[1];
+        if (near.length===2 && frame.length===2 && !guard.length &&
+            overlap(a.box,b.box)>.45 && dot(a,b)>.65 &&
+            length(a,b)<Math.max(a.span,b.span)*.52 &&
+            !changed(a.shirt,b.shirt) && !near.some(p=>changed(shirt,p.shirt))) return {retry:true};
+        return stop('两个人的位置重叠了，无法分清。');
+      }
+      const p=near[0];
+      if (!selectable(frame,frame.indexOf(p))) return stop('人物重叠了，已停止跟随。');
+      if (dot(p,last)<=0 || p.span<last.span*.55 || p.span>last.span*1.7 ||
+          length(p,last)>last.span*Math.min(.78,.28+elapsed*3.2))
+        return stop('身体朝向或位置突然变化，跟随已停止。');
+      if (changed(shirt,p.shirt) || changed(last.shirt,p.shirt))
+        return stop('衣服颜色变化较大，无法确认还是同一个人。');
+      previous=others;others=frame.filter(v=>v!==p);
+      last=p;time=now;
+      return {index:frame.indexOf(p)};
+    }
+    return {next};
+  }
+  // Two estimates of the same torso can occur after browser transcoding.
+  // Require a unique independent observation at a second image scale,
+  // and corroboration from both upper and lower joints of BOTH estimates.
+  function agrees(poses,solo,w,h,anchor,observed){
+    if(!anchor || !observed || !anchor.shirt || !observed.shirt ||
+        changed(anchor.shirt,observed.shirt) || dot(anchor,observed)<.84 ||
+        length(anchor,observed)>.23*anchor.span || poses.length!==2)return false;
+    function same(p,q) {
+      return visible(p) && visible(q) && Math.hypot((p.x-q.x)*w,(p.y-q.y)*h)<.33*anchor.span;
+    }
+    return poses.every(pose=>[11,12].some(i=>same(pose[i],solo[i])) &&
+      [23,24].every(i=>same(pose[i],solo[i])) &&
+      [25,26,27,28].filter(i=>same(pose[i],solo[i])).length>=3);
+  }
+  return {body,selectable,create,agrees};
+})();

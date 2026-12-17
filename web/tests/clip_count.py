@@ -1,0 +1,132 @@
+"""Exercise the real file picker, report, WASM pose worker and persisted local sets."""
+from training_photo import Files, model_files, ROOT, MOVIES
+from functools import partial
+from http.server import ThreadingHTTPServer
+from threading import Thread
+from playwright.sync_api import expect, sync_playwright
+from pathlib import Path
+import os
+
+
+def check(browser, origin, fixture, movement, width):
+    context=browser.new_context(viewport={'width':width,'height':874},is_mobile=True)
+    page=context.new_page()
+    page.set_default_timeout(8000)
+    errors=[]
+    page.on("pageerror",lambda e:errors.append(str(e)))
+    page.on("request",lambda r:errors.append(r.method) if r.method!='GET' or not r.url.startswith((origin,'blob:','data:')) else None)
+    q=page.locator
+    def click(label):
+        page.get_by_role('button',name=label,exact=True).click()
+    def log():
+        return page.evaluate("JSON.parse(localStorage.getItem(storageKey)).logs[0]")
+    def shot(stage):
+        if os.getenv('FITNESS_PHOTO_PREVIEW'):
+            page.screenshot(path=str(Path(os.environ['FITNESS_PHOTO_PREVIEW'])/(fixture+'-'+stage+'.png')))
+    page.goto(origin+'#today')
+    q('[data-action=workout]').first.click()
+    q('[name=exercise]').select_option(movement)
+    with page.expect_file_chooser() as event:
+        click('从相册导入')
+    event.value.set_files(MOVIES/(fixture+'.mp4'))
+    click('保存到本次训练')
+    click('仅用录像完成')
+    q('.result-page').wait_for()
+    assert log()['sets']==0
+    click('分析动作')
+    if fixture=='squat-observed':
+        q('#count-cancel').click()
+        expect(q('.clip-count')).to_have_attribute('data-state','idle')
+        q('#count-start').click()
+        q('[name=movement]').select_option('杠铃卧推')
+        expect(q('.clip-count')).to_be_hidden()
+        expect(q('#count-confirm')).to_have_count(0)
+        q('[name=movement]').select_option(movement)
+        q('#count-start').click()
+    q('#count-confirm').wait_for(timeout=45000)
+    shot('pick')
+    if fixture=='squat-two-lanes':
+        expect(q('#count-confirm')).to_be_disabled()
+        q('[data-person]').first.click()
+        expect(q('#count-confirm')).to_be_enabled()
+        q('#count-cancel').click()
+        assert not errors, errors
+        context.close()
+        return
+    q('#count-confirm').click()
+    page.wait_for_function("['idle','done'].includes(document.querySelector('.clip-count').dataset.state)",timeout=65000)
+    print(fixture,q('.clip-count').inner_text(),errors,flush=True)
+    shot('result')
+    assert log()['sets']==0 and not q('[name=reps]').input_value()
+    if fixture=='squat-crossing':
+        expect(q('#count-break')).to_be_visible()
+        expect(q('#count-apply')).to_have_count(0)
+        assert q('.count-times button').count()<=1
+    else:
+        expect(q('.count-times button')).to_have_count(3)
+        q('.count-bottom button').first.click()
+        page.wait_for_function("!document.querySelector('dialog video').seeking")
+        assert 1<q('dialog video').evaluate("v=>v.currentTime")<3.5
+        q('#count-apply').click()
+        expect(q('[name=reps]')).to_have_value('3')
+        assert log()['sets']==0
+        click('保存并计入训练')
+        expect(q('.motion-summary')).to_be_visible()
+        entry=log()['entries'][0]
+        assert len(entry['motionReview']['cycles'])==3
+        assert entry['returnMarksMs']==[c['end'] for c in entry['motionReview']['cycles']]
+        expected=[3250,6250,9250] if fixture=='squat-observed' else [3400,7120,10500]
+        assert all(abs(a-b)<=250 for a,b in zip(entry['returnMarksMs'],expected)), entry
+        page.reload()
+        q('.motion-summary').scroll_into_view_if_needed()
+        shot('saved')
+        q('.motion-summary button').first.click()
+        expect(q('[name=reps]')).to_have_value('3')
+        expect(q('.marker-list>div')).to_have_count(3)
+        if fixture=='squat-observed':
+            q('#count-start').click()
+            q('#count-confirm').click()
+            expect(q('.clip-count')).to_have_attribute('data-state','done',timeout=50000)
+            expect(q('#count-apply')).to_have_count(0)
+            expect(q('.count-area')).to_contain_text('已保留原记录')
+            q('dialog video').evaluate("v=>v.currentTime=4")
+            page.wait_for_function("!document.querySelector('dialog video').seeking")
+            q('.review-window summary').click()
+            q('[data-at=start]').click()
+            expect(q('.clip-count')).to_have_attribute('data-state','idle')
+            expect(q('.marker-list .outside-range')).to_have_count(1)
+            q('#count-start').click()
+            q('#count-confirm').click()
+            expect(q('.clip-count')).to_have_attribute('data-state','done',timeout=50000)
+            expect(q('.clip-count .count-times button')).to_have_count(2)
+            assert log()['entries'][0]==entry
+            q('[data-reset]').click()
+            q('[name=reps]').fill('4')
+            click('更新已关联的一组')
+            expect(q('.motion-summary')).to_have_count(0)
+            assert log()['entries'][0]['amount']==4 and not log()['entries'][0].get('motionReview')
+        else:
+            page.route('**/pose/*',lambda route:route.fulfill(status=503))
+            q('#count-start').click()
+            expect(q('.count-note')).to_contain_text('暂时无法分析',timeout=18000)
+            expect(q('[name=reps]')).to_have_value('3')
+            assert log()['entries'][0]==entry
+    assert not errors,errors
+    context.close()
+
+
+if __name__=='__main__':
+    Files.models=model_files()
+    with ThreadingHTTPServer(('127.0.0.1',0),partial(Files,directory=str(ROOT/'dist'))) as server:
+        Thread(target=server.serve_forever,daemon=True).start()
+        try:
+            with sync_playwright() as pw:
+                browser=pw.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_CHROMIUM_EXECUTABLE'),
+                    args=['--autoplay-policy=no-user-gesture-required','--enable-unsafe-swiftshader'])
+                for name,movement,width in [('squat-observed','徒手深蹲',402),('pushup-observed','俯卧撑',320),
+                        ('squat-crossing','杠铃背蹲',402),('squat-two-lanes','徒手深蹲',402)]:
+                    if not os.getenv('ONLY_CLIP') or os.getenv('ONLY_CLIP')==name:
+                        check(browser,f'http://127.0.0.1:{server.server_port}/',name,movement,width)
+                browser.close()
+        finally:
+            server.shutdown()

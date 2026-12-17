@@ -1283,7 +1283,7 @@ const FitnessWorkout = (() => {
     return {inside,read:()=>bounds?.slice()??null,stop};
   }
 
-  function returnMarkers(video,form,old){
+  function returnMarkers(video,form,old,row){
     const marks=(Array.isArray(old?.returnMarksMs)?old.returnMarksMs:[])
       .filter(v=>Number.isSafeInteger(v)&&v>=0).slice(0,999);
     const bar=document.createElement('section');
@@ -1298,7 +1298,8 @@ const FitnessWorkout = (() => {
       const seconds=Math.floor(ms/1000);
       return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')+'.'+String(Math.floor(ms%1000/10)).padStart(2,'0');
     }
-    const range=reviewWindow(video,bar,old,clock,()=>draw());
+    let assist,analysis=old?.motionReview??null;
+    const range=reviewWindow(video,bar,old,clock,()=>{draw();assist?.reset();});
     const included=()=>marks.filter(range.inside);
     function ready(){add.disabled=video.readyState<2 || video.seeking || !!video.error || marks.length>=999;}
     for(const event of ['loadeddata','seeking','seeked','canplay','error'])video.addEventListener(event,ready);
@@ -1344,8 +1345,21 @@ const FitnessWorkout = (() => {
       form.elements.reps.dispatchEvent(new Event('input'));
       hint.textContent='已填入 '+count+' 次。核对动作和组别后保存。';
     };
+    assist=ClipCount.mount({video,form,bar,range,clock,row,hasMarks:()=>included().length>0,
+      apply:review=>{
+        if(included().length || marks.length+review.cycles.length>999)return false;
+        analysis=review;
+        marks.push(...review.cycles.map(c=>c.end));draw();use.click();
+        return true;
+      }});
     draw();
-    return ()=>({returnMarksMs:marks.slice(),reviewRangeMs:range.read()});
+    return ()=>{
+      const saved={returnMarksMs:marks.slice(),reviewRangeMs:range.read()};
+      if(ClipCount.valid(analysis,form.elements.movement.value,included(),Number(form.elements.reps.value),range.read()))
+        saved.motionReview=analysis;
+      else if(old?.motionReview)saved.motionReview=null;
+      return saved;
+    };
   }
 
   function videoReview(log) {
@@ -1371,7 +1385,7 @@ const FitnessWorkout = (() => {
       video.style.maxHeight='32vh';
       dialog.append(form);
       const {movement,target,reps,kg}=form.elements;
-      const readMarks=returnMarkers(video,form,old);
+      const readMarks=returnMarkers(video,form,old,row);
       const submit=form.querySelector('[type=submit]'), notice=form.querySelector('[role=status]');
       const options=new Map();
       let countEdited=false;

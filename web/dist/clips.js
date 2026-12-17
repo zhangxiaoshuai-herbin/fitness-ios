@@ -219,7 +219,7 @@ const FitnessClips=(()=>{
       info.max===info.min?info.pairs.length+' 段间隔相同。':'最长和最短间隔相差不到 0.5 秒。';
     const rows=intervalRows(info,i=>playInterval(url,info,i));
     if(info.max-info.min>=500)rows.children[high].classList.add('timing-high');
-    panel.append(heading,element('span',summary),rows,element('small','手动标记间隔含停留时间。竖线表示中位数，点一行循环回看。','muted'));
+    panel.append(heading,element('span',summary),rows,element('small','回位间隔含停留时间。竖线表示中位数，点一行循环回看。','muted'));
     return panel;
   }
 
@@ -348,6 +348,12 @@ const FitnessClips=(()=>{
       const linked=review?.linked(row.id);
       if(linked)group.append(element('small','已计入 · '+linked.name+' '+linked.amount+' 次','clip-linked'));
       else if(review)group.append(element('small','回看后可核对次数并记组','muted'));
+      if(review && ClipCount.supports(linked?.name||row.label) && !linked?.motionReview){
+        const analyze=element('button','分析动作','button quiet compact');
+        analyze.type='button';analyze.onclick=()=>{play.click();dialog.querySelector('#count-start')?.click();};
+        actions.insertBefore(analyze,download);
+      }
+      if(linked?.motionReview)ClipCount.summary(group,linked,play);
       const timing=intervalPanel(linked,url);
       if(timing)group.append(timing);
       group.append(actions);section.append(group);

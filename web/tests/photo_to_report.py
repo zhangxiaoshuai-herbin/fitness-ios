@@ -1,0 +1,75 @@
+"""Real local camera pipeline, from training photo through MediaRecorder into report."""
+from training_photo import Files, model_files, ROOT
+from functools import partial
+from http.server import ThreadingHTTPServer
+from threading import Thread
+from playwright.sync_api import sync_playwright, expect
+import os
+
+
+def run(browser,origin):
+    page=browser.new_page(viewport={'width':402,'height':874}, is_mobile=True)
+    page.set_default_timeout(12000)
+    q=page.locator
+    errors=[]
+    page.on("pageerror",lambda e:errors.append(str(e)))
+    page.on("request",lambda r:errors.append(r.method) if r.method!='GET' or not r.url.startswith((origin,'blob:','data:')) else None)
+    page.goto(origin+'#train')
+    page.evaluate("""async()=>{
+      const c=document.createElement('canvas');c.width=720;c.height=406;
+      const ctx=c.getContext('2d',{alpha:false});
+      const v=window.fixture=document.createElement('video');v.muted=true;v.playsInline=true;
+      await new Promise((ok,no)=>{v.onloadeddata=ok;v.onerror=no;v.src='/samples/squat-observed.mp4';});
+      function draw(){ctx.drawImage(v,0,0,c.width,c.height);}
+      setInterval(draw,1000/30);draw();
+      navigator.mediaDevices.getUserMedia=async()=>c.captureStream(24);
+      FitnessWorkout.start('自由训练','徒手深蹲');
+    }""")
+    q('#workout-camera').click()
+    q('#camera-start').click()
+    q('#photo-action').click()
+    expect(q('#training-photo')).to_have_attribute('data-mode','confirm',timeout=40000)
+    q('#photo-action').click()
+    expect(q('#training-photo')).to_have_attribute('data-matched','yes')
+    q('#camera-confirm').check()
+    q('#camera-record').click()
+    q('#camera-stop').wait_for()
+    page.wait_for_timeout(600)
+    page.evaluate("fixture.play()")
+    page.wait_for_function("fixture.ended",timeout=18000)
+    q('#camera-stop').click()
+    expect(q('#camera-saved')).to_contain_text('已保存到本次训练')
+    q('#camera-back').click()
+    q('#workout-video-only').click()
+    q('.result-page').wait_for()
+    page.get_by_role('button',name='分析动作',exact=True).click()
+    q('#count-confirm').wait_for(timeout=35000)
+    print(q('.count-note').inner_text())
+    expect(q('.count-note')).to_contain_text('按开录位置预选')
+    q('#count-confirm').click()
+    page.wait_for_function("['idle','done'].includes(document.querySelector('.clip-count').dataset.state)",timeout=55000)
+    print(q('.clip-count').inner_text())
+    assert not errors,errors
+    assert page.evaluate('JSON.parse(localStorage.getItem(storageKey)).logs[0].sets')==0
+    expect(q('#count-apply')).to_have_text('采用 3 次',timeout=1500)
+    q('#count-apply').click()
+    page.get_by_role('button',name='保存并计入训练').click()
+    expect(q('.motion-summary')).to_be_visible()
+    page.reload()
+    expect(q('.motion-summary')).to_be_visible()
+    assert page.evaluate('JSON.parse(localStorage.getItem(storageKey)).logs[0].total')==3
+    print('PASS capture, opening suggestion, report, explicit adoption and reload')
+
+
+if __name__=='__main__':
+    Files.models=model_files()
+    with ThreadingHTTPServer(('127.0.0.1',0),partial(Files,directory=str(ROOT/'dist'))) as server:
+        Thread(target=server.serve_forever,daemon=True).start()
+        try:
+            with sync_playwright() as pw:
+                browser=pw.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_CHROMIUM_EXECUTABLE'),
+                    args=['--autoplay-policy=no-user-gesture-required','--enable-unsafe-swiftshader'])
+                run(browser,f'http://127.0.0.1:{server.server_port}/')
+                browser.close()
+        finally:
+            server.shutdown()

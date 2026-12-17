@@ -1,0 +1,194 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+require('../dist/rep-cycles.js');
+const {create} = globalThis.RepCycles;
+
+const rep = [170, 170, 135, 100, 82, 100, 130, 165, 170];
+const standing = rep.map(() => 170);
+
+// Construct the joints in pixels first. The same exercise should be invariant
+// to the video aspect ratio, choice of near side and a horizontal mirror.
+function pose(kind, left, right = left, width = 720, height = 406, fixed = false) {
+  const points = Array(33).fill(null);
+  const put = (i, x, y) => { points[i] = {x:x/width, y:y/height, visibility:0.95, presence:0.99}; };
+  for (const [side, angle] of [left,right].entries()) {
+    if (angle == null) continue;
+    const radians = angle*Math.PI/360;
+    const y = 0.82*height, r = fixed ? 55 : 55*Math.sin(radians), dx = r/Math.tan(radians);
+    if (kind === 'squat') {
+      const x = width*0.5 + (side ? 13 : -13);
+      put(11+side, x-12, y-2*r-75); put(23+side, x, y-2*r);
+      put(25+side, x+dx, y-r); put(27+side, x, y);
+    } else {
+      const x = 0.24*width;
+      put(11+side, x, y-2*r); put(13+side, x+dx, y-r); put(15+side, x, y);
+      put(23+side, 0.52*width, y-r); put(27+side, 0.88*width, y);
+    }
+  }
+  return points;
+}
+
+function play(angles, {kind = 'squat', other = angles, start = 0, w = 720, h = 406,
+                       edit = p => p, clock = i => i/8, fixed = false} = {}) {
+  const track = create(kind);
+  angles.forEach((angle,i) => {
+    const p = pose(kind, angle, other[i], w, h, fixed);
+    track.add(start + clock(i), edit(p,i), w, h);
+  });
+  return track.finish();
+}
+
+for (const kind of ['squat','pushup']) {
+  test(kind+' records the observed return, not the next confirmation or a later rest frame', () => {
+    const result = play([...rep,...standing,...rep], {kind, start:1.25});
+    assert.deepEqual(result, {marks:[2125,4375], partial:false, reason:''});
+    const mirrored = play(rep, {kind, w:406, h:720, other:rep.map(() => null),
+      edit:points => points.map(p => p && {...p, x:1-p.x})});
+    assert.deepEqual(mirrored, {marks:[875], partial:false, reason:''});
+  });
+
+  test(kind+' never counts isolated outliers, incomplete returns, static bends or a cropped start', () => {
+    for (const angles of [standing, [170,170,80,140,165,170], rep.slice(0,-1), rep.slice(3)]) {
+      const result = play(angles, {kind});
+      assert.deepEqual(result.marks, []);
+      assert.equal(result.partial, true);
+      assert.ok(result.reason);
+    }
+    assert.deepEqual(play(rep, {kind, fixed:true}).marks, []);
+    const later = play([...rep, ...rep.slice(0,6)], {kind});
+    assert.deepEqual(later.marks, [875]);
+    assert.equal(later.partial, true);
+  });
+
+  test(kind+' refuses contradictory sides even when their totals happen to agree', () => {
+    const result = play([...rep,...standing], {kind, other:[...standing,...rep]});
+    assert.deepEqual(result.marks, []);
+    assert.equal(result.partial, true);
+    assert.match(result.reason, /左右/);
+    assert.deepEqual(play(rep, {kind, other:standing}).marks, []);
+  });
+
+  test(kind+' cannot splice two sides at an occlusion', () => {
+    const left = rep.map((angle,i) => i < 5 ? angle : null);
+    const right = rep.map((angle,i) => i >= 5 ? angle : null);
+    assert.deepEqual(play(left, {kind, other:right}).marks, []);
+    const hidden = play(rep, {kind, edit:(p,i) => i===5 ? null : p});
+    assert.deepEqual(hidden.marks, []);
+    assert.equal(hidden.partial, true);
+  });
+}
+
+test('the recording clock cannot bridge a missing frame, freeze, reversal or invalid timestamp', () => {
+  for (const clock of [
+    i => i/8+(i>=5 ? 0.125 : 0), i => i/8+(i>=5 ? 2 : 0),
+    i => i===5 ? 0.5 : i/8, i => i===5 ? 0.25 : i/8, i => i===5 ? NaN : i/8
+  ]) {
+    const result = play(rep, {clock});
+    assert.deepEqual(result.marks, []);
+    assert.equal(result.partial, true);
+  }
+  const separate = play([...rep,...rep], {clock:i => i/8+(i>=9 ? 1 : 0)});
+  assert.deepEqual(separate.marks, [875,3000]);
+  assert.equal(separate.partial, true);
+});
+
+test('a false far knee, unsupported confidence or off-screen ankle cannot supply a return', () => {
+  const degraded = play(rep, {other:standing, edit:p => {
+    p[26].visibility = 0.42;
+    return p;
+  }});
+  assert.deepEqual(degraded, {marks:[875], partial:false, reason:''});
+  for (const invalid of [{x:-0.1}, {y:NaN}, {visibility:0.1}, {presence:0.1}, {visibility:undefined}]) {
+    const result = play(rep, {edit:p => {
+      for (const i of [27,28]) Object.assign(p[i], invalid);
+      return p;
+    }});
+    assert.deepEqual(result.marks, []);
+    assert.ok(result.partial);
+  }
+  const noPresence = play(rep, {edit:p => {
+    for (const joint of p) if (joint) delete joint.presence;
+    return p;
+  }});
+  assert.deepEqual(noPresence.marks, [875]);
+});
+
+test('standing arm curls and lying knee bends fail the exercise-specific posture gates', () => {
+  const standingCurl = play(rep, {kind:'pushup', edit:p => {
+    for (const i of [27,28]) p[i].x = 0.3;
+    return p;
+  }});
+  const lyingBend = play(rep, {edit:p => {
+    for (const i of [11,12]) p[i].y = 0.9;
+    return p;
+  }});
+  for (const r of [standingCurl, lyingBend]) {
+    assert.deepEqual(r.marks, []);
+    assert.ok(r.partial);
+  }
+});
+
+test('empty, degenerate and malformed observations never become 0 clean reps', () => {
+  assert.throws(() => create('legpress'), RangeError);
+  const t = create('squat');
+  assert.equal(t.finish().partial, true);
+  for (const [i,p] of [null, [], Array(33).fill({x:0.4,y:0.4,visibility:1}), pose('squat',170)].entries()) {
+    t.add(i/8,p,i===3 ? NaN : 720,406);
+  }
+  assert.equal(t.finish().partial, true);
+  assert.deepEqual(t.finish().marks, []);
+});
+
+test('two videos do not share phase and callers cannot mutate a completed report', () => {
+  const a = create('squat'), b = create('squat');
+  rep.forEach((angle,i) => {
+    const points = pose('squat',angle);
+    a.add(i/8,points,720,406);
+    if (i>=4) b.add(i/8,points,720,406);
+  });
+  const first = a.finish();
+  first.marks.push(999);
+  assert.deepEqual(a.finish().marks, [875]);
+  assert.deepEqual(b.finish().marks, []);
+});
+
+test('an unfinished shallow descent leaves earlier, complete returns available for review', () => {
+  const result = play([...rep, 145, 127, 124, 121]);
+  assert.deepEqual(result.marks, [875]);
+  assert.equal(result.partial, true);
+});
+
+test('a far-side gap during rest cannot excuse a fully observed contradictory repetition', () => {
+  const result = play([...standing,...rep], {other:[...standing.map(() => null),...standing]});
+  assert.deepEqual(result.marks, []);
+  assert.match(result.reason, /左右/);
+});
+
+// Near-side angle traces measured at 8 Hz by the browser Lite model on the
+// public-domain clips cited in Tests/Fixtures/SOURCES.md. Reconstruct simple
+// limb geometry from those angles; the real decoder/pose run is separate.
+test('the measured near-side angle sequences keep all three observed returns', () => {
+  const squat = [
+    173,173,173,174,174,174,174,171,169,153,131,113,101,88,115,87,82,102,79,76,
+    88,98,113,138,155,171,176,177,180,176,177,174,176,176,177,162,142,116,102,92,
+    82,84,90,85,102,84,94,112,143,163,177,177,179,179,177,180,180,180,177,177,
+    160,139,116,100,87,92,91,92,97,85,97,111,139,163,177,179,179,180,180,179
+  ];
+  const pushup = [
+    171,173,173,171,171,172,172,177,170,163,153,145,133,112,99,84,77,75,75,73,
+    66,65,68,89,105,132,149,167,171,176,175,175,176,178,172,173,171,172,170,162,
+    156,136,128,111,96,79,70,71,67,67,68,68,71,96,116,137,157,171,175,178,173,
+    177,174,173,175,178,169,154,137,119,98,78,64,64,66,64,67,65,70,67,93,105,
+    135,154,163,172,172,172,174,173,174,172
+  ];
+  for (const [kind, angles, expected] of [
+    ['squat', squat, [3250,6250,9250]], ['pushup', pushup, [3400,7120,10500]]
+  ]) {
+    const result = play(angles, {kind, other:angles.map(() => null)});
+    assert.equal(result.partial, false);
+    assert.equal(result.marks.length, 3);
+    result.marks.forEach((mark,i) => assert.ok(Math.abs(mark-expected[i]) <= 250));
+  }
+});

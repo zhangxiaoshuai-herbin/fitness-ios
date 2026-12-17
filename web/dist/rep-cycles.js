@@ -1,0 +1,176 @@
+'use strict';
+
+// One instance per uninterrupted, explicitly selected person. No images,
+// landmarks or wall-clock estimates are retained. Angles use display pixels.
+globalThis.RepCycles = (() => {
+  const unit = n => Number.isFinite(n) && n >= 0 && n <= 1;
+
+  function joint(p, width, height) {
+    if (!unit(p?.x) || !unit(p?.y) || !unit(p.visibility) ||
+        (p.presence !== undefined && !unit(p.presence))) return null;
+    // The browser version of Pose Landmarker may omit presence entirely.
+    const score = Math.min(p.visibility, p.presence ?? 1);
+    // A weak far-side estimate can stay nearly straight throughout a squat.
+    // Only clear observations can establish *or contradict* a return.
+    return score >= 0.6 ? {x:p.x*width, y:p.y*height, score} : null;
+  }
+
+  function sample(kind, time, points, width, height, side) {
+    if (!Array.isArray(points) || points.length !== 33) return null;
+    const at = i => joint(points[i + side], width, height);
+    const shoulder = at(11), hip = at(23), ankle = at(27);
+    if (!shoulder || !hip || !ankle) return null;
+    const squat = kind === 'squat';
+    const a = squat ? hip : shoulder, b = at(squat ? 25 : 13), c = squat ? ankle : at(15);
+    if (!b || !c) return null;
+    const span = ankle.x - shoulder.x, rise = ankle.y - shoulder.y;
+    const size = Math.min(width, height);
+    if (squat) {
+      if (rise < Math.max(0.15*size, Math.abs(span)) || shoulder.y >= hip.y ||
+          ankle.y <= hip.y || ankle.y <= b.y) return null;
+    } else {
+      // A horizontal body, hands below the shoulders and a visible supporting
+      // foot distinguish a side-on push-up from a standing curl or a bench press.
+      if (Math.abs(span) < Math.max(0.18*width, 1.15*Math.abs(rise)) ||
+          (hip.x-shoulder.x)/span < 0.12 || (hip.x-shoulder.x)/span > 0.8 ||
+          c.y < shoulder.y || Math.abs(c.x-shoulder.x) > 0.5*Math.abs(span)) return null;
+    }
+    const ax = a.x-b.x, ay = a.y-b.y, cx = c.x-b.x, cy = c.y-b.y;
+    const upper = Math.hypot(ax, ay), lower = Math.hypot(cx, cy);
+    if (Math.min(upper, lower) < Math.max(4, 0.025*size)) return null;
+    const cosine = (ax*cx + ay*cy) / (upper*lower);
+    const degrees = Math.acos(Math.max(-1, Math.min(1, cosine))) * 180 / Math.PI;
+    return {
+      time, angle: Math.round(degrees * 100) / 100,
+      reach: c.y-a.y, length: upper+lower,
+      score: Math.min(shoulder.score, hip.score, ankle.score, b.score, c.score)
+    };
+  }
+
+  // Independent left/right state. Never join a descent on one side to an
+  // extension on the other. A single low point or a lone straight frame is
+  // insufficient to establish a complete repetition.
+  function limb() {
+    let prev = null, top = null, dip = null, peak = null, lowering = false;
+    const log = {cycles:[], visible:0, score:0, missing:[], bends:[], uncertain:false};
+    function reset() {
+      if (dip || lowering) log.uncertain = true;
+      lowering = false;
+      prev = top = dip = peak = null;
+    }
+    function add(time, now) {
+      if (!now) {
+        log.missing.push(time);
+        reset();
+        return;
+      }
+      log.visible++;
+      log.score += now.score;
+      if (now.angle <= 105) log.bends.push(time);
+      if (peak) {
+        if (time-peak.onset > 0.25 || peak.angle >= 165 || now.angle < peak.angle-3) peak = null;
+        else if (now.angle > peak.angle+2) {
+          log.cycles.at(-1).end = time;
+          peak.angle = now.angle;
+        }
+      }
+      if (now.angle <= 105 && top && (!dip || (!dip.supported && time-dip.time > 0.26))) {
+        dip = {time, reach:now.reach, supported:prev?.angle <= 115, angle:now.angle, bottom:time};
+      }
+      if (dip && now.angle <= 115) {
+        dip.reach = Math.min(dip.reach, now.reach);
+        if(now.angle<dip.angle){dip.angle=now.angle;dip.bottom=time;}
+        if (time > dip.time && time-dip.time <= 0.26) dip.supported = true;
+      }
+      if (now.angle < 135 && prev?.angle < 135) lowering = true;
+      if (now.angle >= 150 && prev?.angle >= 145) {
+        if (dip) {
+          // A real return also raises the hip/shoulder relative to the foot/
+          // wrist. Reject an isolated kink in an otherwise stationary limb.
+          const excursion = Math.min(top.reach, now.reach)-dip.reach;
+          // The second frame confirms the return. Mark the first clear
+          // extension and avoid drifting into a later rest.
+          const onset = prev.angle >= 150 ? prev : now;
+          const end = onset.angle < 165 && now.angle > onset.angle+2 ? now : onset;
+          if (dip.supported && end.time-dip.time >= 0.2 && end.time-top.time >= 0.4 &&
+              excursion >= 0.16*top.length) {
+            log.cycles.push({start:top.time, bent:dip.bottom, angle:dip.angle, end:end.time});
+            peak = {onset:onset.time, angle:end.angle};
+          } else log.uncertain = true;
+          dip = null;
+        } else if (lowering) log.uncertain = true;
+        lowering = false;
+        top = now;
+      }
+      prev = now;
+    }
+    return {add, reset, read:() => ({...log, uncertain:log.uncertain || lowering || !!dip})};
+  }
+
+  const overlaps = (a, b) => Math.max(a.start, b.start) < Math.min(a.end, b.end);
+  function compatible(main, other, samples) {
+    if (main.cycles.length === other.cycles.length) {
+      return main.cycles.every((c, i) => overlaps(c, other.cycles[i]));
+    }
+    const bothClear = Math.min(main.visible, other.visible) >= 0.9*samples;
+    // As in the native tracker, a briefly obscured far limb may corroborate
+    // a bend without giving enough points to establish its exact return.
+    let j = 0;
+    for (const cycle of main.cycles) {
+      if (other.cycles[j] && overlaps(cycle, other.cycles[j])) { j++; continue; }
+      const inside = t => cycle.start <= t && t <= cycle.end;
+      // A gap during a different rep does not excuse a clearly still limb.
+      if (!other.missing.some(inside) || (bothClear && !other.bends.some(inside))) return false;
+    }
+    return j === other.cycles.length;
+  }
+
+  function create(kind) {
+    if (kind !== 'squat' && kind !== 'pushup') throw new RangeError('不支持这个动作的自动回位识别');
+    const sides = [limb(), limb()];
+    let last = null, count = 0, gap = false;
+    function add(time, landmarks, width, height) {
+      if (!Number.isFinite(time) || time < 0 || !Number.isSafeInteger(Math.round(time*1000)) ||
+          (last !== null && time <= last)) {
+        gap = true;
+        sides.forEach(s => s.reset());
+        return;
+      }
+      // At 8 Hz a missing scheduled frame leaves a 0.25 s jump.
+      if (last !== null && time-last > 0.21) {
+        gap = true;
+        sides.forEach(s => s.reset());
+      }
+      last = time;
+      count++;
+      const validSize = Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0;
+      const observed = sides.map((side, i) => {
+        const value = validSize ? sample(kind, time, landmarks, width, height, i) : null;
+        side.add(time, value);
+        return !!value;
+      });
+      if (!observed.some(Boolean)) gap = true;
+    }
+    function finish(details=false) {
+      // Coverage and confidence decide the preferred observation, never the
+      // larger count. Conflicting bilateral evidence must not prefill a set.
+      const [main, other] = sides.map(s => s.read()).sort((a,b) => b.visible-a.visible || b.score-a.score);
+      const conflict = !compatible(main, other, count);
+      const marks = conflict ? [] : main.cycles.map(c => Math.round(c.end*1000));
+      let reason = '';
+      if (conflict) reason = '左右两侧的回位对不上，请回看核对。';
+      else if (!main.visible) reason = kind === 'squat' ? '请拍清肩、髋、膝和脚踝。' : '请从侧面拍到肩、肘、手腕和脚踝。';
+      else if (gap || main.missing.length) reason = '有画面或关节缺失，请核对这段录像。';
+      else if (main.uncertain) reason = '有一段屈伸不完整，请回看核对。';
+      else if (!marks.length) reason = '还没看到完整的屈伸和回位。';
+      const result={marks, partial:!!reason, reason};
+      if(details)result.cycles=conflict?[]:main.cycles.map(c=>({
+        start:Math.round(c.start*1000), bottom:Math.round(c.bent*1000),
+        end:Math.round(c.end*1000), angle:Math.round(c.angle)
+      }));
+      return result;
+    }
+    return {add, finish};
+  }
+  return {create};
+})();

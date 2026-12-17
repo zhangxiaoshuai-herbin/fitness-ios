@@ -5,7 +5,7 @@ const FitnessStation=(()=>{
   const online='https://fitness-calendar-training.zhw445611.chatgpt.site/';
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const byId=id=>document.getElementById(id);
-  const presets={squat:'杠铃背蹲',bench:'杠铃卧推',pulldown:'高位下拉',legpress:'腿举',pushup:'俯卧撑'};
+  const presets={airsquat:'徒手深蹲',squat:'杠铃背蹲',bench:'杠铃卧推',pulldown:'高位下拉',legpress:'腿举',pushup:'俯卧撑'};
   const presetStorage='fitness-station-exercise-v1';
   let preferredPreset='';
   try{
@@ -17,7 +17,7 @@ const FitnessStation=(()=>{
     if(!match || (match[3] && !Object.hasOwn(presets,match[3])))return false;
     invitation={id:match[1],ticket:match[2]};
     const name=presets[match[3]];
-    const preset=name?{fitnessStationPreset:true,fitnessCameraExercise:name,fitnessCameraEquipment:shootingGuide(name).station}:{fitnessCameraEquipment:FitnessEquipment.templates[0].id};
+    const preset=name?{fitnessStationPreset:true,fitnessCameraExercise:name,fitnessCameraEquipment:match[3]==='airsquat'?'free':shootingGuide(name).station}:{fitnessCameraEquipment:FitnessEquipment.templates[0].id};
     history.replaceState({fitnessStationLink:crypto.randomUUID(),...preset},'','#camera');
     return true;
   }
@@ -258,7 +258,7 @@ const FitnessStation=(()=>{
   function view(){
     const selected=host?.preset??preferredPreset;
     const options=Object.entries(presets).map(([key,name])=>{
-      const equipment=FitnessEquipment.templates.find(t=>t.id===shootingGuide(name).station);
+      const equipment=key==='airsquat'?FitnessEquipment.free:FitnessEquipment.templates.find(t=>t.id===shootingGuide(name).station);
       return '<option value="'+key+'" '+(key===selected?'selected':'')+'>'+escape(equipment.name+' · '+name)+'</option>';
     }).join('');
     return '<a class="focus-back" href="#camera">‹ 返回拍摄</a>'+head('合作健身房工位','将这台带摄像头的设备固定在器械旁，屏幕朝向训练者。')+

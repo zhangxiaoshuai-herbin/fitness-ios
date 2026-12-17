@@ -98,7 +98,7 @@
     }
   ];
 
-  // A workout without a machine template gets framing corners, never a QR preset.
+  // Bodyweight movements can use framing corners without a machine outline.
   const free = {
     id:'free', name:'全身取景', view:'全身入镜',
     instruction:'固定手机，退到能看全头顶和双脚的位置。先试做一次，手脚伸展时也要留在四角虚线内。',
