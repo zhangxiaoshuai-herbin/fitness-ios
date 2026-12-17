@@ -56,7 +56,7 @@ final class ReportWaitTests: XCTestCase {
     func testInvalidClockDoesNotManufactureAZeroWait() throws {
         let clip = item(.running)
         let report = WorkoutVideoReport(items: [clip], unsaved: 0)
-        for start in [Double.nan, -.infinity, -1, 21] {
+        for start in [Double.nan, -Double.infinity, -1, 21] {
             XCTAssertNil(ReportWait(workout: workout, start: start, saved: 20, report: report))
         }
         var wait = try XCTUnwrap(ReportWait(workout: workout, start: 10, saved: 10.5, report: report))
