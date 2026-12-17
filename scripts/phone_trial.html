@@ -34,6 +34,12 @@ li button {flex-shrink:0;width:auto;font-size:14px;padding:6px 12px}
 #note {color:#425d12}
 #reviewList {border-color:#bd7858;background:#faf1e7;padding:5px 14px}
 #reviewList summary {color:#833922}
+#coverageGrid {table-layout:fixed;width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+#coverageGrid :is(td,th) {padding:8px 1px;text-align:center;border-bottom:1px solid #d7dacc}
+#coverageGrid th:first-child {text-align:left;width:26%}
+#coverageGrid .flagged {background:#faf1e7;color:#833922}
+#coverageGrid .flagged span {display:block;font-size:12px}
+#coverageHint {margin:6px 0}
 #reviewList a {color:#59311c;display:block;padding:10px 0;text-underline-offset:3px;overflow-wrap:anywhere}
 #list li {scroll-margin-top:20px}
 #list li:target {background:#fff2c5}
@@ -151,6 +157,14 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 <details id="reviewList" open hidden>
 <summary id="issueCount"></summary>
 <div id="issueLinks"></div>
+</details>
+<details id="coverage">
+<summary id="coverageTitle">还缺哪些实拍画面</summary>
+<table id="coverageGrid" aria-label="同一构建中手机三脚架拍摄的跟踪记录">
+<thead><tr><th scope="col">动作</th><th scope="col">单人</th><th scope="col">旁人经过</th><th scope="col">交叉遮挡</th></tr></thead>
+<tbody id="coverageRows"></tbody>
+</table>
+<small id="coverageHint"></small>
 </details>
 <p id="result">还没录入实测结果。</p>
 <small>这里只汇总这轮样本。中断、跟错人和失败会单列，不能用完整片段的结果代表所有情况。</small>
@@ -396,6 +410,57 @@ function issues(r) {
   }
   return reasons;
 }
+// One build only. Count observed scenes, never infer a pass from a recording.
+function fieldCoverage(visible) {
+  const builds=new Set(visible.map(row=>row.build));
+  if(builds.size>1)return null;
+  const exercises=[0,1,2,3].map(i=>choice("exercise",i));
+  const scenes=[0,1,2].map(i=>choice("scene",i));
+  const rows=visible.filter(row=>row.source===choice("source",0) &&
+    (complete(row)||paused(row)||row.state===choice("state",3)));
+  let covered=0;
+  const matrix=exercises.map(exercise=>scenes.map(scene=>{
+    const matches=rows.filter(row=>row.exercise===exercise&&row.scene===scene);
+    if(matches.length)covered++;
+    const review=matches.filter(row=>issues(row).length).length;
+    return {total:matches.length,review};
+  }));
+  const count=covered+" / "+(exercises.length*scenes.length)+" 种场景";
+  return {exercises,scenes,matrix,count,build:visible[0]?.build};
+}
+function renderCoverage(visible) {
+  const report=fieldCoverage(visible);
+  $("coverageGrid").hidden=!report;
+  $("coverageRows").replaceChildren();
+  if(!report){
+    $("coverageTitle").textContent="手机实拍 · 请先选择一个构建";
+    $("coverageHint").textContent="在上方选择构建号，单独查看这版还缺哪些画面。";
+    return;
+  }
+  $("coverageTitle").textContent="手机实拍 · "+report.count;
+  $("coverageHint").textContent=(report.build?"构建 "+report.build+"。":"")+
+    "只统计手机三脚架实拍中已计数、已暂停或跟错人的片段。数字代表段数，标有「复查」的请看下方记录。拍到他人前请先征得同意。";
+  report.matrix.forEach((cells,i)=>{
+    const tr=document.createElement("tr"), heading=document.createElement("th");
+    heading.textContent=report.exercises[i];
+    heading.scope="row";
+    tr.append(heading);
+    cells.forEach((cell,j)=>{
+      const td=document.createElement("td");
+      td.textContent=cell.total || "暂无";
+      if(cell.review){
+        td.className="flagged";
+        const mark=document.createElement("span");
+        mark.textContent=cell.review+" 段复查";
+        td.append(mark);
+      }
+      td.setAttribute("aria-label",report.scenes[j]+"，"+(cell.total?cell.total+" 段":"暂无跟踪记录")+
+        (cell.review?"，"+cell.review+" 段复查":""));
+      tr.append(td);
+    });
+    $("coverageRows").append(tr);
+  });
+}
 function selection() {
   const build = $("buildFilter").value;
   return build ? rows.filter(r=>r.build===build) : rows;
@@ -413,6 +478,7 @@ function render() {
   $("list").replaceChildren();
   $("issueLinks").replaceChildren();
   $("result").textContent = summary(visible);
+  renderCoverage(visible);
   $("clear").textContent = picker.value ? "清空这版记录" : "清空这轮记录";
   $("actions").hidden = !visible.length;
   $("output").hidden = true;
@@ -474,7 +540,9 @@ $("buildFilter").onchange = render;
 function feedback() {
   const visible = selection();
   const title = "健身日历 · iPhone 试练反馈"+($("buildFilter").value ? " · 构建 "+$("buildFilter").value : "");
-  return [title,summary(visible),...visible.map((r,i)=>[
+  const coverage=fieldCoverage(visible);
+  const overview=summary(visible)+(coverage?"\n手机三脚架 · "+coverage.count+"有跟踪记录":"");
+  return [title,overview,...visible.map((r,i)=>[
     (i+1)+". "+r.model+" · iOS "+r.os+" · 构建 "+r.build+" · "+r.source,
     label(r)+(complete(r) || r.actual===null ? "" : " · 实做 "+r.actual+" 次"),
     issues(r).length ? "需复查 · "+issues(r).join("、") : "",

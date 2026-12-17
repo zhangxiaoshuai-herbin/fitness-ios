@@ -274,11 +274,16 @@ def check_build_filter(browser, width):
         q("#export").click()
         return q("#feedback").input_value()
 
+    coverage = q("#coverageTitle")
+    expect(coverage).to_contain_text("0 / 12")
     # The shorter build number is a prefix of the other. Match whole IDs.
     record("123", "深蹲", "始终是本人，计数完成")
     expect(selector).to_be_hidden()
     expect(review).to_be_hidden()
+    expect(coverage).to_contain_text("1 / 12")
+    q("#scene").select_option(label="两人交叉或遮挡")
     record("1234", "卧推", "跟错了人")
+    q("#scene").select_option(label="旁人经过，没有遮挡")
     record("123", "高位下拉", "目标不清，暂停待核对")
     record("1234", "俯卧撑", "始终是本人，计数完成", mismatch=True)
     record("1234", "斜轨腿举（正侧面）", "没有做分析", search=True)
@@ -286,6 +291,9 @@ def check_build_filter(browser, width):
     expect(selector).to_be_visible()
     expect(selector).to_have_value("")
     expect(items).to_have_count(5)
+    expect(coverage).to_contain_text("请先选择一个构建")
+    coverage.click()
+    expect(q("#coverageGrid")).to_be_hidden()
     expect(review).to_be_visible()
     expect(review.locator("a")).to_have_count(3)
     for issue in ("跟错了人", "次数不一致", "报告打不开", "重启后记组有误", "点了自己却选中旁人"):
@@ -300,13 +308,34 @@ def check_build_filter(browser, width):
     expect(summary).to_contain_text("中断 1 段 · 跟错人 0 段")
     expect(summary).not_to_contain_text("按位置找人")
     expect(review).to_be_hidden()
+    expect(coverage).to_contain_text("2 / 12")
+    expect(q("#coverageGrid")).to_be_visible()
+    expect(q("#coverageRows tr").nth(2).locator("td").nth(1)).to_have_text("1")
+    expect(q("#coverageRows .flagged")).to_have_count(0)
     clean = export()
+    assert "手机三脚架 · 2 / 12" in clean
     assert "目标不清，暂停待核对" in clean and "构建 1234" not in clean
     assert "点了自己却选中旁人" not in clean and "俯卧撑" not in clean
 
     selector.select_option(value="1234")
     expect(q("#feedback")).to_have_value("")
     expect(items).to_have_count(3)
+    expect(coverage).to_contain_text("2 / 12")
+    expect(q("#coverageRows .flagged")).to_have_count(2)
+    expect(q("#coverageRows tr").nth(1).locator("td").nth(2)).to_contain_text("1 段复查")
+    assert page.evaluate("document.body.scrollWidth <= innerWidth")
+    # Camera-only trials, failures before shooting, imports and other equipment
+    # cannot fill the gaps in real phone coverage. Repeats increase only the sample size.
+    assert page.evaluate("""() => {
+        const r=selection().find(r=>r.exercise==="卧推");
+        const other={...r,exercise:"深蹲"};
+        const report=fieldCoverage([r,r,{...other,state:choice("state",6)},
+          {...other,state:choice("state",5)},{...other,source:choice("source",3)},
+          {...other,source:choice("source",1)},{...other,source:choice("source",2)},
+          {...other,exercise:choice("exercise",4)},{...other,scene:choice("scene",4)}]);
+        return report.count.startsWith("1 / 12") && report.matrix[1][2].total===2 &&
+          report.matrix[1][2].review===2;
+    }""")
     expect(q("#list")).not_to_contain_text("高位下拉")
     expect(summary).to_contain_text("中断 0 段 · 跟错人 1 段")
     expect(summary).to_contain_text("按位置找人 1 次")
