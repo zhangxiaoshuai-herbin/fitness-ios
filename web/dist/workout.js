@@ -310,7 +310,7 @@ const FitnessWorkout = (() => {
       '<div class="actions workout-aux"><button type="button" class="button quiet compact" id="add-exercise">添加动作</button>'+
       '<button type="button" class="button quiet compact" id="import-clip">从相册导入</button>'+
       '<input type="file" id="workout-file" accept="video/mp4,video/quicktime,video/webm,video/x-m4v,.mov,.m4v" hidden></div></article>'+
-      '<div class="workout-actions actions">'+(shootingGuide(row.name)?'<button type="button" class="button quiet" id="workout-camera">拍摄这个动作</button>':'')+
+      '<div class="workout-actions actions"><button type="button" class="button quiet" id="workout-camera">拍摄这个动作</button>'+
       '<button type="submit" class="button primary">完成训练</button>'+
       '<button type="submit" class="button quiet" id="workout-video-only" formnovalidate hidden disabled>仅用录像完成</button></div></form><form id="next-set"></form>'+
       '<div id="workout-clip">'+clipLink(draft.id)+'</div><p class="muted">'+
@@ -540,8 +540,7 @@ const FitnessWorkout = (() => {
     const cameraButton=form.querySelector('#workout-camera');
     if(cameraButton)cameraButton.onclick=()=>{
       if (!sync()) return;
-      const exercise=shootingGuide(row.name);
-      FitnessCamera.enterForWorkout(exercise,draft.id);
+      FitnessCamera.enterForWorkout(row.name,draft.id);
     };
     form.onsubmit=async event=>{
       event.preventDefault();

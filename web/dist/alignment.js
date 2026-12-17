@@ -78,6 +78,94 @@ window.FitnessAlignment = (() => {
     return shifts.some(shift => correlation(reference, current, center, shift) >= 0.76);
   }
 
+  // A straight edge can slide along itself without changing the patch. Prefer
+  // sharp corners with variation in both directions, away from the middle.
+  function cornerScore(frame, center) {
+    let low = 255, high = 0, peak = 0, edges = 0;
+    let xx = 0, yy = 0, xy = 0;
+    for (let y = -radius; y <= radius; y++) {
+      for (let x = -radius; x <= radius; x++) {
+        const k = center + y * width + x, value = frame[k];
+        low = Math.min(low, value);
+        high = Math.max(high, value);
+        const dx = frame[k + 1] - value, dy = frame[k + width] - value;
+        const gradient = Math.max(Math.abs(dx), Math.abs(dy));
+        peak = Math.max(peak, gradient);
+        if (gradient >= 20) edges++;
+        xx += dx * dx;
+        yy += dy * dy;
+        xy += dx * dy;
+      }
+    }
+    const contrast = high - low;
+    if (high < 55 || low > 220 || contrast < 40 || edges < 7 || peak < contrast * 0.28) return 0;
+    const score = (xx * yy - xy * xy) / (xx + yy);
+    return score >= 1600 ? score : 0;
+  }
+
+  function backgroundPoints(frame) {
+    const points = [];
+    for (const right of [false, true]) {
+      const candidates = [];
+      for (let y = radius + 2; y < height - radius - 2; y += 5) {
+        for (let x = radius + 2; x <= width / 4 - radius; x += 5) {
+          const center = y * width + (right ? width - 1 - x : x);
+          const score = cornerScore(frame, center);
+          if (score) candidates.push({center, score, x, y});
+        }
+      }
+      candidates.sort((a, b) => b.score - a.score);
+      // Do not commit to the two strongest corners. An arm or a moving plate
+      // can briefly cover either one while the tripod is still perfectly fixed.
+      const side = [];
+      for (const patch of candidates) {
+        if (side.some(p => Math.hypot(p.x-patch.x, p.y-patch.y) < 2*radius+1)) continue;
+        side.push(patch);
+        if (side.length === 14) break;
+      }
+      points.push(separated(side) ? side : []);
+    }
+    return points;
+  }
+
+  function separated(patches) {
+    if (patches.length < 2) return false;
+    const ys = patches.map(p => p.y);
+    return Math.max(...ys) - Math.min(...ys) >= height * 0.2;
+  }
+
+  // Both sides must agree on the same camera jitter. Never replace the
+  // reference with the last frame, or slow drift could accumulate unnoticed.
+  function sameBackground(reference, frame, points) {
+    const votes = points.map(side => side.flatMap(p => {
+      if (!cornerScore(frame, p.center)) return [];
+      const scores = shifts.map(shift => correlation(reference, frame, p.center, shift));
+      const best = Math.max(...scores);
+      if (best < 0.88) return [];
+      return [{y:p.y, scores, best}];
+    }));
+    if (!votes.every(separated)) return false;
+    // A strong edge can correlate even at the wrong displacement. Count it
+    // only at (or very close to) its best match, not at every possible shift.
+    return shifts.some((_, index) =>
+      votes.every((side, i) => {
+        const matches = side.filter(p => p.scores[index] >= Math.max(0.88, p.best - 0.025));
+        return matches.length * 3 >= points[i].length && separated(matches);
+      })
+    );
+  }
+
+  // Some live streams advance the media clock even while no new frame arrives.
+  // Where available, check the presented frame count as well as currentTime.
+  function presentedFrames(video) {
+    let frames = video.webkitDecodedFrameCount;
+    try {
+      const quality = video.getVideoPlaybackQuality?.();
+      if (quality?.totalVideoFrames > 0) frames = quality.totalVideoFrames - (quality.droppedVideoFrames || 0);
+    } catch { /* Use the legacy counter or the media clock. */ }
+    return Number.isFinite(frames) && frames > 0 ? frames : null;
+  }
+
   function create() {
     const canvas = document.createElement('canvas');
     canvas.width = width;
@@ -85,6 +173,7 @@ window.FitnessAlignment = (() => {
     const context = canvas.getContext('2d', {willReadFrequently: true});
     let key, source, dimensions, reference, start, count, lastSample, lastAdvance, lastTime;
     let locked, invalidated, verdict;
+    let freePoints, freeTrack, lastPresented;
 
     function clearHold() {
       reference = null;
@@ -97,6 +186,7 @@ window.FitnessAlignment = (() => {
       dimensions = '';
       lastSample = lastAdvance = lastTime = -Infinity;
       locked = invalidated = false;
+      freePoints = freeTrack = lastPresented = null;
       clearHold();
       verdict = result('frame', '请先开启摄像头。');
     }
@@ -181,8 +271,78 @@ window.FitnessAlignment = (() => {
         : result('holding', '请保持机位稳定。', progress);
       return verdict;
     }
+    function freeFailure(code, message) {
+      clearHold();
+      if (locked) invalidated = true;
+      verdict = invalidated ? result('retap', message + '请重新确认取景。') : result(code, message);
+      return verdict;
+    }
+
+    function sampleFree(video, now = performance.now()) {
+      if (invalidated) return freeFailure('frame', '机位或画面已变化。');
+      const stream = video?.srcObject;
+      const track = stream?.getVideoTracks?.()[0];
+      if (!context || !video || !(video.readyState >= 2) || video.paused || video.ended ||
+          !(video.videoWidth > 0 && video.videoHeight > 0) || !Number.isFinite(now) ||
+          !Number.isFinite(video.currentTime) || (stream?.getVideoTracks && !track) ||
+          track?.muted || track?.enabled === false || track?.readyState === 'ended') {
+        return freeFailure('frame', '等待实时摄像画面。');
+      }
+      const size = video.videoWidth + 'x' + video.videoHeight;
+      const input = stream || video.currentSrc || video.src || video;
+      const presented = presentedFrames(video);
+      if (key !== 'free' || source !== input || dimensions !== size || freeTrack !== track ||
+          now < lastSample || video.currentTime < lastTime ||
+          (lastPresented !== null && (presented === null || presented < lastPresented))) {
+        if (locked) return freeFailure('frame', '取景或画面来源已变化。');
+        reset();
+        key = 'free';
+        source = input;
+        dimensions = size;
+        freeTrack = track;
+      }
+      if (now - lastSample > maxGapMs) {
+        if (locked) return freeFailure('frame', '摄像画面中断。');
+        clearHold();
+      }
+      lastSample = now;
+      if (video.currentTime === lastTime || (lastPresented !== null && presented === lastPresented)) {
+        if (now - lastAdvance > 450) return freeFailure('frame', '摄像画面已停顿。');
+        return verdict;
+      }
+      lastAdvance = now;
+      lastTime = video.currentTime;
+      lastPresented = presented;
+      let frame;
+      try {
+        frame = readFrame(context, video);
+      } catch {
+        return freeFailure('frame', '暂时无法读取画面。');
+      }
+      // Keep the initial reference: a succession of tiny tripod movements
+      // must not silently move the reference with the camera.
+      if (reference && !sameBackground(reference, frame, freePoints)) {
+        return freeFailure('holding', '画面两侧发生变化，请固定手机并保持背景清晰。');
+      }
+      if (!reference) {
+        freePoints = backgroundPoints(frame);
+        if (!freePoints[0].length || !freePoints[1].length) {
+          const where = !freePoints[0].length ? (!freePoints[1].length ? '两侧' : '左侧') : '右侧';
+          return freeFailure('edges', '画面' + where + '缺少参照。调一下机位，露出清晰的墙角或固定物。');
+        }
+        reference = frame;
+        start = now;
+      }
+      count++;
+      const progress = Math.min(1, (now - start) / holdMs, count / 5);
+      if (progress >= 1) locked = true;
+      verdict = locked ? result('ready', '画面两侧稳定，请自己确认动作全程都能拍到。', 1)
+        : result('holding', '固定手机，保持画面两侧的背景不动。', progress);
+      return verdict;
+    }
+
     reset();
-    return {reset, sample};
+    return {reset, sample, sampleFree};
   }
   return {create};
 })();

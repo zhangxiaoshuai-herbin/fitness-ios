@@ -484,6 +484,13 @@ body[data-screen=meals] .meal-suggestion .actions[aria-label="用餐城市"]{mar
 .community-contact p {margin:0 0 6px;font-size:14px;line-height:1.55}
 .community-contact strong {-webkit-user-select:all;user-select:all;-webkit-touch-callout:default}
 
+/* Four corners guide the workout without imitating a machine outline. */
+.framing-confirm{display:flex;align-items:center;gap:10px;font-size:.94rem;min-height:46px;line-height:1.4;margin:0 0 12px}
+.framing-confirm input{flex:none;width:21px;height:21px;margin:0;accent-color:var(--lime)}
+.framing-confirm:has(:disabled){color:var(--muted)}
+body[data-screen=camera] .page-head .muted,.camera-grid h3{overflow-wrap:anywhere}
+.camera-grid .panel-head>label{min-width:0}
+.camera-grid #camera-equipment{max-width:100%;text-overflow:ellipsis}
 /* The saved-shop list uses the same small type and dividers as the meal diary. */
 .meal-tools,.shop-tabs,.shop-tools{display:flex;align-items:center;gap:14px}
 .meal-tools .button,.shop-tools .button,[data-action=saved-edit]{background:transparent;border:0;padding-inline:0;color:var(--muted);font-weight:500}

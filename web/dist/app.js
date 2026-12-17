@@ -372,7 +372,7 @@ function showTrain() {
 function exerciseDialog(i) {
   const ex=exercises[i];
   if (ex) openDialog(ex.name,'<div class="vspace"><img class="exercise-photo" src="'+mediaSource(ex.photo)+'" alt="'+ex.name+'动作参考"><small>'+ex.area+' · '+ex.set+'</small><h3>动作要点</h3><p>'+ex.cue+'</p><h3>录像时看哪里</h3><p>'+ex.frame+'。</p>'+
-    button('查看器械取景','guide','quiet','data-exercise="'+i+'"')+'</div>');
+    button('查看取景指引','guide','quiet','data-exercise="'+i+'"')+'</div>');
 }
 
 const mealCities=Object.keys(mealPartners);
@@ -1024,8 +1024,7 @@ document.addEventListener('click',event=>{
   if(action==='filter'){topic=trigger.dataset.topic;render();return;}
   if(action==='guide'){
     const exercise=exercises[Number(trigger.dataset.exercise)];
-    FitnessCamera.selectForExercise(exercise);
-    location.hash='camera';
+    FitnessCamera.enterForWorkout(exercise.name);
     return;
   }
   if(action==='swap'){pickMeal(i);return;}

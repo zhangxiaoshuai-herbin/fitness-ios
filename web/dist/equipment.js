@@ -98,8 +98,16 @@
     }
   ];
 
+  // A workout without a machine template gets framing corners, never a QR preset.
+  const free = {
+    id:'free', name:'全身取景', view:'全身入镜',
+    instruction:'固定手机，退到能看全头顶和双脚的位置。先试做一次，手脚伸展时也要留在四角虚线内。',
+    anchors:[], detail:[],
+    outline:['M34 64V24H86','M314 24H366V64','M34 236V276H86','M314 276H366V236']
+  };
+
   function renderOutline(id) {
-    const template = templates.find(item => item.id === id);
+    const template = id === free.id ? free : templates.find(item => item.id === id);
     if (!template) return '';
     const paths = pieces => pieces.map(d => '<path d="' + d + '"/>').join('');
     return '<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" ' +
@@ -110,5 +118,5 @@
       '<g stroke="#e8f7d5" stroke-width="1.4" stroke-dasharray="3 5">' + paths(template.detail) + '</g></svg>';
   }
 
-  globalThis.FitnessEquipment = {templates, renderOutline};
+  globalThis.FitnessEquipment = {templates, free, renderOutline};
 })();
