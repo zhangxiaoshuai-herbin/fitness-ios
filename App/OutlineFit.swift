@@ -6,6 +6,41 @@ struct OutlineFit {
     let coverage: Double
     var accepted: Bool { matched >= max(3, (total*2 + 2)/3) && coverage >= 0.64 }
 
+    // A better fit at an offset is a hint, never a capture approval. Only
+    // the original unshifted guide can satisfy the alignment gate.
+    func adjustment(lines: [[CGPoint]], luma: UnsafeBufferPointer<UInt8>,
+                    width: Int, height: Int, stride: Int) -> String? {
+        guard !accepted, !lines.isEmpty, width >= 48, height >= 48 else { return nil }
+        let shifts: [(Double, Double, Double, String)] = [
+            (-1, 0, 0, "镜头向左转一点"), (1, 0, 0, "镜头向右转一点"),
+            (0, -1, 0, "升高三脚架，保持手机竖直"), (0, 1, 0, "降低三脚架，保持手机竖直"),
+            (0, 0, -2, "把三脚架往前移一点"), (0, 0, 2, "把三脚架往后移一点")
+        ]
+        var best = coverage, runnerUp = coverage
+        var hint: String?
+        for (x, y, zoom, text) in shifts {
+            var score = 0.0
+            for amount in [0.04, 0.08, 0.12] {
+                let moved: [[CGPoint]] = lines.map { line in
+                    line.map { point -> CGPoint in
+                        let px = Double(point.x), py = Double(point.y)
+                        let dx = amount * (x + zoom * (px - 0.5))
+                        let dy = amount * (y + zoom * (py - 0.5))
+                        return CGPoint(x: px + dx, y: py + dy)
+                    }
+                }
+                let fit = Self.measure(lines: moved, luma: luma, width: width, height: height, stride: stride)
+                if fit.accepted { score = max(score, fit.coverage) }
+            }
+            if score > best {
+                runnerUp = best
+                best = score
+                hint = text
+            } else { runnerUp = max(runnerUp, score) }
+        }
+        return best >= coverage + 0.18 && best >= runnerUp + 0.08 ? hint : nil
+    }
+
     // Test for a continuous edge parallel to each guide, with a small allowance
     // for its thickness. Isolated high-contrast pixels do not qualify a line.
     static func measure(lines: [[CGPoint]], luma: UnsafeBufferPointer<UInt8>,

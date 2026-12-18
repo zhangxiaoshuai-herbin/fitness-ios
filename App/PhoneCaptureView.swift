@@ -96,7 +96,7 @@ struct PhoneCaptureView: View {
                     Label(camera.level ? "手机已摆正" : "请竖放手机，调平左右和前后倾角",
                           systemImage: camera.level ? "checkmark.circle" : "level")
                     if let station {
-                        Text(camera.outlineReady ? "主要轮廓已对齐" : "轮廓覆盖 \(camera.fitPercent)% · 让\(station == .pushup ? "训练垫" : "器械")边缘贴合虚线")
+                        Text(camera.outlineReady ? "主要轮廓已对齐" : camera.framingHint ?? "轮廓覆盖 \(camera.fitPercent)% · 让\(station == .pushup ? "训练垫" : "器械")边缘贴合虚线")
                             .font(.subheadline).foregroundStyle(camera.outlineReady ? Ink.accent : Ink.muted)
                         Toggle("\(station == .pushup ? "训练垫" : "器械")已与虚线重合，训练者已完整入画", isOn: $confirmed)
                             .disabled(!aligned)
