@@ -24,6 +24,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+      - name: 检查取帧、取消与备用模型
+        run: node --test android/tests/*.test.cjs
       - name: 构建 Android 安装包
         run: |
           gradle -p android --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:bundleRelease
@@ -57,6 +59,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           ram-size: 3072M
+          cores: 2
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated
           disable-animations: true
           script: bash android/run-emulator.sh

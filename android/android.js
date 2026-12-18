@@ -77,6 +77,10 @@ window.trainingSeek = (video, target, signal) => new Promise((resolve, reject) =
 // sample. Never feed a late frame into an earlier tracking decision.
 window.trainingSequence = (video, canvas, end, signal) => {
   if (!video.requestVideoFrameCallback || !video.muted || signal.aborted) return;
+  // Give slower WebView compositors two or more chances to present each
+  // target. Repeated misses cost more than paused seeks alone.
+  try { video.playbackRate = .625; } catch { return; }
+  let misses = 0;
   const queue = [];
   let callback, waiter, timer, next, epoch = 0, disabled = false;
   const ctx = canvas.getContext('2d', {alpha:false, willReadFrequently:true});
@@ -112,7 +116,10 @@ window.trainingSequence = (video, canvas, end, signal) => {
       callback = undefined;
       const delta = meta.mediaTime - next;
       if (!Number.isFinite(delta) || delta > .031) {
-        if (waiter) reset();
+        if (waiter) {
+          if (++misses >= 3) disabled = true;
+          reset();
+        }
         else pause();
         return;
       }
