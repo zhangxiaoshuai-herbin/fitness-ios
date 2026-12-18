@@ -35,6 +35,34 @@ function recheck(image,observation){
     return {p,points};
   } finally {sample.close();small.width=small.height=0;}
 }
+// Re-run the model on two views of this exact timestamp. Map each
+// landmark back to the original image before comparing it or counting.
+function inspectLane(image,raw,region,scale){
+  const {w,h}=raw;
+  const width=Math.round(region.width*scale), height=Math.round(h*scale);
+  const crop=new OffscreenCanvas(width,height);
+  const c=crop.getContext('2d',{alpha:false,willReadFrequently:true});
+  c.drawImage(image,region.left,0,region.width,h,0,0,width,height);
+  const sample=crop.transferToImageBitmap();
+  try {
+    const found=detector.detect(sample).landmarks;
+    if(found.length!==1)return null;
+    const pose=found[0].map((p,i)=>i<11?null:{...p,x:(region.left+p.x*region.width)/w});
+    const [person]=OutfitMatcher.people(ctx.getImageData(0,0,w,h),[pose]);
+    const body=ReviewTracking.body(pose,person,w,h);
+    return body?{body,pose}:null;
+  } finally {sample.close();crop.width=crop.height=0;}
+}
+function recoverLane(image,raw,region){
+  const a=inspectLane(image,raw,region,1);
+  if(!a)return false;
+  const b=inspectLane(image,raw,region,.83);
+  if(!b || !follow.corroborated(a.body,b.body) ||
+      !ReviewTracking.sameSide(a.pose,b.pose,raw.w,raw.h,a.body.span))return false;
+  raw.bodies.push(a.body);
+  raw.poses.push(a.pose);
+  return true;
+}
 async function run({type,image,time,index,kind,retryLast}) {
   // Re-encoded video can produce a second low-confidence torso at the
   // bottom of a squat. Keep the live preview's separate sensitivity.
@@ -55,6 +83,8 @@ async function run({type,image,time,index,kind,retryLast}) {
   if (type==='sample') {
     const raw=observe(image,time);
     const {bodies,poses,w,h}=raw;
+    const region=follow.lane(bodies,time,w);
+    if(region && !recoverLane(image,raw,region) && !retryLast)return {retry:true};
     // A lone detector miss can be re-sampled within the existing 210 ms
     // budget. Never adopt the unmatched skeleton or relax the next match.
     if(!retryLast && follow.missed(bodies,time))return {retry:true};

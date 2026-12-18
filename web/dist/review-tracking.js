@@ -96,7 +96,31 @@ globalThis.ReviewTracking = (() => {
       return frame.length===1 && !!frame[0] && !close(frame[0],last) &&
         overlap(frame[0].box,last.box)===0;
     }
-    return {next,missed};
+    // Re-examine only an empty lane. No crop is allowed to replace an
+    // ambiguous, partly visible or overlapping full-frame detection.
+    function lane(frame,now,w) {
+      if(stopped || !(now>time && now-time<=.211) || !shirt || !last.shirt ||
+          !frame.length || !others.length || !previous.length || !(w>0))return null;
+      const far=p=>p && Math.abs(p.x-last.x)>2.5*Math.max(last.span,p.span) &&
+        overlap(last.box,p.box)===0;
+      const guard=others.concat(previous);
+      if(!guard.every(far) || !frame.every(far) ||
+          !frame.every(p=>others.some(q=>close(p,q))) ||
+          !others.every(q=>previous.some(r=>close(q,r))) ||
+          !others.every(q=>frame.some(p=>close(p,q))))return null;
+      const radius=Math.min(1.85*last.span,...frame.map(p=>Math.abs(p.x-last.x)*.5));
+      const left=Math.max(0,Math.round(last.x-radius));
+      const right=Math.min(w,Math.round(last.x+radius));
+      if(right-left<2.1*last.span || frame.some(p=>p.box.x*w<right && (p.box.x+p.box.width)*w>left))return null;
+      return {left,width:right-left};
+    }
+    function corroborated(a,b) {
+      const consistent=p=>p && p.shirt && !changed(shirt,p.shirt) && !changed(last.shirt,p.shirt) &&
+        length(last,p)<.52*last.span && dot(p,last)>.7 && p.span>last.span*.68 && p.span<last.span*1.4;
+      return !stopped && !!consistent(a) && !!consistent(b) && !changed(a.shirt,b.shirt) &&
+        length(a,b)<.18*last.span && dot(a,b)>.89;
+    }
+    return {next,missed,lane,corroborated};
   }
   // Two estimates of the same torso can occur after browser transcoding.
   // Require a unique independent observation at a second image scale,
@@ -112,5 +136,11 @@ globalThis.ReviewTracking = (() => {
       [23,24].every(i=>same(pose[i],solo[i])) &&
       [25,26,27,28].filter(i=>same(pose[i],solo[i])).length>=3);
   }
-  return {body,selectable,create,agrees};
+  function sameSide(a,b,w,h,span){
+    return [0,1].some(side=>[11,23,25,27].every(base=>{
+      const p=a[base+side],q=b[base+side];
+      return visible(p) && visible(q) && Math.hypot((p.x-q.x)*w,(p.y-q.y)*h)<.28*span;
+    }));
+  }
+  return {body,selectable,create,agrees,sameSide};
 })();

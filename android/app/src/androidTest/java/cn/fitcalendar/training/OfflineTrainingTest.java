@@ -84,8 +84,10 @@ public class OfflineTrainingTest {
                 screenshot(lane == 0 ? "left" : "right");
                 String marks = "Array.from(document.querySelectorAll('.count-times button'),b=>Number(b.innerText.split(':').pop()))";
                 String expected = lane == 0 ? "[3.25,6.25]" : "[5.25]";
+                assertEquals("Lane "+lane+" must finish and find all annotated returns", "true",
+                    js("!document.querySelector('#count-break') && "+marks+".length==="+expected+".length"));
                 assertEquals("true",js(marks+".every((t,i)=>Math.abs(t-"+expected+"[i])<=.32)"));
-                assertEquals("true",js("!document.querySelector('#count-apply') || "+marks+".length==="+expected+".length"));
+                assertEquals(lane == 0 ? "true" : "false", js("!!document.querySelector('#count-apply')"));
             }
         } else {
             tap("#count-confirm");
