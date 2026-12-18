@@ -37,6 +37,24 @@ public class OfflineTrainingTest {
         js(el + ".click()");
     }
 
+    // A fresh emulator can still be configuring Pixel Launcher after boot.
+    // Wait only on that specific system dialog, never on an app error.
+    void waitForLauncher() {
+        android.view.accessibility.AccessibilityNodeInfo root = test.getUiAutomation().getRootInActiveWindow();
+        if (root == null || !"android".contentEquals(String.valueOf(root.getPackageName()))) return;
+        boolean launcher = root.findAccessibilityNodeInfosByText("Pixel Launcher").stream()
+            .anyMatch(n -> "Pixel Launcher isn't responding".equals(String.valueOf(n.getText()).replace('’', (char)39)));
+        if (!launcher) return;
+        for (android.view.accessibility.AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByText("Wait")) {
+            if (!"Wait".contentEquals(String.valueOf(n.getText()))) continue;
+            for (; n != null; n=n.getParent()) if (n.isClickable()) {
+                n.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);
+                android.util.Log.i("TestRunner","Waiting for emulator home screen");
+                return;
+            }
+        }
+    }
+
     void screenshot(String name) throws IOException {
         SystemClock.sleep(400);
         // WebView.evaluateJavascript can succeed behind another app's system dialog.
@@ -46,6 +64,7 @@ public class OfflineTrainingTest {
         do {
             test.runOnMainSync(() -> focused[0] = page.isShown() && page.hasWindowFocus());
             if (focused[0]) break;
+            waitForLauncher();
             SystemClock.sleep(250);
         } while (SystemClock.elapsedRealtime() < deadline);
         assertTrue("Application obscured while capturing " + name, focused[0]);
@@ -125,6 +144,7 @@ public class OfflineTrainingTest {
         assertFalse(TrainingActivity.trusted(Uri.parse(home + "@example.org")));
     }
     void openPage() throws Exception {
+        waitForLauncher();
         TrainingActivity activity = (TrainingActivity)test.startActivitySync(
             new Intent(test.getTargetContext(), TrainingActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         test.runOnMainSync(() -> page = activity.trainingPage());

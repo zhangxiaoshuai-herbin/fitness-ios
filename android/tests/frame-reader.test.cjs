@@ -1,0 +1,112 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const path = require('node:path');
+const source = fs.readFileSync(path.join(__dirname,'../media/frame-reader.js'),'utf8');
+const script = source.replace("import('./media-decode.mjs')","Promise.resolve(api)");
+assert.notEqual(script,source);
+
+function setup(opts={}) {
+  const log={opens:0,closes:0,freed:0,seeks:[],frames:[],targets:[],returns:0};
+  const controller=new AbortController();
+  const window={trainingSequence:()=>async t=>{log.seeks.push(t);return 'legacy';}};
+  const asset=new Blob(['sample']);
+  const api={
+    BlobSource:class {constructor(blob){assert.equal(blob,asset);}},
+    Input:class {
+      constructor(){log.opens++;}
+      getPrimaryVideoTrack(){
+        return {canDecode:async()=>opts.support!==false,getDisplayWidth:()=>opts.width??720,
+          getDisplayHeight:()=>406,getFirstTimestamp:()=>opts.start??0};
+      }
+      dispose(){log.closes++;}
+    },
+    VideoSampleSink:class {
+      samplesAtTimestamps(points) {
+        return {
+          async next(){
+            const {value:target}=points.next();
+            log.targets.push(target);
+            if(opts.hang)await opts.hang;
+            if(opts.fail)throw Error('bad sample');
+            if(opts.empty)return {value:null};
+            return {value:{timestamp:target+(opts.offset??-.01),
+              draw(ctx,x,y,w,h){log.frames.push([target,x,y,w,h]);},
+              close(){log.freed++;}
+            }};
+          },
+          async return(){log.returns++;}
+        };
+      }
+    }
+  };
+  vm.runInNewContext(script,{api,window,Blob,VideoDecoder:opts.missing?undefined:class {},
+    createImageBitmap:async()=>({n:log.frames.length,close(){log.bitmapClosed=true;}}),
+    clearTimeout,setTimeout:(fn,ms)=>setTimeout(fn,opts.timeout??ms)});
+  const video={muted:true,videoWidth:720,videoHeight:406};
+  const canvas={width:360,height:203,getContext:()=>({})};
+  const read=window.trainingSequence(video,canvas,10,controller.signal,asset,opts.from??0);
+  return {read,log,controller};
+}
+
+test('decodes the chosen range in presentation order, closes samples and disposes once',async()=>{
+  const {read,log,controller}=setup({from:3});
+  assert.equal(log.opens,0);
+  assert.equal((await read(3.125)).n,1);
+  assert.equal((await read(3.25)).n,2);
+  assert.deepEqual(log.targets,[3.125+1/96,3.25+1/96]);
+  assert.deepEqual(log.frames[1].slice(1),[0,0,360,203]);
+  assert.equal(log.freed,2);
+  controller.abort();
+  assert.equal(await read(3.375),null);
+  assert.equal(log.returns,1);
+  assert.equal(log.closes,1);
+  assert.deepEqual(log.seeks,[]);
+});
+
+test('an earlier identity retry and discarded prefetch do not advance the direct reader',async()=>{
+  const {read,log,controller}=setup();
+  await read(.125);
+  await read(.25);
+  assert.equal(await read(.125+1/24),null);
+  assert.equal(await read(.25),null);
+  assert.equal((await read(.375)).n,3);
+  assert.equal(log.targets.length,3);
+  assert.deepEqual(log.seeks,[]);
+  controller.abort();
+});
+
+test('unsupported decoders, edited tracks and missing or stale samples retry the same timestamp once',async()=>{
+  for(const opts of [{missing:true},{support:false},{start:.5},{width:721},{fail:true},
+                      {empty:true},{offset:-.1},{offset:.016},{offset:NaN}]) {
+    const {read,log,controller}=setup(opts);
+    assert.equal(await read(.125),'legacy');
+    assert.equal(await read(.25),'legacy');
+    assert.deepEqual(log.seeks,[.125,.25]);
+    assert.equal(log.frames.length,0);
+    assert.equal(log.opens,opts.missing?0:1);
+    assert.equal(log.closes,log.opens);
+    if('offset' in opts)assert.equal(log.freed,1);
+    controller.abort();
+  }
+});
+
+test('a stalled decoder cannot pin the review or paint over the fallback frame',async()=>{
+  for(const cancel of [true,false]){
+    let done;
+    const hang=new Promise(resolve=>{done=resolve;});
+    const {read,log,controller}=setup({hang,timeout:cancel?500:15});
+    const pending=read(.125);
+    await new Promise(resolve=>setImmediate(resolve));
+    if(cancel)controller.abort();
+    assert.equal(await pending,cancel?null:'legacy');
+    done();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(log.freed,1);
+    assert.equal(log.frames.length,0);
+    assert.equal(log.closes,1);
+    assert.equal(log.seeks.length,cancel?0:1);
+  }
+});

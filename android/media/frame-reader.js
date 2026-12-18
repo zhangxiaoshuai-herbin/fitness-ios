@@ -68,7 +68,10 @@
           pending=resolve;
           timer=setTimeout(stop,iterator?1800:4200);
         });
-        const image=await Promise.race([take(t).catch(()=>null),timeout]);
+        const image=await Promise.race([take(t).catch(error=>{
+          if(!stopped)console.warn('Video decoder fallback',error?.name || 'unavailable');
+          return null;
+        }),timeout]);
         clearTimeout(timer);
         pending=null;
         if(image && !signal.aborted && !stopped){
