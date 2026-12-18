@@ -36,6 +36,22 @@ final class OutlineFitTests: XCTestCase {
         XCTAssertFalse(fit(silhouette([]), .rack).accepted)
     }
 
+    func testCorrectionOnlyForStrongDisplacedEvidenceAndNeverUnlocks() {
+        let lines = GymStation.rack.outline
+        func hint(_ bytes: [UInt8]) -> String? {
+            bytes.withUnsafeBufferPointer { data in
+                fit(bytes, .rack).adjustment(lines: lines, luma: data, width: width, height: height, stride: rowBytes)
+            }
+        }
+        XCTAssertNil(hint(silhouette([])))
+        XCTAssertNil(hint(silhouette(lines)))
+        for offset in [-22, 22] {
+            let displaced = silhouette(lines, xOffset: offset)
+            XCTAssertFalse(fit(displaced, .rack).accepted)
+            XCTAssertEqual(hint(displaced), offset < 0 ? "镜头向左转一点" : "镜头向右转一点")
+        }
+    }
+
     func testAngledLegPressNeedsTheRailAndCorrectPosition() {
         let station = GymStation.legPress
         let outline = station.outline

@@ -10,6 +10,7 @@ final class PhoneCamera: ObservableObject {
     @Published private(set) var level = false
     @Published private(set) var outlineReady = false
     @Published private(set) var fitPercent = 0
+    @Published private(set) var framingHint: String?
     @Published var message: String?
     private let driver = CameraSessionDriver()
     var session: AVCaptureSession { driver.session }
@@ -56,12 +57,14 @@ final class PhoneCamera: ObservableObject {
     func select(_ station: GymStation?) {
         displayedStation = station
         outlineReady = false
+        framingHint = nil
         fitPercent = 0
         let request = outline.reset()
         guard state == .ready, lifecycle.intent == .running else { return }
-        driver.select(station) { [weak self] ready, percent, sampledAt in
+        driver.select(station) { [weak self] ready, percent, hint, sampledAt in
             guard let self, self.state == .ready,
                   self.outline.accept(request, sampledAt: sampledAt, now: ProcessInfo.processInfo.systemUptime) else { return }
+            if self.framingHint != hint { self.framingHint = hint }
             if self.fitPercent != percent { self.fitPercent = percent }
             if self.outlineReady != ready { self.outlineReady = ready }
         }
@@ -105,6 +108,7 @@ final class PhoneCamera: ObservableObject {
         if !outline.fresh(at: now) {
             if outlineReady { outlineReady = false }
             if fitPercent != 0 { fitPercent = 0 }
+            if framingHint != nil { framingHint = nil }
         }
     }
 
@@ -117,6 +121,7 @@ final class PhoneCamera: ObservableObject {
         outline.reset()
         level = false
         outlineReady = false
+        framingHint = nil
         fitPercent = 0
     }
 

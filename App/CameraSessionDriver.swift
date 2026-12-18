@@ -72,7 +72,7 @@ final class CameraSessionDriver: NSObject, @unchecked Sendable, AVCaptureFileOut
     }
 
     func select(_ station: GymStation?,
-                report: @escaping @MainActor @Sendable (_ ready: Bool, _ percent: Int, _ sampledAt: Double) -> Void) {
+                report: @escaping @MainActor @Sendable (_ ready: Bool, _ percent: Int, _ adjustment: String?, _ sampledAt: Double) -> Void) {
         guard let station else { sampler.pause(); return }
         sampler.select(station, report: report)
     }
@@ -171,7 +171,7 @@ private final class AlignmentSampler: NSObject, @unchecked Sendable, AVCaptureVi
     private var station: GymStation = .rack
     private var previousSample = -1.0
     private var alignedSamples = 0
-    private var report: (@MainActor @Sendable (Bool, Int, Double) -> Void)?
+    private var report: (@MainActor @Sendable (Bool, Int, String?, Double) -> Void)?
     private lazy var photoContext = CIContext(options: [.cacheIntermediates: false])
     private var photo: (id: UUID, after: CMTime, finish: @MainActor @Sendable (CGImage?) -> Void)?
 
@@ -208,7 +208,7 @@ private final class AlignmentSampler: NSObject, @unchecked Sendable, AVCaptureVi
         DispatchQueue.main.async { request.finish(image) }
     }
 
-    func select(_ station: GymStation, report: @escaping @MainActor @Sendable (Bool, Int, Double) -> Void) {
+    func select(_ station: GymStation, report: @escaping @MainActor @Sendable (Bool, Int, String?, Double) -> Void) {
         queue.async { [self] in
             self.station = station
             self.report = report
@@ -244,6 +244,8 @@ private final class AlignmentSampler: NSObject, @unchecked Sendable, AVCaptureVi
         alignedSamples = score.accepted ? min(alignedSamples + 1, 3) : 0
         let ready = alignedSamples == 3
         let percent = Int((score.coverage * 100).rounded())
-        DispatchQueue.main.async { report(ready, percent, sampledAt) }
+        let adjustment = score.adjustment(lines: station.outline, luma: luma,
+            width: CVPixelBufferGetWidthOfPlane(buffer, 0), height: height, stride: stride)
+        DispatchQueue.main.async { report(ready, percent, adjustment, sampledAt) }
     }
 }
