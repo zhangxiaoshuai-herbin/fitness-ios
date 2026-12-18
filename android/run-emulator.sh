@@ -3,9 +3,16 @@ set -euo pipefail
 mkdir -p android/results
 adb install android/app/build/outputs/apk/debug/app-debug.apk
 adb install android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb shell cmd connectivity airplane-mode enable
+# Let the virtual home screen settle before reconfiguring the display.
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.HOME
+sleep 6
 adb shell wm size 720x1600
+sleep 3
 adb shell wm density 280
+sleep 5
+adb shell cmd connectivity airplane-mode enable
 adb shell svc wifi disable
 adb shell svc data disable
 adb shell dumpsys connectivity | grep -i 'active default network' || true

@@ -39,6 +39,16 @@ public class OfflineTrainingTest {
 
     void screenshot(String name) throws IOException {
         SystemClock.sleep(400);
+        // WebView.evaluateJavascript can succeed behind another app's system dialog.
+        // Only count a screenshot as evidence when our window has focus.
+        long deadline = SystemClock.elapsedRealtime() + 12000L;
+        boolean[] focused = {false};
+        do {
+            test.runOnMainSync(() -> focused[0] = page.isShown() && page.hasWindowFocus());
+            if (focused[0]) break;
+            SystemClock.sleep(250);
+        } while (SystemClock.elapsedRealtime() < deadline);
+        assertTrue("Application obscured while capturing " + name, focused[0]);
         android.graphics.Bitmap screen = test.getUiAutomation().takeScreenshot();
         assertNotNull(screen);
         try (OutputStream file = test.getTargetContext().openFileOutput(name + ".png", 0)) {
