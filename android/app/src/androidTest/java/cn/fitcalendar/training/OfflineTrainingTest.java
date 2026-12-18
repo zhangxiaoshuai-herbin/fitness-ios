@@ -88,18 +88,32 @@ public class OfflineTrainingTest {
             + "window.fixture=document.createElement('video');fixture.muted=true;fixture.playsInline=true;"
             + "fixture.src=URL.createObjectURL(movie)");
         waitFor("fixture.readyState>=2", 15);
-        js("window.canvas=document.createElement('canvas');canvas.width=720;canvas.height=406;"
-            + "window.draw=()=>canvas.getContext('2d').drawImage(fixture,0,0,720,406);draw();"
-            + "window.timer=setInterval(draw,75);navigator.mediaDevices.getUserMedia=async()=>canvas.captureStream(15)");
-        tap("#camera-start");
-        tap("#photo-action");
-        waitFor("document.querySelector('#training-photo')?.dataset.mode==='confirm'",45);
-        screenshot("photo");
-        tap("#photo-action");
-        waitFor("document.querySelector('#training-photo')?.dataset.matched==='yes'",20);
+        // The emulator may suspend canvas.captureStream when the still image
+        // does not change. Supply strictly increasing WebCodecs frame timestamps.
+        js("createImageBitmap(fixture).then(b=>window.still=b).catch(e=>window.testError=e.message)");
+        waitFor("window.still",12);
+        js("window.source=new MediaStreamTrackGenerator({kind:'video'});"
+            + "window.writer=source.writable.getWriter();window.seq=0;"
+            + "window.timer=setInterval(()=>{if(writer.desiredSize>0){"
+            + "writer.write(new VideoFrame(still,{timestamp:++seq*80000,duration:80000})).catch(e=>window.testError=e.message)}},80);"
+            + "navigator.mediaDevices.getUserMedia=async()=>new MediaStream([source])");
+        AssertionError photoFailure = null;
+        try {
+            waitFor("window.source", 4);
+            tap("#camera-start");
+            waitFor("document.querySelector('#live').videoWidth>0 && !document.querySelector('#training-photo').hidden",15);
+            tap("#photo-action");
+            waitFor("document.querySelector('#training-photo')?.dataset.mode==='confirm'",45);
+            screenshot("photo");
+            tap("#photo-action");
+            waitFor("document.querySelector('#training-photo')?.dataset.matched==='yes'",20);
+        } catch (AssertionError e) {
+            screenshot("photo");
+            photoFailure = e;
+        }
         tap("#camera-back");
         waitFor("document.querySelector('#workout-entry')",8);
-        js("clearInterval(timer);FitnessClips.save(movie,FitnessWorkout.id(),'徒手深蹲','mp4',true)"
+        js("clearInterval(window.timer);FitnessClips.save(movie,FitnessWorkout.id(),'徒手深蹲','mp4',true)"
             + ".then(()=>window.dispatchEvent(new Event('fitness-clip-ready'))).catch(e=>window.testError=e.message)");
         tap("#workout-video-only");
         String analyze = "Array.from(document.querySelectorAll('button')).find(e=>e.textContent.trim()==='分析动作')";
@@ -122,5 +136,6 @@ public class OfflineTrainingTest {
         js("document.querySelector('.motion-summary').scrollIntoView({block:'center'})");
         screenshot("report");
         assertEquals("3", js("JSON.parse(localStorage.getItem(storageKey)).logs[0].total"));
+        if (photoFailure != null) throw photoFailure;
     }
 }
