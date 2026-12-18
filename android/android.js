@@ -160,33 +160,3 @@ window.trainingSequence = (video, canvas, end, signal) => {
     });
   };
 };
-
-// Only the trusted top frame can talk to Android. The pose worker receives
-// an isolated, disposable port and can ask for one frame at a time.
-if (window.TrainingPose) {
-  let sequence = 0;
-  window.openTrainingPose = () => {
-    const {port1, port2} = new MessageChannel();
-    let pending = 0;
-    const receive = event => {
-      const [id, points] = JSON.parse(event.data);
-      if (!pending || id !== pending) return;
-      pending = 0;
-      port1.postMessage(points);
-    };
-    TrainingPose.addEventListener('message', receive);
-    port1.onmessage = ({data}) => {
-      if (pending) return;
-      sequence = sequence >= 2147483647 ? 1 : sequence + 1;
-      pending = sequence;
-      new DataView(data).setInt32(0, pending, true);
-      try { TrainingPose.postMessage(data); }
-      catch { pending = 0; port1.postMessage(null); }
-    };
-    return {port:port2, close() {
-      port1.close();
-      TrainingPose.removeEventListener('message', receive);
-      TrainingPose.postMessage('release');
-    }};
-  };
-}

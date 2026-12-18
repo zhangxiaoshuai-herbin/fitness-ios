@@ -68,7 +68,7 @@ public class OfflineTrainingTest {
         tap("#workout-video-only");
         String analyze = "Array.from(document.querySelectorAll('#workout-clip button')).find(e=>e.textContent.trim()==='分析动作')";
         waitFor(analyze,20);
-        js("window.nativeCount=0;" + analyze + ".click()");
+        js(analyze + ".click()");
         waitFor("document.querySelector('#count-confirm')",45);
         if ("lanes".equals(tag)) {
             assertEquals("true",js("document.querySelector('#count-confirm').disabled"));
@@ -98,19 +98,10 @@ public class OfflineTrainingTest {
                      + " && document.querySelectorAll('.count-times button').length<=1"));
             } else {
                 assertEquals("\"采用 3 次\"", js("document.querySelector('#count-apply')?.textContent"));
-                assertTrue(Integer.parseInt(js("nativeCount"))>=80);
             }
         }
-        assertTrue(Integer.parseInt(js("nativeCount"))>0);
         assertEquals("0",js("JSON.parse(localStorage.getItem(storageKey)).logs[0].sets"));
         js("document.querySelector('dialog[open]').close()");
-    }
-
-    @Test public void checksPacketBoundaries() {
-        assertTrue(PoseProcessor.valid(720,406,12+720*406*4));
-        assertFalse(PoseProcessor.valid(720,406,720*406*4));
-        assertFalse(PoseProcessor.valid(-1,-1,16));
-        assertFalse(PoseProcessor.valid(65536,65536,12));
     }
 
     @Test public void scopedOrigin() {
@@ -194,8 +185,6 @@ public class OfflineTrainingTest {
         waitFor(analyze,20);
         js("window.frameTimes=[];window.seekMs=0;const seek=window.trainingSeek;window.trainingSeek=async (video,t,signal)=>{"
             + "const start=performance.now();const pts=await seek(video,t,signal);seekMs+=performance.now()-start;frameTimes.push([t.toFixed(3),pts?.toFixed(3)]);return pts}");
-        assertEquals("true",js("!!window.TrainingPose && !!window.openTrainingPose"));
-        js("window.nativeCount=0;TrainingPose.addEventListener('message',e=>{if(Array.isArray(JSON.parse(e.data)[1]))nativeCount++})");
         js(analyze+".click()");
         waitFor("document.querySelector('#count-confirm') && !document.querySelector('#count-confirm').disabled",45);
         screenshot("confirm");
@@ -203,13 +192,12 @@ public class OfflineTrainingTest {
         waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",225);
         js("document.querySelector('.clip-count').scrollIntoView({block:'center'})");
         screenshot("count");
-        android.util.Log.i("TestRunner","Native frame results "+js("window.nativeCount")+" seek ms "+js("Math.round(window.seekMs)"));
+        android.util.Log.i("TestRunner", "Review seek ms "+js("Math.round(window.seekMs)"));
         android.util.Log.i("TestRunner","Decode times "+js("window.frameTimes.slice(-20)"));
         android.util.Log.i("TestRunner",js("document.querySelector('.clip-count').innerText"));
         assertEquals(js("document.querySelector('.clip-count').innerText"), "\"采用 3 次\"",
             js("document.querySelector('#count-apply')?.textContent"));
         assertEquals("0", js("JSON.parse(localStorage.getItem(storageKey)).logs[0].sets"));
-        assertTrue("Expected native inference for the entire review", Integer.parseInt(js("window.nativeCount")) >= 79);
         tap("#count-apply");
         String apply = "Array.from(document.querySelectorAll('button')).find(e=>e.textContent.trim()==='保存并计入训练')";
         waitFor(apply,10);
@@ -222,18 +210,16 @@ public class OfflineTrainingTest {
         screenshot("report");
         assertEquals("3", js("JSON.parse(localStorage.getItem(storageKey)).logs[0].total"));
         if (photoFailure != null) throw photoFailure;
-        js("window.nativeCount=0;TrainingPose.addEventListener('message',e=>{if(Array.isArray(JSON.parse(e.data)[1]))nativeCount++})");
-        // Measure the same unmodified sample through the browser fallback
+        // Measure the same unmodified sample using only paused seeks
         // on this device as well. The results must agree before committing.
-        js("window.savedRead=window.trainingSequence;window.trainingSequence=undefined;window.savedPosePort=window.openTrainingPose;window.openTrainingPose=undefined;window.nativeCount=0;window.seekMs=0");
+        js("window.savedRead=window.trainingSequence;window.trainingSequence=undefined;window.seekMs=0");
         tap(".motion-summary button");
         tap("#count-start");
         tap("#count-confirm");
         waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",225);
         android.util.Log.i("TestRunner","fallback "+js("document.querySelector('.clip-count').innerText"));
-        js("document.querySelector('.clip-count').scrollIntoView({block:'center'});window.trainingSequence=window.savedRead;window.openTrainingPose=window.savedPosePort");
+        js("document.querySelector('.clip-count').scrollIntoView({block:'center'});window.trainingSequence=window.savedRead");
         screenshot("fallback");
-        assertEquals("0", js("window.nativeCount"));
         assertEquals("true",js("document.querySelector('.clip-count').innerText.includes('完整回位 3 次')"
             + " && !document.querySelector('#count-apply') && document.querySelector('[name=reps]').value==='3'"));
         js("document.querySelector('dialog[open]').close()");

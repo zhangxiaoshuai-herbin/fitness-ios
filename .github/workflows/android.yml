@@ -25,7 +25,7 @@ jobs:
         with:
           gradle-version: '8.13'
           cache-read-only: false
-      - name: 检查取帧、取消与备用模型
+      - name: 检查取帧、取消与多人复核
         run: node --test android/tests/*.test.cjs web/tests/review_tracking.js
       - name: 构建 Android 安装包
         run: |

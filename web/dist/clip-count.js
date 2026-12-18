@@ -76,7 +76,7 @@ const ClipCount=(()=>{
     function release(){
       if(!active)return;
       const job=active;active=null;
-      clearTimeout(job.pickTimeout);job.controller.abort();job.worker?.terminate();job.pose?.close();
+      clearTimeout(job.pickTimeout);job.controller.abort();job.worker?.terminate();
       job.source.pause();job.source.removeAttribute('src');job.source.load();
       job.canvas.width=job.canvas.height=0;
     }
@@ -177,8 +177,7 @@ const ClipCount=(()=>{
       const send=(type,options={})=>wait((ok,no)=>{
         job.worker.onmessage=({data})=>data.failed?no():ok(data);
         job.worker.onerror=e=>{e.preventDefault();no();};
-        const transfer=options.image?[options.image]:type==='init' && job.pose?[job.pose.port]:[];
-        job.worker.postMessage({type,...options},transfer);
+        job.worker.postMessage({type,...options},options.image?[options.image]:[]);
         return ()=>{job.worker.onmessage=null;job.worker.onerror=null;};
       },type==='init'?45000:9000);
       let end;
@@ -290,7 +289,6 @@ const ClipCount=(()=>{
         const scale=Math.min(1,720/Math.max(source.videoWidth,source.videoHeight));
         canvas.width=Math.round(source.videoWidth*scale);canvas.height=Math.round(source.videoHeight*scale);
         job.worker=new Worker('./review-worker.js');
-        job.pose=globalThis.openTrainingPose?.();
         await send('init');
         const saved=row.subjectHintMs/1000;
         const attempts=[0,.25,.5,1,2,3,4,5,6,7,8].map(d=>from+d);
