@@ -70,7 +70,26 @@ globalThis.ReviewTracking = (() => {
       return {index:frame.indexOf(p)};
     }
     function missed(frame,now) {
-      if(stopped || others.length || previous.length || now<=time || now-time>.211)return false;
+      if(stopped || now<=time || now-time>.211)return false;
+      if(others.length || previous.length) {
+        // A duplicate detection or one missing torso can occur in a wide shot.
+        // Only resample when the same distant neighbour was already present
+        // for two observations. This never commits a pose or advances time.
+        if(others.length!==1 || previous.length!==1 || !shirt || !last.shirt ||
+            (frame.length!==1 && frame.length!==3) || !frame.every(Boolean))return false;
+        const other=others[0], prior=previous[0];
+        const remote=p=>Math.abs(last.x-p.x)>2.8*Math.max(last.span,p.span) &&
+          overlap(last.box,p.box)===0;
+        if(!remote(other) || !remote(prior) || !close(other,prior))return false;
+        const far=frame.filter(remote), near=frame.filter(p=>close(p,last));
+        if(far.length!==1 || !close(far[0],other) || changed(far[0].shirt,other.shirt))return false;
+        if(frame.length===1)return true;
+        if(near.length!==2)return false;
+        const [a,b]=near;
+        return !!a.shirt && !!b.shirt && overlap(a.box,b.box)>.45 && dot(a,b)>.65 &&
+          length(a,b)<Math.max(a.span,b.span)*.52 && !changed(a.shirt,b.shirt) &&
+          !near.some(p=>changed(shirt,p.shirt));
+      }
       if(!frame.length)return true;
       // A far-off detection is never a replacement for the selected person.
       // Do not skip an overlapping candidate or a partially visible body.

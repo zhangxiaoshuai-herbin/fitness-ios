@@ -15,7 +15,7 @@ adb logcat -c
 adb logcat -s TestRunner chromium AndroidRuntime TrainingPose >android/results/log.txt &
 logger_pid=$!
 function collect_screens() {
-  for step in home camera photo confirm count report fallback crossing lanes pushup; do
+  for step in home camera photo confirm count report fallback crossing lanes left right pushup; do
     if adb shell run-as cn.fitcalendar.training test -f "files/$step.png"; then
       adb exec-out run-as cn.fitcalendar.training cat "files/$step.png" >"android/results/$step.png"
     fi

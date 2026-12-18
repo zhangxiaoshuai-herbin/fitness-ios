@@ -24,8 +24,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+          cache-read-only: false
       - name: 检查取帧、取消与备用模型
-        run: node --test android/tests/*.test.cjs
+        run: node --test android/tests/*.test.cjs web/tests/review_tracking.js
       - name: 构建 Android 安装包
         run: |
           gradle -p android --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:bundleRelease

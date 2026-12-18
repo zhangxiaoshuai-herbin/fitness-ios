@@ -74,9 +74,19 @@ public class OfflineTrainingTest {
             assertEquals("true",js("document.querySelector('#count-confirm').disabled"));
             assertTrue(Integer.parseInt(js("document.querySelectorAll('[data-person]').length"))>=2);
             screenshot(tag);
-            tap("[data-person]");
-            waitFor("!document.querySelector('#count-confirm').disabled",4);
-            tap("#count-cancel");
+            for (int lane = 0; lane < 2; lane++) {
+                if (lane == 1) { tap("#count-start"); waitFor("document.querySelector('#count-confirm')?.disabled",45); }
+                js("Array.from(document.querySelectorAll('[data-person]')).sort((a,b)=>parseFloat(a.style.left)-parseFloat(b.style.left))[" + lane + "].click()");
+                tap("#count-confirm");
+                waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",225);
+                android.util.Log.i("TestRunner","lane "+lane+" "+js("document.querySelector('.clip-count').innerText"));
+                js("document.querySelector('.clip-count').scrollIntoView({block:'center'})");
+                screenshot(lane == 0 ? "left" : "right");
+                String marks = "Array.from(document.querySelectorAll('.count-times button'),b=>Number(b.innerText.split(':').pop()))";
+                String expected = lane == 0 ? "[3.25,6.25]" : "[5.25]";
+                assertEquals("true",js(marks+".every((t,i)=>Math.abs(t-"+expected+"[i])<=.32)"));
+                assertEquals("true",js("!document.querySelector('#count-apply') || "+marks+".length==="+expected+".length"));
+            }
         } else {
             tap("#count-confirm");
             waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",225);

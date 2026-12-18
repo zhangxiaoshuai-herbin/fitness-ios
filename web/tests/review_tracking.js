@@ -56,6 +56,32 @@ test('a second image scale must agree on clothing, shoulders, hips and legs of b
   assert.equal(ok(absent),false);
 });
 
+test('a stable distant neighbour can justify another look, never a change of target',()=>{
+  const p=torso(), q=torso(310), twin=torso(102);
+  function started(){
+    const t=create([p,q],0,0);
+    assert.equal(t.missed([q],.125),false);
+    assert.equal(t.next([q,p],.125).index,1);
+    return t;
+  }
+  const t=started();
+  assert.ok(t.missed([q],.25));
+  assert.ok(t.missed([twin,q,p],.29));
+  assert.equal(t.next([q,p],.333).index,1);
+  const lost=started();
+  assert.ok(lost.missed([q],.25));
+  assert.ok(lost.next([q],.333).stop);
+  assert.ok(lost.next([q,p],.375).stop);
+  for (const frame of [[null],[q,p],[q,torso(155),p],[torso(175)],[torso(300,100,[255,0,0])],
+                       [q,torso(102,100,[255,0,0]),p],[p,q,torso(300)],[q,twin,p,twin]]){
+    assert.equal(started().missed(frame,.25),false);
+  }
+  assert.equal(started().missed([q],.34),false);
+  const closeLane=create([p,torso(200)],0,0);
+  closeLane.next([p,torso(200)],.125);
+  assert.equal(closeLane.missed([torso(200)],.25),false);
+});
+
 test('resampling an isolated miss never advances the chosen body or bridges a crossing',()=>{
   const p=torso(), q=torso(260);
   const track=create([p],0,0);
