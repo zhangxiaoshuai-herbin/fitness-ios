@@ -12,7 +12,7 @@ adb shell dumpsys connectivity | grep -i 'active default network' || true
 adb shell pm grant cn.fitcalendar.training android.permission.CAMERA
 adb shell dumpsys webviewupdate | head -12
 adb logcat -c
-adb logcat -s TestRunner chromium AndroidRuntime >android/results/log.txt &
+adb logcat -s TestRunner chromium AndroidRuntime TrainingPose >android/results/log.txt &
 logger_pid=$!
 function collect_screens() {
   for step in home camera photo confirm count report; do

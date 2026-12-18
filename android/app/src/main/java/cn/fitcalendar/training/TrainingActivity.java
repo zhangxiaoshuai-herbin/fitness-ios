@@ -25,6 +25,7 @@ public final class TrainingActivity extends Activity {
     private ValueCallback<Uri[]> picker;
     private String media;
     private VideoExport export;
+    private PoseProcessor poses;
     private boolean foreground;
 
     static boolean trusted(Uri uri) {
@@ -64,6 +65,7 @@ public final class TrainingActivity extends Activity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         CookieManager.getInstance().setAcceptThirdPartyCookies(page, false);
         export = new VideoExport(this, page);
+        poses = new PoseProcessor(this, page);
         page.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 return resource(request.getUrl(), request.getMethod(), request.isForMainFrame());
@@ -182,15 +184,17 @@ public final class TrainingActivity extends Activity {
                 }
             });
     }
-    @Override protected void onResume() { super.onResume(); foreground = true; page.onResume(); }
+    @Override protected void onResume() { super.onResume(); foreground = true; poses.resume(); page.onResume(); }
     @Override protected void onPause() { foreground = false; page.onPause(); super.onPause(); }
     @Override protected void onStop() {
         if (pending != null) { pending.deny(); pending = null; }
+        poses.stop();
         super.onStop();
     }
     @Override protected void onDestroy() {
         finishPick(null);
         export.close();
+        poses.close();
         ((ViewGroup)page.getParent()).removeView(page);
         page.destroy();
         super.onDestroy();
