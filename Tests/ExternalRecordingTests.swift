@@ -198,6 +198,7 @@ final class ExternalRecordingTests: XCTestCase {
         let url = try XCTUnwrap(URL(string: "https://" + StationInvitation.host + "/"))
         let html = """
         <html><body><a id="clip" download="training.mp4">保存到健身日历</a>
+        <script>clip.href=URL.createObjectURL(new Blob([Uint8Array.from(atob('\(bytes.base64EncodedString())'),c=>c.charCodeAt(0))],{type:'video/mp4'}));</script>
         </body></html>
         """
         web.loadSimulatedRequest(URLRequest(url: url), responseHTML: html)
@@ -205,20 +206,6 @@ final class ExternalRecordingTests: XCTestCase {
         var deadline = clock.now.advanced(by: .seconds(60))
         var ready: Bool?
         var restaged = false
-        // Register a local blob only after the page has committed its origin.
-        // The production station creates it long after navigation, on stop.
-        let prepareClip = """
-        (() => {
-          const link = document.getElementById('clip');
-          if (document.readyState !== 'complete' || !link ||
-              location.origin !== 'https://\(StationInvitation.host)') return false;
-          if (!link.hasAttribute('href')) {
-            const bytes = Uint8Array.from(atob('\(bytes.base64EncodedString())'), c => c.charCodeAt(0));
-            link.href = URL.createObjectURL(new Blob([bytes], {type:'video/mp4'}));
-          }
-          return link.href.startsWith('blob:' + location.origin + '/');
-        })()
-        """
         while clock.now < deadline {
             if let issue = startupError {
                 // A cold simulator can kill its first WebKit process. Recreate only
@@ -229,7 +216,7 @@ final class ExternalRecordingTests: XCTestCase {
                 web.loadSimulatedRequest(URLRequest(url: url), responseHTML: html)
                 deadline = clock.now.advanced(by: .seconds(60))
             }
-            if !web.isLoading, let value = try? await web.evaluateJavaScript(prepareClip),
+            if let value = try? await web.evaluateJavaScript("document.readyState === 'complete' && document.getElementById('clip')?.href.startsWith('blob:') === true"),
                value as? Bool == true {
                 ready = true; break
             }

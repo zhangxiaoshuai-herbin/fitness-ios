@@ -7,7 +7,7 @@ on:
         description: 测试范围
         type: choice
         default: 全部
-        options: [全部, 原生录像, 训练照, iPhone, iPhone 训练照, iPhone 工位与取景, 发布包]
+        options: [全部, 原生录像, 训练照, iPhone, iPhone 训练照, iPhone 工位与取景, iPhone 工位, 发布包]
       motion_runner:
         description: 原生录像测试机（默认 Apple 芯片，排队超时时可单独改用 Intel）
         type: choice
@@ -56,8 +56,10 @@ jobs:
       - name: 编译 iPhone 应用和测试
         if: matrix.scheme == 'Fitness'
         run: |
+          # Use a local ad-hoc signature for the simulator. No team, profile,
+          # account, private key or distribution certificate is needed.
           xcodebuild build-for-testing -project Fitness.xcodeproj -scheme Fitness \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=''
       - name: 启动 iPhone 模拟器
         if: matrix.scheme == 'Fitness'
         run: |
@@ -78,6 +80,8 @@ jobs:
               -only-testing:FitnessTests/PhoneRecordingRecoveryTests
               -only-testing:FitnessUITests/TrainingFlowTests/testTrainingPhotoSelectsMeUntilUnlockedWithoutSubmittingAnAnalysis
             )
+          elif [[ "${{ inputs.suite == 'iPhone 工位' }}" == "true" ]]; then
+            scope=(-only-testing:FitnessTests/ExternalRecordingTests -only-testing:FitnessTests/OutlineFitTests)
           elif [[ "${{ inputs.suite == 'iPhone 工位与取景' }}" == "true" ]]; then
             scope=(
               -only-testing:FitnessTests/ExternalRecordingTests
@@ -88,7 +92,7 @@ jobs:
           xcodebuild test-without-building -project Fitness.xcodeproj -scheme Fitness "${scope[@]}" \
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -derivedDataPath build/DerivedData -parallel-testing-enabled NO \
             -retry-tests-on-failure -test-iterations 2 \
-            -resultBundlePath iPhone.xcresult CODE_SIGNING_ALLOWED=NO
+            -resultBundlePath iPhone.xcresult CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=''
       - name: 保存 Xcode 测试结果
         if: always()
         uses: actions/upload-artifact@v4
