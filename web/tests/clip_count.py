@@ -8,10 +8,11 @@ from pathlib import Path
 import os
 
 
-def check(browser, origin, fixture, movement, width):
+def check(browser, origin, fixture, movement, width, setup=None):
     context=browser.new_context(viewport={'width':width,'height':874},is_mobile=True)
     page=context.new_page()
     page.set_default_timeout(8000)
+    if setup: setup(page)
     errors=[]
     page.on("pageerror",lambda e:errors.append(str(e)))
     page.on("request",lambda r:errors.append(r.method) if r.method!='GET' or not r.url.startswith((origin,'blob:','data:')) else None)

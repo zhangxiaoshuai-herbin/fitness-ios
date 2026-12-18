@@ -37,7 +37,7 @@ globalThis.ReviewTracking = (() => {
   function create(bodies,index,time) {
     if (!selectable(bodies,index)) throw new RangeError('请从人物分开的画面开始。');
     const shirt=bodies[index].shirt;
-    let last=bodies[index], others=bodies.filter(p=>p!==last), previous=[], stopped=false;
+    let last=bodies[index], others=bodies.filter(p=>p!==last), previous=[], earlier=[], previousTime=time, earlierTime=time, stopped=false;
     const stop=reason=>{stopped=true;return {stop:reason};};
     function next(frame,now) {
       const elapsed=now-time;
@@ -65,6 +65,7 @@ globalThis.ReviewTracking = (() => {
         return stop('身体朝向或位置突然变化，跟随已停止。');
       if (changed(shirt,p.shirt) || changed(last.shirt,p.shirt))
         return stop('衣服颜色变化较大，无法确认还是同一个人。');
+      earlier=previous;earlierTime=previousTime;previousTime=time;
       previous=others;others=frame.filter(v=>v!==p);
       last=p;time=now;
       return {index:frame.indexOf(p)};
@@ -100,14 +101,23 @@ globalThis.ReviewTracking = (() => {
     // ambiguous, partly visible or overlapping full-frame detection.
     function lane(frame,now,w) {
       if(stopped || !(now>time && now-time<=.211) || !shirt || !last.shirt ||
-          !frame.length || !others.length || !previous.length || !(w>0))return null;
+          !frame.length || !(w>0))return null;
+      let recent=others, prior=previous;
+      // One bystander miss is acceptable only with two recent sightings
+      // of the same isolated neighbour. Still require a current detection.
+      if(!others.length || !previous.length){
+        if(now-earlierTime>.4 || frame.length!==1 || earlier.length!==1 ||
+            others.length+previous.length!==1)return null;
+        recent=others.length?others:previous;prior=earlier;
+        if(changed(prior[0].shirt,recent[0].shirt) || changed(recent[0].shirt,frame[0]?.shirt))return null;
+      }
       const far=p=>p && Math.abs(p.x-last.x)>2.5*Math.max(last.span,p.span) &&
         overlap(last.box,p.box)===0;
-      const guard=others.concat(previous);
+      const guard=recent.concat(prior);
       if(!guard.every(far) || !frame.every(far) ||
-          !frame.every(p=>others.some(q=>close(p,q))) ||
-          !others.every(q=>previous.some(r=>close(q,r))) ||
-          !others.every(q=>frame.some(p=>close(p,q))))return null;
+          !frame.every(p=>recent.some(q=>close(p,q))) ||
+          !recent.every(q=>prior.some(r=>close(q,r))) ||
+          !recent.every(q=>frame.some(p=>close(p,q))))return null;
       const radius=Math.min(1.85*last.span,...frame.map(p=>Math.abs(p.x-last.x)*.5));
       const left=Math.max(0,Math.round(last.x-radius));
       const right=Math.min(w,Math.round(last.x+radius));

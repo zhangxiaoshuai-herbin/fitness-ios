@@ -98,3 +98,63 @@ test('resampling an isolated miss never advances the chosen body or bridges a cr
   assert.equal(multi.missed([q],.125),false);
   assert.ok(multi.next([q],.125).stop);
 });
+
+test('a missed lane must stay empty with its established neighbour well away',()=>{
+  const selected=torso(300), other=torso(90);
+  const t=create([selected,other],0,0);
+  assert.equal(t.lane([other],.125,400),null);
+  assert.equal(t.next([other,selected],.125).index,1);
+  const r=t.lane([other],.25,400);
+  assert.ok(r.left>other.x && r.left<selected.x && r.left+r.width<=400);
+  for(const sample of [[],[other,null],[other,selected],[other,torso(278)],
+                       [torso(148)],[torso(100,185)],[{...other,box:{...other.box,width:.65}}]]){
+    assert.equal(t.lane(sample,.25,400),null);
+  }
+  assert.equal(t.lane([other],.125,400),null);
+  assert.equal(t.lane([other],.34,400),null);
+  assert.equal(t.next([other,selected],.25).index,1);
+  assert.ok(t.next([other],.375).stop);
+  assert.equal(t.lane([other],.4,400),null);
+  assert.equal(t.corroborated(selected,selected),false);
+});
+
+test('unrelated clothes, uncertain appearance, motion and conflicting body estimates veto lane recovery',()=>{
+  const t=create([torso()],0,0);
+  assert.ok(t.corroborated(torso(102),torso(103)));
+  for(const b of [null,torso(115),torso(101,100,null),torso(101,100,[230,40,30]),
+                  {...torso(),dy:-60}, {...torso(),span:31}]){
+    assert.equal(t.corroborated(torso(),b),false);
+    assert.equal(t.corroborated(b,torso()),false);
+  }
+});
+
+test('lane recovery needs shoulder, hip, knee and ankle on the same visible side in both views',()=>{
+  const side=()=>Array.from({length:33},(_,i)=>({x:.4,y:.5,visibility:(i%2===1)?1:0}));
+  const first=side(),second=side();
+  const agree=()=>ReviewTracking.sameSide(first,second,400,300,60);
+  assert.ok(agree());
+  second[25].visibility=0;
+  second[26].visibility=1;
+  assert.equal(agree(),false);
+  second[25].visibility=1;
+  second[27].x=.5;
+  assert.equal(agree(),false);
+  second[27].x=.4;
+  first[11].presence=.1;
+  assert.equal(agree(),false);
+});
+
+test('one alternating miss retains two recent sightings, never a stale companion or an empty scene',()=>{
+  const p=torso(300),q=torso(90);
+  const t=create([p,q],0,0);
+  t.next([p,q],.125);
+  t.next([p],.25);
+  assert.ok(t.lane([q],.375,400));
+  assert.equal(t.lane([q],.41,400),null);
+  assert.equal(t.lane([],.375,400),null);
+  assert.equal(t.lane([null],.375,400),null);
+  assert.equal(t.lane([torso(90,100,[20,20,240])],.375,400),null);
+  assert.equal(t.lane([torso(90),torso(94)],.375,400),null);
+  t.next([p],.375);
+  assert.equal(t.lane([q],.5,400),null);
+});
