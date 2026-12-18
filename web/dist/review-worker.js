@@ -36,7 +36,9 @@ function recheck(image,observation){
   } finally {sample.close();small.width=small.height=0;}
 }
 async function run({type,image,time,index,kind,retryLast}) {
-  if (type==='init') {await prepare();return {ready:true};}
+  // Re-encoded video can produce a second low-confidence torso at the
+  // bottom of a squat. Keep the live preview's separate sensitivity.
+  if (type==='init') {await prepare(0.5);return {ready:true};}
   if (type==='preview') {
     preview=observe(image,time);
     const {bodies}=preview;
@@ -53,6 +55,9 @@ async function run({type,image,time,index,kind,retryLast}) {
   if (type==='sample') {
     const raw=observe(image,time);
     const {bodies,poses,w,h}=raw;
+    // A lone detector miss can be re-sampled within the existing 210 ms
+    // budget. Never adopt the unmatched skeleton or relax the next match.
+    if(!retryLast && follow.missed(bodies,time))return {retry:true};
     const verdict=follow.next(bodies,time);
     if(verdict.retry && retryLast){
       const checked=recheck(image,raw);

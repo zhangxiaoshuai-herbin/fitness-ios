@@ -55,3 +55,20 @@ test('a second image scale must agree on clothing, shoulders, hips and legs of b
   const absent=points.slice();absent[26]=absent[27]=null;
   assert.equal(ok(absent),false);
 });
+
+test('resampling an isolated miss never advances the chosen body or bridges a crossing',()=>{
+  const p=torso(), q=torso(260);
+  const track=create([p],0,0);
+  assert.equal(track.missed([],0.125),true);
+  assert.equal(track.missed([q],.166),true);
+  assert.equal(track.missed([null],.166),false);
+  assert.equal(track.missed([p,q],.166),false);
+  assert.equal(track.missed([p],.166),false);
+  assert.equal(track.next([p],.208).index,0);
+  assert.equal(track.missed([], .46),false);
+  assert.ok(track.next([q],.46).stop);
+  assert.equal(track.missed([], .48),false);
+  const multi=create([p,q],0,0);
+  assert.equal(multi.missed([q],.125),false);
+  assert.ok(multi.next([q],.125).stop);
+});

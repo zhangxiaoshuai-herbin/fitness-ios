@@ -69,7 +69,15 @@ globalThis.ReviewTracking = (() => {
       last=p;time=now;
       return {index:frame.indexOf(p)};
     }
-    return {next};
+    function missed(frame,now) {
+      if(stopped || others.length || previous.length || now<=time || now-time>.211)return false;
+      if(!frame.length)return true;
+      // A far-off detection is never a replacement for the selected person.
+      // Do not skip an overlapping candidate or a partially visible body.
+      return frame.length===1 && !!frame[0] && !close(frame[0],last) &&
+        overlap(frame[0].box,last.box)===0;
+    }
+    return {next,missed};
   }
   // Two estimates of the same torso can occur after browser transcoding.
   // Require a unique independent observation at a second image scale,
