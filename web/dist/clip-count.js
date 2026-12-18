@@ -208,7 +208,7 @@ const ClipCount=(()=>{
           check();clearTimeout(job.pickTimeout);state('count');area.replaceChildren();job.began=performance.now();job.from=Math.round(from*1000);
           const progress=element('progress');progress.max=end-from;progress.value=0;area.append(progress);
           await send('select',{index,kind:kinds.get(job.name)});
-          job.readFrame=globalThis.trainingSequence?.(source,canvas,end,controller.signal);
+          job.readFrame=globalThis.trainingSequence?.(source,canvas,end,controller.signal,row.blob,from);
           let stop='', pending;
           const prefetch=t=>decode(t).catch(()=>null);
           for(let k=1;from+k/8<end-.002;k++){

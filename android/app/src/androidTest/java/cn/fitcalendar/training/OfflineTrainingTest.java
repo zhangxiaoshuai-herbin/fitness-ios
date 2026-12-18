@@ -198,6 +198,8 @@ public class OfflineTrainingTest {
         tap("#workout-video-only");
         String analyze = "Array.from(document.querySelectorAll('button')).find(e=>e.textContent.trim()==='分析动作')";
         waitFor(analyze,20);
+        js("window.decoded=0;if(window.VideoDecoder){const decode=VideoDecoder.prototype.decode;"
+            + "VideoDecoder.prototype.decode=function(packet){window.decoded++;return decode.call(this,packet)}}");
         js("window.frameTimes=[];window.seekMs=0;const seek=window.trainingSeek;window.trainingSeek=async (video,t,signal)=>{"
             + "const start=performance.now();const pts=await seek(video,t,signal);seekMs+=performance.now()-start;frameTimes.push([t.toFixed(3),pts?.toFixed(3)]);return pts}");
         js(analyze+".click()");
@@ -207,6 +209,7 @@ public class OfflineTrainingTest {
         waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",225);
         js("document.querySelector('.clip-count').scrollIntoView({block:'center'})");
         screenshot("count");
+        android.util.Log.i("TestRunner","Review decoding "+js("[typeof window.VideoDecoder,window.decoded,window.frameTimes.length]"));
         android.util.Log.i("TestRunner", "Review seek ms "+js("Math.round(window.seekMs)"));
         android.util.Log.i("TestRunner","Decode times "+js("window.frameTimes.slice(-20)"));
         android.util.Log.i("TestRunner",js("document.querySelector('.clip-count').innerText"));

@@ -34,6 +34,26 @@ APP_TEXT = {
 }
 
 
+def add_decoder():
+    # The bundle is unmodified, verified against the 1.66.8 npm release.
+    url = 'https://cdn.jsdelivr.net/npm/mediabunny@1.66.8/dist/bundles/mediabunny.min.mjs'
+    sha = 'e3792bdb58f6ea8de3d74a30b380057661a7621447a54df21090a0b3c8da8d8b'
+    cache = ROOT / 'build' / 'media-decode-1.66.8.mjs'
+    if cache.exists():
+        data = cache.read_bytes()
+    else:
+        with urllib.request.urlopen(url, timeout=60) as response:
+            data = response.read(767158)
+    if len(data) != 767157 or hashlib.sha256(data).hexdigest() != sha:
+        raise ValueError('Invalid media decoder')
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    if not cache.exists():
+        cache.write_bytes(data)
+    (OUT / 'media-decode.mjs').write_bytes(data)
+    for name in ('frame-reader.js', 'MPL-2.0.txt', 'NOTICE.txt'):
+        shutil.copyfile(ROOT / 'media' / name, OUT / name)
+
+
 def bundle():
     if OUT.exists():
         shutil.rmtree(OUT)
@@ -49,8 +69,9 @@ def bundle():
                 shutil.copyfile(path, OUT / path.name)
     index = (OUT / 'index.html').read_text(encoding='utf8')
     assert index.count('</head>') == 1
-    (OUT / 'index.html').write_text(index.replace('</head>', '<script src="android.js" defer></script>\n</head>'), encoding='utf8')
+    (OUT / 'index.html').write_text(index.replace('</head>', '<script src="android.js" defer></script><script src="frame-reader.js" defer></script>\n</head>'), encoding='utf8')
     shutil.copyfile(ROOT / 'android.js', OUT / 'android.js')
+    add_decoder()
     entries = re.findall(r"\['/pose/([\w.]+)', \{\s*url: (posePackage\+)?'([^']+)',\s*type: '[^']+',\s*size: (\d+),\s*sha: '([0-9a-f]{64})'", MANIFEST)
     if len(entries) != 4:
         raise ValueError('Unexpected pose manifest')
