@@ -18,6 +18,7 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
     sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/fitness')
+    sourceSets.androidTest.assets.srcDir layout.buildDirectory.dir('generated/test-fixture')
     androidResources { noCompress += ['wasm', 'task'] }
 }
 
@@ -25,7 +26,11 @@ tasks.register('prepareTraining', Exec) {
     workingDir rootDir
     commandLine System.getenv('PYTHON') ?: 'python3', 'prepare_assets.py'
 }
-tasks.named('preBuild').configure { dependsOn 'prepareTraining' }
+tasks.register('prepareTestVideo', Sync) {
+    from(rootProject.file('../Tests/Fixtures')) { include 'squat-observed.mp4' }
+    into layout.buildDirectory.dir('generated/test-fixture')
+}
+tasks.named('preBuild').configure { dependsOn 'prepareTraining', 'prepareTestVideo' }
 
 dependencies {
     androidTestImplementation 'androidx.test:runner:1.6.2'

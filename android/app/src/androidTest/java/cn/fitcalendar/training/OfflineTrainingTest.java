@@ -29,7 +29,7 @@ public class OfflineTrainingTest {
             if ("true".equals(js("Boolean(" + expression + ")"))) return;
             SystemClock.sleep(250);
         }
-        fail(expression + " timed out " + js("document.body.innerText.slice(-550)+' '+window.testError"));
+        fail(expression + " timed out " + js("document.querySelector('.clip-count')?.innerText || document.body.innerText.slice(-550)+' '+window.testError"));
     }
     void tap(String selector) throws Exception {
         String el = "document.querySelector('" + selector + "')";
@@ -126,6 +126,7 @@ public class OfflineTrainingTest {
             android.util.Log.e("TestRunner","Reference frame failed",e);
             photoFailure = e;
         }
+        js("clearInterval(window.timer)");
         tap("#camera-back");
         waitFor("document.querySelector('#workout-entry')",8);
         js("clearInterval(window.timer);FitnessClips.save(movie,FitnessWorkout.id(),'徒手深蹲','mp4',true)"
@@ -137,9 +138,13 @@ public class OfflineTrainingTest {
         waitFor("document.querySelector('#count-confirm') && !document.querySelector('#count-confirm').disabled",45);
         screenshot("confirm");
         tap("#count-confirm");
-        waitFor("document.querySelector('#count-apply')?.textContent==='采用 3 次'",100);
-        assertEquals("0", js("JSON.parse(localStorage.getItem(storageKey)).logs[0].sets"));
+        waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",225);
+        js("document.querySelector('.clip-count').scrollIntoView({block:'center'})");
         screenshot("count");
+        android.util.Log.i("TestRunner",js("document.querySelector('.clip-count').innerText"));
+        assertEquals(js("document.querySelector('.clip-count').innerText"), "\"采用 3 次\"",
+            js("document.querySelector('#count-apply')?.textContent"));
+        assertEquals("0", js("JSON.parse(localStorage.getItem(storageKey)).logs[0].sets"));
         tap("#count-apply");
         String apply = "Array.from(document.querySelectorAll('button')).find(e=>e.textContent.trim()==='保存并计入训练')";
         waitFor(apply,10);
