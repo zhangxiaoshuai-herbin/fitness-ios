@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p android/results
+case "${1:-all}" in
+  single) methods=(scopedOrigin offlineReport pushup) ;;
+  multi) methods=(parallelLanes crossing) ;;
+  all) methods=(scopedOrigin offlineReport pushup parallelLanes crossing) ;;
+  *) exit 2 ;;
+esac
 adb install android/app/build/outputs/apk/debug/app-debug.apk
 adb install android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 # Let the virtual home screen settle before reconfiguring the display.
@@ -19,7 +25,7 @@ adb shell dumpsys connectivity | grep -i 'active default network' || true
 adb shell pm grant cn.fitcalendar.training android.permission.CAMERA
 adb shell dumpsys webviewupdate | head -12
 adb logcat -c
-adb logcat -s TestRunner chromium AndroidRuntime TrainingPose >android/results/log.txt &
+adb logcat -s TestRunner chromium AndroidRuntime TrainingPose >>android/results/log.txt &
 logger_pid=$!
 function collect_screens() {
   for step in home camera photo confirm count report fallback crossing lanes left right pushup; do
@@ -31,8 +37,8 @@ function collect_screens() {
 trap 'kill "$logger_pid" 2>/dev/null || true; tail -60 android/results/log.txt; collect_screens; adb exec-out screencap -p >android/results/end.png' EXIT
 # Give each recording a fresh WebView process and retain evidence even if
 # the emulator disconnects later. The save/reload test stays in one session.
-: >android/results/tests.txt
-for method in scopedOrigin offlineReport parallelLanes crossing pushup; do
+if [[ "${1:-all}" != multi ]]; then : >android/results/tests.txt; fi
+for method in "${methods[@]}"; do
   adb shell am instrument -w -e class "cn.fitcalendar.training.OfflineTrainingTest#$method" cn.fitcalendar.training.test/androidx.test.runner.AndroidJUnitRunner | tee "android/results/$method.txt"
   cat "android/results/$method.txt" >>android/results/tests.txt
   collect_screens
