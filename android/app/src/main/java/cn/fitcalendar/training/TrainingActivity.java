@@ -58,6 +58,7 @@ public final class TrainingActivity extends Activity {
         WebSettings settings = page.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
@@ -105,6 +106,10 @@ public final class TrainingActivity extends Activity {
                 return true;
             }
         });
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::navigateBack);
+        }
         page.loadUrl(startUrl(getIntent().getData()));
     }
 
@@ -168,7 +173,8 @@ public final class TrainingActivity extends Activity {
         else request.deny();
     }
     void message(String text) { Toast.makeText(this, text, Toast.LENGTH_SHORT).show(); }
-    @Override public void onBackPressed() {
+    @Override public void onBackPressed() { navigateBack(); }
+    private void navigateBack() {
         page.evaluateJavascript("(()=>{const d=document.querySelector('dialog[open]');if(!d)return false;"
             + "if(d.dispatchEvent(new Event('cancel',{cancelable:true})))d.close();return true})()", result -> {
                 if (!"true".equals(result)) {

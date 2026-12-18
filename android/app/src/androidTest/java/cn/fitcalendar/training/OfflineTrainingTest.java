@@ -37,6 +37,15 @@ public class OfflineTrainingTest {
         js(el + ".click()");
     }
 
+    void screenshot(String name) throws IOException {
+        SystemClock.sleep(400);
+        android.graphics.Bitmap screen = test.getUiAutomation().takeScreenshot();
+        assertNotNull(screen);
+        try (OutputStream file = test.getTargetContext().openFileOutput(name + ".png", 0)) {
+            assertTrue(screen.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, file));
+        } finally { screen.recycle(); }
+    }
+
     @Test public void scopedOrigin() {
         String home = TrainingActivity.HOME;
         String code = "/#pair/12345678-1111-1111-1111-123456789abc/22345678-1111-1111-1111-123456789abc/airsquat";
@@ -51,9 +60,21 @@ public class OfflineTrainingTest {
         test.runOnMainSync(() -> page = activity.trainingPage());
         waitFor("document.querySelector('#nav a, #nav button') && typeof FitnessWorkout !== 'undefined'", 30);
         assertEquals("true", js("isSecureContext && !!navigator.mediaDevices && !!window.indexedDB"));
-        assertEquals("false", js("navigator.onLine"));
+        // WebView's navigator.onLine can stay true after the OS loses its network.
+        // Probe the uncached service path, which never receives an offline resource.
+        js("fetch('/api/community/offline-probe',{cache:'no-store'}).then(()=>window.network='reachable',()=>window.network='offline')");
+        waitFor("window.network==='offline'", 20);
+        screenshot("home");
         js("FitnessWorkout.start('自由训练','徒手深蹲')");
         waitFor("document.querySelector('#workout-camera')", 10);
+        tap("#workout-camera");
+        tap("#camera-start");
+        waitFor("document.querySelector('#live')?.videoWidth>0", 25);
+        assertEquals("0",js("document.querySelector('#live').srcObject.getAudioTracks().length"));
+        screenshot("camera");
+        js("window.lens=document.querySelector('#live').srcObject.getVideoTracks()[0]");
+        tap("#camera-start");
+        waitFor("lens.readyState==='ended'", 5);
         try (InputStream in = test.getContext().getAssets().open("squat-observed.mp4")) {
             js("window.sample=''");
             byte[] block = new byte[24576];
@@ -64,15 +85,32 @@ public class OfflineTrainingTest {
                 js("void(window.sample+='" + data.substring(i,Math.min(i+32000, data.length())) + "')");
         }
         js("window.movie=new Blob([Uint8Array.from(atob(sample),c=>c.charCodeAt(0))],{type:'video/mp4'});"
-            + "FitnessClips.save(movie,FitnessWorkout.id(),'徒手深蹲','mp4',true)"
+            + "window.fixture=document.createElement('video');fixture.muted=true;fixture.playsInline=true;"
+            + "fixture.src=URL.createObjectURL(movie)");
+        waitFor("fixture.readyState>=2", 15);
+        js("window.canvas=document.createElement('canvas');canvas.width=720;canvas.height=406;"
+            + "window.draw=()=>canvas.getContext('2d').drawImage(fixture,0,0,720,406);draw();"
+            + "window.timer=setInterval(draw,75);navigator.mediaDevices.getUserMedia=async()=>canvas.captureStream(15)");
+        tap("#camera-start");
+        tap("#photo-action");
+        waitFor("document.querySelector('#training-photo')?.dataset.mode==='confirm'",45);
+        screenshot("photo");
+        tap("#photo-action");
+        waitFor("document.querySelector('#training-photo')?.dataset.matched==='yes'",20);
+        tap("#camera-back");
+        waitFor("document.querySelector('#workout-entry')",8);
+        js("clearInterval(timer);FitnessClips.save(movie,FitnessWorkout.id(),'徒手深蹲','mp4',true)"
             + ".then(()=>window.dispatchEvent(new Event('fitness-clip-ready'))).catch(e=>window.testError=e.message)");
         tap("#workout-video-only");
         String analyze = "Array.from(document.querySelectorAll('button')).find(e=>e.textContent.trim()==='分析动作')";
         waitFor(analyze,20);
         js(analyze+".click()");
+        waitFor("document.querySelector('#count-confirm') && !document.querySelector('#count-confirm').disabled",45);
+        screenshot("confirm");
         tap("#count-confirm");
         waitFor("document.querySelector('#count-apply')?.textContent==='采用 3 次'",100);
         assertEquals("0", js("JSON.parse(localStorage.getItem(storageKey)).logs[0].sets"));
+        screenshot("count");
         tap("#count-apply");
         String apply = "Array.from(document.querySelectorAll('button')).find(e=>e.textContent.trim()==='保存并计入训练')";
         waitFor(apply,10);
@@ -81,6 +119,8 @@ public class OfflineTrainingTest {
         js("location.reload()");
         SystemClock.sleep(1600);
         waitFor("document.querySelector('.motion-summary')",20);
+        js("document.querySelector('.motion-summary').scrollIntoView({block:'center'})");
+        screenshot("report");
         assertEquals("3", js("JSON.parse(localStorage.getItem(storageKey)).logs[0].total"));
     }
 }
