@@ -1,0 +1,164 @@
+package cn.fitcalendar.training;
+
+import android.app.Instrumentation;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.SystemClock;
+import android.util.Base64;
+import android.webkit.WebView;
+import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import java.io.*;
+import java.util.concurrent.*;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import static org.junit.Assert.*;
+
+@RunWith(AndroidJUnit4.class)
+public class OfflineTrainingTest {
+    final Instrumentation test = InstrumentationRegistry.getInstrumentation();
+    WebView page;
+    String js(String command) throws Exception {
+        CompletableFuture<String> answer = new CompletableFuture<>();
+        test.runOnMainSync(() -> page.evaluateJavascript(command, answer::complete));
+        return answer.get(12, TimeUnit.SECONDS);
+    }
+    void waitFor(String expression, int seconds) throws Exception {
+        long end = SystemClock.elapsedRealtime() + seconds * 1000L;
+        while (SystemClock.elapsedRealtime() < end) {
+            if ("true".equals(js("Boolean(" + expression + ")"))) return;
+            SystemClock.sleep(250);
+        }
+        fail(expression + " timed out " + js("document.querySelector('.clip-count')?.innerText || document.body.innerText.slice(-550)+' '+window.testError"));
+    }
+    void tap(String selector) throws Exception {
+        String el = "document.querySelector('" + selector + "')";
+        waitFor(el + " && !" + el + ".disabled && !" + el + ".hidden", 40);
+        js(el + ".click()");
+    }
+
+    void screenshot(String name) throws IOException {
+        SystemClock.sleep(400);
+        android.graphics.Bitmap screen = test.getUiAutomation().takeScreenshot();
+        assertNotNull(screen);
+        try (OutputStream file = test.getTargetContext().openFileOutput(name + ".png", 0)) {
+            assertTrue(screen.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, file));
+        } finally { screen.recycle(); }
+    }
+
+    @Test public void scopedOrigin() {
+        String home = TrainingActivity.HOME;
+        String code = "/#pair/12345678-1111-1111-1111-123456789abc/22345678-1111-1111-1111-123456789abc/airsquat";
+        assertEquals(home + code, TrainingActivity.startUrl(Uri.parse(home + code)));
+        assertEquals(home + "/", TrainingActivity.startUrl(Uri.parse(home + ".example.org" + code)));
+        assertEquals(home + "/", TrainingActivity.startUrl(Uri.parse(home + code + "/other")));
+        assertFalse(TrainingActivity.trusted(Uri.parse(home + "@example.org")));
+    }
+    @Test public void offlineReport() throws Exception {
+        TrainingActivity activity = (TrainingActivity)test.startActivitySync(
+            new Intent(test.getTargetContext(), TrainingActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        test.runOnMainSync(() -> page = activity.trainingPage());
+        waitFor("document.querySelector('#nav a, #nav button') && typeof FitnessWorkout !== 'undefined'", 30);
+        assertEquals("true", js("isSecureContext && !!navigator.mediaDevices && !!window.indexedDB"));
+        // WebView's navigator.onLine can stay true after the OS loses its network.
+        // Probe the uncached service path, which never receives an offline resource.
+        js("fetch('/api/community/offline-probe',{cache:'no-store'}).then(()=>window.network='reachable',()=>window.network='offline')");
+        waitFor("window.network==='offline'", 20);
+        js("window.cover=new Image();cover.src='hero-life.webp'");
+        waitFor("window.cover.naturalWidth>0 && [...document.images].some(i=>i.naturalWidth>0)",12);
+        screenshot("home");
+        js("FitnessWorkout.start('自由训练','徒手深蹲')");
+        waitFor("document.querySelector('#workout-camera')", 10);
+        tap("#workout-camera");
+        tap("#camera-start");
+        waitFor("document.querySelector('#live')?.videoWidth>0", 25);
+        assertEquals("0",js("document.querySelector('#live').srcObject.getAudioTracks().length"));
+        waitFor("document.querySelector('#live').readyState>=2 && !document.querySelector('#training-photo').hidden", 18);
+        screenshot("camera");
+        js("window.lens=document.querySelector('#live').srcObject.getVideoTracks()[0]");
+        tap("#camera-start");
+        waitFor("lens.readyState==='ended'", 5);
+        try (InputStream in = test.getContext().getAssets().open("squat-observed.mp4")) {
+            js("window.sample=''");
+            byte[] block = new byte[24576];
+            ByteArrayOutputStream all = new ByteArrayOutputStream();
+            for (int n; (n = in.read(block)) != -1;) all.write(block,0,n);
+            String data = Base64.encodeToString(all.toByteArray(), Base64.NO_WRAP);
+            for (int i=0;i<data.length();i+=32000)
+                js("void(window.sample+='" + data.substring(i,Math.min(i+32000, data.length())) + "')");
+        }
+        js("window.movie=new Blob([Uint8Array.from(atob(sample),c=>c.charCodeAt(0))],{type:'video/mp4'})");
+        AssertionError photoFailure = null;
+        try {
+            // Decode just the reference still independently of WebView's paused-video
+            // behavior. The full MP4 below still runs through the shipping decoder.
+            android.media.MediaMetadataRetriever decoder = new android.media.MediaMetadataRetriever();
+            try (android.content.res.AssetFileDescriptor fd = test.getContext().getAssets().openFd("squat-observed.mp4")) {
+                decoder.setDataSource(fd.getFileDescriptor(), fd.getStartOffset(), fd.getLength());
+                android.graphics.Bitmap first = decoder.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST);
+                assertNotNull(first);
+                ByteArrayOutputStream frame = new ByteArrayOutputStream();
+                first.compress(android.graphics.Bitmap.CompressFormat.JPEG, 96, frame);
+                first.recycle();
+                String encoded = Base64.encodeToString(frame.toByteArray(), Base64.NO_WRAP);
+                js("window.jpeg=''");
+                for (int i=0;i<encoded.length();i+=32000)
+                    js("void(window.jpeg+='" + encoded.substring(i,Math.min(i+32000, encoded.length())) + "')");
+            } finally { decoder.release(); }
+            js("createImageBitmap(new Blob([Uint8Array.from(atob(jpeg),c=>c.charCodeAt(0))],{type:'image/jpeg'}))"
+                + ".then(b=>window.still=b).catch(e=>window.testError=e.message)");
+            waitFor("window.still",12);
+            js("window.seq=0;window.source=new MediaStreamTrackGenerator({kind:'video'});"
+                + "window.writer=source.writable.getWriter();"
+                + "window.timer=setInterval(()=>{if(writer.desiredSize>0){"
+                + "writer.write(new VideoFrame(still,{timestamp:++seq*80000,duration:80000})).catch(e=>window.testError=e.message)}},80);"
+                + "navigator.mediaDevices.getUserMedia=async()=>new MediaStream([source])");
+            waitFor("window.source", 4);
+            tap("#camera-start");
+            waitFor("document.querySelector('#live').videoWidth>0 && !document.querySelector('#training-photo').hidden",15);
+            tap("#photo-action");
+            waitFor("document.querySelector('#training-photo')?.dataset.mode==='confirm'",45);
+            screenshot("photo");
+            tap("#photo-action");
+            waitFor("document.querySelector('#training-photo')?.dataset.matched==='yes'",20);
+        } catch (AssertionError e) {
+            screenshot("photo");
+            android.util.Log.e("TestRunner","Reference frame failed",e);
+            photoFailure = e;
+        }
+        js("clearInterval(window.timer)");
+        tap("#camera-back");
+        waitFor("document.querySelector('#workout-entry')",8);
+        js("clearInterval(window.timer);FitnessClips.save(movie,FitnessWorkout.id(),'徒手深蹲','mp4',true)"
+            + ".then(()=>window.dispatchEvent(new Event('fitness-clip-ready'))).catch(e=>window.testError=e.message)");
+        tap("#workout-video-only");
+        String analyze = "Array.from(document.querySelectorAll('button')).find(e=>e.textContent.trim()==='分析动作')";
+        waitFor(analyze,20);
+        js("window.frameTimes=[];const seek=window.trainingSeek;window.trainingSeek=async (video,t,signal)=>{"
+            + "const pts=await seek(video,t,signal);frameTimes.push([t.toFixed(3),pts?.toFixed(3)]);return pts}");
+        js(analyze+".click()");
+        waitFor("document.querySelector('#count-confirm') && !document.querySelector('#count-confirm').disabled",45);
+        screenshot("confirm");
+        tap("#count-confirm");
+        waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",225);
+        js("document.querySelector('.clip-count').scrollIntoView({block:'center'})");
+        screenshot("count");
+        android.util.Log.i("TestRunner","Decode times "+js("window.frameTimes.slice(-20)"));
+        android.util.Log.i("TestRunner",js("document.querySelector('.clip-count').innerText"));
+        assertEquals(js("document.querySelector('.clip-count').innerText"), "\"采用 3 次\"",
+            js("document.querySelector('#count-apply')?.textContent"));
+        assertEquals("0", js("JSON.parse(localStorage.getItem(storageKey)).logs[0].sets"));
+        tap("#count-apply");
+        String apply = "Array.from(document.querySelectorAll('button')).find(e=>e.textContent.trim()==='保存并计入训练')";
+        waitFor(apply,10);
+        js(apply+".click()");
+        waitFor("document.querySelector('.motion-summary')",15);
+        js("location.reload()");
+        SystemClock.sleep(1600);
+        waitFor("document.querySelector('.motion-summary')",20);
+        js("document.querySelector('.motion-summary').scrollIntoView({block:'center'})");
+        screenshot("report");
+        assertEquals("3", js("JSON.parse(localStorage.getItem(storageKey)).logs[0].total"));
+        if (photoFailure != null) throw photoFailure;
+    }
+}

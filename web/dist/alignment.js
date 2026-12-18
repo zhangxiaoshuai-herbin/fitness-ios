@@ -166,6 +166,27 @@ window.FitnessAlignment = (() => {
     return Number.isFinite(frames) && frames > 0 ? frames : null;
   }
 
+  // Fit the displacement of the anchors as a group. A single misplaced
+  // tap must never tell the lifter to move an otherwise aligned tripod.
+  function correction(anchors,taps){
+    if(!Array.isArray(anchors)||!Array.isArray(taps)||anchors.length!==taps.length||
+       anchors.length<2||!anchors.every(isPoint)||!taps.every(isPoint))return '';
+    const pixels=pts=>pts.map(p=>({x:p.x*width,y:p.y*height}));
+    const center=pts=>pts.reduce((c,p)=>({x:c.x+p.x/pts.length,y:c.y+p.y/pts.length}),{x:0,y:0});
+    const a=pixels(anchors),b=pixels(taps),u=center(a),v=center(b);
+    if(a.filter((p,i)=>Math.hypot(p.x-b[i].x,p.y-b[i].y)>positionTolerance*.45).length<2)return '';
+    const spread=a.reduce((s,p)=>s+(p.x-u.x)**2+(p.y-u.y)**2,0);
+    if(spread<100)return '';
+    const k=a.reduce((s,p,i)=>s+(p.x-u.x)*(b[i].x-v.x)+(p.y-u.y)*(b[i].y-v.y),0)/spread;
+    const error=a.map((p,i)=>Math.hypot(b[i].x-v.x-k*(p.x-u.x),b[i].y-v.y-k*(p.y-u.y)));
+    if(k<.4||k>1.8||Math.max(...error)>4)return '';
+    if(Math.abs(k-1)>.105)return k>1?'器械在画面里偏大，把三脚架往后移一点。':'器械在画面里偏小，把三脚架往前移一点。';
+    const dx=v.x-u.x,dy=v.y-u.y;
+    if(Math.max(Math.abs(dx),Math.abs(dy))<positionTolerance*.7)return '';
+    if(Math.abs(dx)>=Math.abs(dy))return dx>0?'实物偏右，镜头向右转一点。':'实物偏左，镜头向左转一点。';
+    return dy>0?'实物偏下，降低三脚架高度，保持手机竖直。':'实物偏上，升高三脚架，保持手机竖直。';
+  }
+
   function create() {
     const canvas = document.createElement('canvas');
     canvas.width = width;
@@ -222,7 +243,9 @@ window.FitnessAlignment = (() => {
         const dx = (taps[i].x - anchors[i].x) * width;
         const dy = (taps[i].y - anchors[i].y) * height;
         if (Math.hypot(dx, dy) > positionTolerance) {
-          return result('position', '第 ' + (i + 1) + ' 个实景点偏离虚线。请调整机位后重新点选。');
+          const direction=correction(anchors,taps);
+          return result('position', direction ? direction+'调整后点「重新标记」。' :
+            '第 '+(i+1)+' 个点偏离虚线。先核对标记顺序和拍摄角度，再点「重新标记」。');
         }
       }
       const elapsed = now - lastSample;
@@ -344,5 +367,5 @@ window.FitnessAlignment = (() => {
     reset();
     return {reset, sample, sampleFree};
   }
-  return {create};
+  return {create,correction};
 })();
