@@ -34,3 +34,39 @@ window.trainingExport = (() => {
   }
   return {prepare, pull, clear};
 })();
+
+// Android decoders can signal seeked before replacing the previous texture.
+// Wait for the decoded frame as well. A suspended compositor gets a bounded
+// fallback so a paused video can still be analysed without autoplay.
+window.trainingSeek = (video, target, signal) => new Promise((resolve, reject) => {
+  let frame, timeout, settle, pts, sought = false;
+  const finish = error => {
+    clearTimeout(timeout);
+    clearTimeout(settle);
+    if (frame !== undefined) video.cancelVideoFrameCallback(frame);
+    video.removeEventListener('seeked', ready);
+    video.removeEventListener('error', stop);
+    signal.removeEventListener('abort', stop);
+    if (error) reject(Error('录像读取中断'));
+    else resolve(pts);
+  };
+  const stop = () => finish(true);
+  const ready = () => {
+    sought = true;
+    if (pts !== undefined) finish(false);
+    else settle = setTimeout(() => finish(false), 120);
+  };
+  const presented = (_, meta) => {
+    if (Math.abs(meta.mediaTime - target) <= .085) {
+      pts = meta.mediaTime;
+      if (sought) finish(false);
+    } else frame = video.requestVideoFrameCallback(presented);
+  };
+  if (signal.aborted) return stop();
+  video.addEventListener('seeked', ready, {once:true});
+  video.addEventListener('error', stop, {once:true});
+  signal.addEventListener('abort', stop, {once:true});
+  timeout = setTimeout(stop, 10000);
+  if (video.requestVideoFrameCallback) frame = video.requestVideoFrameCallback(presented);
+  video.currentTime = target;
+});

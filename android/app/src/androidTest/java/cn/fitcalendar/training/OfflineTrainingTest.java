@@ -134,6 +134,8 @@ public class OfflineTrainingTest {
         tap("#workout-video-only");
         String analyze = "Array.from(document.querySelectorAll('button')).find(e=>e.textContent.trim()==='分析动作')";
         waitFor(analyze,20);
+        js("window.frameTimes=[];const seek=window.trainingSeek;window.trainingSeek=async (video,t,signal)=>{"
+            + "const pts=await seek(video,t,signal);frameTimes.push([t.toFixed(3),pts?.toFixed(3)]);return pts}");
         js(analyze+".click()");
         waitFor("document.querySelector('#count-confirm') && !document.querySelector('#count-confirm').disabled",45);
         screenshot("confirm");
@@ -141,6 +143,7 @@ public class OfflineTrainingTest {
         waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",225);
         js("document.querySelector('.clip-count').scrollIntoView({block:'center'})");
         screenshot("count");
+        android.util.Log.i("TestRunner","Decode times "+js("window.frameTimes.slice(-20)"));
         android.util.Log.i("TestRunner",js("document.querySelector('.clip-count').innerText"));
         assertEquals(js("document.querySelector('.clip-count').innerText"), "\"采用 3 次\"",
             js("document.querySelector('#count-apply')?.textContent"));

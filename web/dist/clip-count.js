@@ -184,11 +184,13 @@ const ClipCount=(()=>{
       async function decode(time){
         check();
         const target=Math.min(time+1/96,end-.0002);
-        if(Math.abs(target-source.currentTime)>.0001)
-          await media('seeked',()=>{source.currentTime=target;});
+        if(Math.abs(target-source.currentTime)>.0001) {
+          if(globalThis.trainingSeek)await globalThis.trainingSeek(source,target,controller.signal);
+          else await media('seeked',()=>{source.currentTime=target;});
+        }
         check();
         if(source.readyState<2 || Math.abs(source.currentTime-target)>.04)throw Error('seek');
-        canvas.getContext('2d',{alpha:false}).drawImage(source,0,0,canvas.width,canvas.height);
+        canvas.getContext('2d',{alpha:false,willReadFrequently:true}).drawImage(source,0,0,canvas.width,canvas.height);
         const image=await createImageBitmap(canvas);
         if(!alive()){image.close();throw Error('cancelled');}
         return image;
