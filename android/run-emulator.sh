@@ -16,11 +16,18 @@ adb logcat -s TestRunner chromium AndroidRuntime TrainingPose >android/results/l
 logger_pid=$!
 function collect_screens() {
   for step in home camera photo confirm count report fallback crossing lanes left right pushup; do
-    if adb shell run-as cn.fitcalendar.training test -f "files/$step.png"; then
+    if [[ ! -s "android/results/$step.png" ]] && adb shell run-as cn.fitcalendar.training test -f "files/$step.png"; then
       adb exec-out run-as cn.fitcalendar.training cat "files/$step.png" >"android/results/$step.png"
     fi
   done
 }
 trap 'kill "$logger_pid" 2>/dev/null || true; tail -60 android/results/log.txt; collect_screens; adb exec-out screencap -p >android/results/end.png' EXIT
-adb shell am instrument -w cn.fitcalendar.training.test/androidx.test.runner.AndroidJUnitRunner | tee android/results/tests.txt
-grep -q 'OK (' android/results/tests.txt
+# Give each recording a fresh WebView process and retain evidence even if
+# the emulator disconnects later. The save/reload test stays in one session.
+: >android/results/tests.txt
+for method in scopedOrigin offlineReport parallelLanes crossing pushup; do
+  adb shell am instrument -w -e class "cn.fitcalendar.training.OfflineTrainingTest#$method" cn.fitcalendar.training.test/androidx.test.runner.AndroidJUnitRunner | tee "android/results/$method.txt"
+  cat "android/results/$method.txt" >>android/results/tests.txt
+  collect_screens
+  grep -q 'OK (1 test)' "android/results/$method.txt"
+done

@@ -112,7 +112,7 @@ public class OfflineTrainingTest {
         assertEquals(home + "/", TrainingActivity.startUrl(Uri.parse(home + code + "/other")));
         assertFalse(TrainingActivity.trusted(Uri.parse(home + "@example.org")));
     }
-    @Test public void offlineReport() throws Exception {
+    void openPage() throws Exception {
         TrainingActivity activity = (TrainingActivity)test.startActivitySync(
             new Intent(test.getTargetContext(), TrainingActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         test.runOnMainSync(() -> page = activity.trainingPage());
@@ -122,6 +122,9 @@ public class OfflineTrainingTest {
         // Probe the uncached service path, which never receives an offline resource.
         js("fetch('/api/community/offline-probe',{cache:'no-store'}).then(()=>window.network='reachable',()=>window.network='offline')");
         waitFor("window.network==='offline'", 20);
+    }
+    @Test public void offlineReport() throws Exception {
+        openPage();
         js("window.cover=new Image();cover.src='hero-life.webp'");
         waitFor("window.cover.naturalWidth>0 && [...document.images].some(i=>i.naturalWidth>0)",12);
         screenshot("home");
@@ -224,8 +227,17 @@ public class OfflineTrainingTest {
             + " && !document.querySelector('#count-apply') && document.querySelector('[name=reps]').value==='3'"));
         js("document.querySelector('dialog[open]').close()");
         assertEquals("3",js("JSON.parse(localStorage.getItem(storageKey)).logs[0].total"));
+    }
+    @Test public void parallelLanes() throws Exception {
+        openPage();
         extraReview("squat-two-lanes","徒手深蹲","lanes");
+    }
+    @Test public void crossing() throws Exception {
+        openPage();
         extraReview("squat-crossing","杠铃背蹲","crossing");
+    }
+    @Test public void pushup() throws Exception {
+        openPage();
         extraReview("pushup-observed","俯卧撑","pushup");
     }
 }
