@@ -9,3 +9,9 @@ xcuserdata/
 *.mobileprovision
 /release-config.local.json
 /release-config.json
+.gradle/
+local.properties
+*.keystore
+*.jks
+*.apk
+*.aab
