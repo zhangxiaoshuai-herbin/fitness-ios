@@ -64,6 +64,8 @@ public class OfflineTrainingTest {
         // Probe the uncached service path, which never receives an offline resource.
         js("fetch('/api/community/offline-probe',{cache:'no-store'}).then(()=>window.network='reachable',()=>window.network='offline')");
         waitFor("window.network==='offline'", 20);
+        js("window.cover=new Image();cover.src='hero-life.webp'");
+        waitFor("window.cover.naturalWidth>0 && [...document.images].some(i=>i.naturalWidth>0)",12);
         screenshot("home");
         js("FitnessWorkout.start('自由训练','徒手深蹲')");
         waitFor("document.querySelector('#workout-camera')", 10);
@@ -71,6 +73,7 @@ public class OfflineTrainingTest {
         tap("#camera-start");
         waitFor("document.querySelector('#live')?.videoWidth>0", 25);
         assertEquals("0",js("document.querySelector('#live').srcObject.getAudioTracks().length"));
+        waitFor("document.querySelector('#live').readyState>=2 && !document.querySelector('#training-photo').hidden", 18);
         screenshot("camera");
         js("window.lens=document.querySelector('#live').srcObject.getVideoTracks()[0]");
         tap("#camera-start");
@@ -84,21 +87,32 @@ public class OfflineTrainingTest {
             for (int i=0;i<data.length();i+=32000)
                 js("void(window.sample+='" + data.substring(i,Math.min(i+32000, data.length())) + "')");
         }
-        js("window.movie=new Blob([Uint8Array.from(atob(sample),c=>c.charCodeAt(0))],{type:'video/mp4'});"
-            + "window.fixture=document.createElement('video');fixture.muted=true;fixture.playsInline=true;"
-            + "fixture.src=URL.createObjectURL(movie)");
-        waitFor("fixture.readyState>=2", 15);
-        // The emulator may suspend canvas.captureStream when the still image
-        // does not change. Supply strictly increasing WebCodecs frame timestamps.
-        js("createImageBitmap(fixture).then(b=>window.still=b).catch(e=>window.testError=e.message)");
-        waitFor("window.still",12);
-        js("window.source=new MediaStreamTrackGenerator({kind:'video'});"
-            + "window.writer=source.writable.getWriter();window.seq=0;"
-            + "window.timer=setInterval(()=>{if(writer.desiredSize>0){"
-            + "writer.write(new VideoFrame(still,{timestamp:++seq*80000,duration:80000})).catch(e=>window.testError=e.message)}},80);"
-            + "navigator.mediaDevices.getUserMedia=async()=>new MediaStream([source])");
+        js("window.movie=new Blob([Uint8Array.from(atob(sample),c=>c.charCodeAt(0))],{type:'video/mp4'})");
         AssertionError photoFailure = null;
         try {
+            // Decode just the reference still independently of WebView's paused-video
+            // behavior. The full MP4 below still runs through the shipping decoder.
+            android.media.MediaMetadataRetriever decoder = new android.media.MediaMetadataRetriever();
+            try (android.content.res.AssetFileDescriptor fd = test.getContext().getAssets().openFd("squat-observed.mp4")) {
+                decoder.setDataSource(fd.getFileDescriptor(), fd.getStartOffset(), fd.getLength());
+                android.graphics.Bitmap first = decoder.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST);
+                assertNotNull(first);
+                ByteArrayOutputStream frame = new ByteArrayOutputStream();
+                first.compress(android.graphics.Bitmap.CompressFormat.JPEG, 96, frame);
+                first.recycle();
+                String encoded = Base64.encodeToString(frame.toByteArray(), Base64.NO_WRAP);
+                js("window.jpeg=''");
+                for (int i=0;i<encoded.length();i+=32000)
+                    js("void(window.jpeg+='" + encoded.substring(i,Math.min(i+32000, encoded.length())) + "')");
+            } finally { decoder.release(); }
+            js("createImageBitmap(new Blob([Uint8Array.from(atob(jpeg),c=>c.charCodeAt(0))],{type:'image/jpeg'}))"
+                + ".then(b=>window.still=b).catch(e=>window.testError=e.message)");
+            waitFor("window.still",12);
+            js("window.seq=0;window.source=new MediaStreamTrackGenerator({kind:'video'});"
+                + "window.writer=source.writable.getWriter();"
+                + "window.timer=setInterval(()=>{if(writer.desiredSize>0){"
+                + "writer.write(new VideoFrame(still,{timestamp:++seq*80000,duration:80000})).catch(e=>window.testError=e.message)}},80);"
+                + "navigator.mediaDevices.getUserMedia=async()=>new MediaStream([source])");
             waitFor("window.source", 4);
             tap("#camera-start");
             waitFor("document.querySelector('#live').videoWidth>0 && !document.querySelector('#training-photo').hidden",15);
@@ -109,6 +123,7 @@ public class OfflineTrainingTest {
             waitFor("document.querySelector('#training-photo')?.dataset.matched==='yes'",20);
         } catch (AssertionError e) {
             screenshot("photo");
+            android.util.Log.e("TestRunner","Reference frame failed",e);
             photoFailure = e;
         }
         tap("#camera-back");
