@@ -215,13 +215,13 @@ public class OfflineTrainingTest {
         js("window.nativeCount=0;TrainingPose.addEventListener('message',e=>{if(Array.isArray(JSON.parse(e.data)[1]))nativeCount++})");
         // Measure the same unmodified sample through the browser fallback
         // on this device as well. The results must agree before committing.
-        js("window.savedPosePort=window.openTrainingPose;window.openTrainingPose=undefined;window.nativeCount=0;window.seekMs=0");
+        js("window.savedRead=window.trainingSequence;window.trainingSequence=undefined;window.savedPosePort=window.openTrainingPose;window.openTrainingPose=undefined;window.nativeCount=0;window.seekMs=0");
         tap(".motion-summary button");
         tap("#count-start");
         tap("#count-confirm");
         waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",225);
         android.util.Log.i("TestRunner","fallback "+js("document.querySelector('.clip-count').innerText"));
-        js("document.querySelector('.clip-count').scrollIntoView({block:'center'});window.openTrainingPose=window.savedPosePort");
+        js("document.querySelector('.clip-count').scrollIntoView({block:'center'});window.trainingSequence=window.savedRead;window.openTrainingPose=window.savedPosePort");
         screenshot("fallback");
         assertEquals("0", js("window.nativeCount"));
         assertEquals("true",js("document.querySelector('.clip-count').innerText.includes('完整回位 3 次')"

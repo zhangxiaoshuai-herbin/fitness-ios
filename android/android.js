@@ -71,6 +71,89 @@ window.trainingSeek = (video, target, signal) => new Promise((resolve, reject) =
   video.currentTime = target;
 });
 
+
+// Read consecutive samples from one muted playback. A skipped timestamp,
+// slow compositor or retry falls back to the precise paused seek for that
+// sample. Never feed a late frame into an earlier tracking decision.
+window.trainingSequence = (video, canvas, end, signal) => {
+  if (!video.requestVideoFrameCallback || !video.muted || signal.aborted) return;
+  const queue = [];
+  let callback, waiter, timer, next, epoch = 0, disabled = false;
+  const ctx = canvas.getContext('2d', {alpha:false, willReadFrequently:true});
+  function pause() {
+    epoch++;
+    if (callback !== undefined) video.cancelVideoFrameCallback(callback);
+    callback = undefined;
+    video.pause();
+  }
+  function reset() {
+    pause();
+    next = undefined;
+    for (const item of queue) item.image.then(frame => frame?.close());
+    queue.length = 0;
+    finish(null);
+  }
+  function finish(result) {
+    clearTimeout(timer);
+    const resolve = waiter;
+    waiter = null;
+    resolve?.(result);
+  }
+  function play() {
+    if (callback !== undefined || next >= end - .002) return;
+    const key = epoch;
+    function skip() {
+      if (key !== epoch) return;
+      disabled = true;
+      reset();
+    }
+    function tick(_, meta) {
+      if (key !== epoch) return;
+      callback = undefined;
+      const delta = meta.mediaTime - next;
+      if (!Number.isFinite(delta) || delta > .031) {
+        if (waiter) reset();
+        else pause();
+        return;
+      }
+      if (delta >= -.031) {
+        try {
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          const image = createImageBitmap(canvas).catch(() => null);
+          if (waiter) finish(image);
+          else queue.push({time:next, image});
+          next += .125;
+        } catch { skip(); return; }
+      }
+      if (queue.length >= 3 || next >= end - .002) pause();
+      else callback = video.requestVideoFrameCallback(tick);
+    }
+    callback = video.requestVideoFrameCallback(tick);
+    try { video.play().catch(skip); } catch { skip(); }
+  }
+  signal.addEventListener('abort', reset, {once:true});
+  return async time => {
+    if (signal.aborted || disabled) return null;
+    const expected = queue.length ? queue[0].time : next;
+    if (expected !== undefined && Math.abs(expected-time) > .0001) {
+      reset();
+      return null;
+    }
+    if (queue.length) {
+      const item = queue.shift();
+      if (queue.length <= 1) play();
+      return item.image;
+    }
+    if (next === undefined) next = time;
+    if (video.ended || video.currentTime > time + .08) { reset(); return null; }
+    return new Promise(resolve => {
+      waiter = resolve;
+      timer = setTimeout(() => { disabled = true; reset(); }, 900);
+      play();
+    });
+  };
+};
+
 // Only the trusted top frame can talk to Android. The pose worker receives
 // an isolated, disposable port and can ask for one frame at a time.
 if (window.TrainingPose) {

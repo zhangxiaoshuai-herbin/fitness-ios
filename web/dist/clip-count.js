@@ -184,6 +184,11 @@ const ClipCount=(()=>{
       let end;
       async function decode(time){
         check();
+        if(job.readFrame){
+          const frame=await job.readFrame(time);
+          if(!alive()){frame?.close();throw Error('cancelled');}
+          if(frame)return frame;
+        }
         const target=Math.min(time+1/96,end-.0002);
         if(Math.abs(target-source.currentTime)>.0001) {
           if(globalThis.trainingSeek)await globalThis.trainingSeek(source,target,controller.signal);
@@ -204,6 +209,7 @@ const ClipCount=(()=>{
           check();clearTimeout(job.pickTimeout);state('count');area.replaceChildren();job.began=performance.now();job.from=Math.round(from*1000);
           const progress=element('progress');progress.max=end-from;progress.value=0;area.append(progress);
           await send('select',{index,kind:kinds.get(job.name)});
+          job.readFrame=globalThis.trainingSequence?.(source,canvas,end,controller.signal);
           let stop='', pending;
           const prefetch=t=>decode(t).catch(()=>null);
           for(let k=1;from+k/8<end-.002;k++){
