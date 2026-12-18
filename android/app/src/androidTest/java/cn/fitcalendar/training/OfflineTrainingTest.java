@@ -46,6 +46,63 @@ public class OfflineTrainingTest {
         } finally { screen.recycle(); }
     }
 
+    void loadMovie(String name) throws Exception {
+        try (InputStream in = test.getContext().getAssets().open(name + ".mp4")) {
+            js("window.sample=''");
+            byte[] block = new byte[24576];
+            ByteArrayOutputStream all = new ByteArrayOutputStream();
+            for (int n; (n = in.read(block)) != -1;) all.write(block,0,n);
+            String data = Base64.encodeToString(all.toByteArray(), Base64.NO_WRAP);
+            for (int i=0;i<data.length();i+=32000)
+                js("void(window.sample+='" + data.substring(i,Math.min(i+32000, data.length())) + "')");
+        }
+        js("window.movie=new Blob([Uint8Array.from(atob(sample),c=>c.charCodeAt(0))],{type:'video/mp4'})");
+    }
+
+    void extraReview(String file, String movement, String tag) throws Exception {
+        js("FitnessWorkout.start('自由训练','" + movement + "')");
+        waitFor("document.querySelector('#workout-camera')", 12);
+        loadMovie(file);
+        js("FitnessClips.save(movie,FitnessWorkout.id(),'" + movement + "','mp4',true)"
+            + ".then(()=>window.dispatchEvent(new Event('fitness-clip-ready'))).catch(e=>window.testError=e.message)");
+        tap("#workout-video-only");
+        String analyze = "Array.from(document.querySelectorAll('#workout-clip button')).find(e=>e.textContent.trim()==='分析动作')";
+        waitFor(analyze,20);
+        js("window.nativeCount=0;" + analyze + ".click()");
+        waitFor("document.querySelector('#count-confirm')",45);
+        if ("lanes".equals(tag)) {
+            assertEquals("true",js("document.querySelector('#count-confirm').disabled"));
+            assertTrue(Integer.parseInt(js("document.querySelectorAll('[data-person]').length"))>=2);
+            screenshot(tag);
+            tap("[data-person]");
+            waitFor("!document.querySelector('#count-confirm').disabled",4);
+            tap("#count-cancel");
+        } else {
+            tap("#count-confirm");
+            waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",225);
+            js("document.querySelector('.clip-count').scrollIntoView({block:'center'})");
+            screenshot(tag);
+            android.util.Log.i("TestRunner",tag+" "+js("document.querySelector('.clip-count').innerText"));
+            if ("crossing".equals(tag)) {
+                assertEquals("true", js("!!document.querySelector('#count-break') && !document.querySelector('#count-apply')"
+                     + " && document.querySelectorAll('.count-times button').length<=1"));
+            } else {
+                assertEquals("\"采用 3 次\"", js("document.querySelector('#count-apply')?.textContent"));
+                assertTrue(Integer.parseInt(js("nativeCount"))>=80);
+            }
+        }
+        assertTrue(Integer.parseInt(js("nativeCount"))>0);
+        assertEquals("0",js("JSON.parse(localStorage.getItem(storageKey)).logs[0].sets"));
+        js("document.querySelector('dialog[open]').close()");
+    }
+
+    @Test public void checksPacketBoundaries() {
+        assertTrue(PoseProcessor.valid(720,406,12+720*406*4));
+        assertFalse(PoseProcessor.valid(720,406,720*406*4));
+        assertFalse(PoseProcessor.valid(-1,-1,16));
+        assertFalse(PoseProcessor.valid(65536,65536,12));
+    }
+
     @Test public void scopedOrigin() {
         String home = TrainingActivity.HOME;
         String code = "/#pair/12345678-1111-1111-1111-123456789abc/22345678-1111-1111-1111-123456789abc/airsquat";
@@ -78,16 +135,7 @@ public class OfflineTrainingTest {
         js("window.lens=document.querySelector('#live').srcObject.getVideoTracks()[0]");
         tap("#camera-start");
         waitFor("lens.readyState==='ended'", 5);
-        try (InputStream in = test.getContext().getAssets().open("squat-observed.mp4")) {
-            js("window.sample=''");
-            byte[] block = new byte[24576];
-            ByteArrayOutputStream all = new ByteArrayOutputStream();
-            for (int n; (n = in.read(block)) != -1;) all.write(block,0,n);
-            String data = Base64.encodeToString(all.toByteArray(), Base64.NO_WRAP);
-            for (int i=0;i<data.length();i+=32000)
-                js("void(window.sample+='" + data.substring(i,Math.min(i+32000, data.length())) + "')");
-        }
-        js("window.movie=new Blob([Uint8Array.from(atob(sample),c=>c.charCodeAt(0))],{type:'video/mp4'})");
+        loadMovie("squat-observed");
         AssertionError photoFailure = null;
         try {
             // Decode just the reference still independently of WebView's paused-video
@@ -134,8 +182,8 @@ public class OfflineTrainingTest {
         tap("#workout-video-only");
         String analyze = "Array.from(document.querySelectorAll('button')).find(e=>e.textContent.trim()==='分析动作')";
         waitFor(analyze,20);
-        js("window.frameTimes=[];const seek=window.trainingSeek;window.trainingSeek=async (video,t,signal)=>{"
-            + "const pts=await seek(video,t,signal);frameTimes.push([t.toFixed(3),pts?.toFixed(3)]);return pts}");
+        js("window.frameTimes=[];window.seekMs=0;const seek=window.trainingSeek;window.trainingSeek=async (video,t,signal)=>{"
+            + "const start=performance.now();const pts=await seek(video,t,signal);seekMs+=performance.now()-start;frameTimes.push([t.toFixed(3),pts?.toFixed(3)]);return pts}");
         assertEquals("true",js("!!window.TrainingPose && !!window.openTrainingPose"));
         js("window.nativeCount=0;TrainingPose.addEventListener('message',e=>{if(Array.isArray(JSON.parse(e.data)[1]))nativeCount++})");
         js(analyze+".click()");
@@ -145,7 +193,7 @@ public class OfflineTrainingTest {
         waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",225);
         js("document.querySelector('.clip-count').scrollIntoView({block:'center'})");
         screenshot("count");
-        android.util.Log.i("TestRunner","Native frame results "+js("window.nativeCount"));
+        android.util.Log.i("TestRunner","Native frame results "+js("window.nativeCount")+" seek ms "+js("Math.round(window.seekMs)"));
         android.util.Log.i("TestRunner","Decode times "+js("window.frameTimes.slice(-20)"));
         android.util.Log.i("TestRunner",js("document.querySelector('.clip-count').innerText"));
         assertEquals(js("document.querySelector('.clip-count').innerText"), "\"采用 3 次\"",
@@ -164,5 +212,24 @@ public class OfflineTrainingTest {
         screenshot("report");
         assertEquals("3", js("JSON.parse(localStorage.getItem(storageKey)).logs[0].total"));
         if (photoFailure != null) throw photoFailure;
+        js("window.nativeCount=0;TrainingPose.addEventListener('message',e=>{if(Array.isArray(JSON.parse(e.data)[1]))nativeCount++})");
+        // Measure the same unmodified sample through the browser fallback
+        // on this device as well. The results must agree before committing.
+        js("window.savedPosePort=window.openTrainingPose;window.openTrainingPose=undefined;window.nativeCount=0;window.seekMs=0");
+        tap(".motion-summary button");
+        tap("#count-start");
+        tap("#count-confirm");
+        waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",225);
+        android.util.Log.i("TestRunner","fallback "+js("document.querySelector('.clip-count').innerText"));
+        js("document.querySelector('.clip-count').scrollIntoView({block:'center'});window.openTrainingPose=window.savedPosePort");
+        screenshot("fallback");
+        assertEquals("0", js("window.nativeCount"));
+        assertEquals("true",js("document.querySelector('.clip-count').innerText.includes('完整回位 3 次')"
+            + " && !document.querySelector('#count-apply') && document.querySelector('[name=reps]').value==='3'"));
+        js("document.querySelector('dialog[open]').close()");
+        assertEquals("3",js("JSON.parse(localStorage.getItem(storageKey)).logs[0].total"));
+        extraReview("squat-two-lanes","徒手深蹲","lanes");
+        extraReview("squat-crossing","杠铃背蹲","crossing");
+        extraReview("pushup-observed","俯卧撑","pushup");
     }
 }
