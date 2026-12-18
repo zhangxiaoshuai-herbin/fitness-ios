@@ -47,9 +47,23 @@ def check(browser, origin, fixture, movement, width):
     shot('pick')
     if fixture=='squat-two-lanes':
         expect(q('#count-confirm')).to_be_disabled()
-        q('[data-person]').first.click()
-        expect(q('#count-confirm')).to_be_enabled()
-        q('#count-cancel').click()
+        for lane,expected in enumerate([[3.25,6.25],[5.25]]):
+            if lane:
+                q('#count-start').click()
+                q('#count-confirm').wait_for(timeout=45000)
+                expect(q('#count-confirm')).to_be_disabled()
+            people=q('[data-person]').all()
+            assert len(people)==2
+            sorted(people,key=lambda b:b.bounding_box()['x'])[lane].click()
+            q('#count-confirm').click()
+            expect(q('.clip-count')).to_have_attribute('data-state','done',timeout=65000)
+            times=[float(value.split(':')[-1]) for value in q('.count-times button').all_inner_texts()]
+            print('lane',lane,times,flush=True)
+            assert len(times)==len(expected) and all(abs(a-b)<=.32 for a,b in zip(times,expected))
+            assert not q('#count-break').count() and log()['sets']==0
+            if lane: expect(q('#count-apply')).to_have_count(0)
+            else: expect(q('#count-apply')).to_have_text('采用 2 次')
+            shot('right' if lane else 'left')
         assert not errors, errors
         context.close()
         return
