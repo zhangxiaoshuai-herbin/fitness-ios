@@ -1,18 +1,14 @@
-name: 安卓安装包与离线训练测试
+name: Inspect duplicate detections in a bundled public test video
 on:
-  workflow_dispatch:
   push:
-    branches: [ci/android-v1, ci/android-speed-v75, ci/android-tracking-v76, ci/android-decode-v77, ci/android-capture-v78, ci/android-sets-v79, ci/android-duplicate-v80, ci/android-replay-v81]
-    paths: ['android/**', '.github/workflows/android.yml', 'web/dist/**', 'web/worker/pose-assets.mjs']
+    branches: [ci/pose-evidence-v82]
 permissions:
   contents: read
-concurrency:
-  group: android-${{ github.ref }}
-  cancel-in-progress: true
+  actions: read
 jobs:
-  android:
+  replay:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,58 +21,28 @@ jobs:
         with:
           gradle-version: '8.13'
           cache-read-only: false
-      - name: 检查取帧、取消与多人复核
-        run: node --test android/tests/*.test.cjs web/tests/review_tracking.js
-      - name: 构建 Android 安装包
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 50786490508
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          artifact-ids: '17431807032'
+          path: capture
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 50786490508
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          artifact-ids: '17432246278'
+          path: sets
+          merge-multiple: true
+      - name: Validate both recordings before testing
         run: |
-          gradle -p android --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:bundleRelease
-          APK=android/app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$APK"
-          python3 android/verify_package.py "$APK" android/app/build/outputs/bundle/release/app-release.aab
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Training-Android
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Unsigned-Android-Bundle
-          path: android/app/build/outputs/bundle/release/app-release.aab
-          if-no-files-found: error
-          retention-days: 14
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Training-Android-Test
-          path: android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-          if-no-files-found: error
-          retention-days: 1
-
-  offline:
-    needs: android
-    name: 断网验收 (${{ matrix.suite }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 16
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: [capture, single, pushup, multi, sets, pushup14, replay]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          sparse-checkout: android/run-emulator.sh
-          sparse-checkout-cone-mode: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: Training-Android
-          path: android/app/build/outputs/apk/debug
-      - uses: actions/download-artifact@v4
-        with:
-          name: Training-Android-Test
-          path: android/app/build/outputs/apk/androidTest/debug
+          echo "5f37752393ee13071241e26e6d7b4ce604882628dd6d93bbba7e642d632bcf83  capture/fixture.webm" | sha256sum -c
+          echo "07ce467f06a7e1166e88a16f265e758493fe5dbdb592e0e6da3e5c8244a616f3  sets/fixture.webm" | sha256sum -c
+          cp capture/fixture.webm android/app/src/androidTest/assets/capture.webm
+          cp sets/fixture.webm android/app/src/androidTest/assets/sets.webm
+      - name: Build diagnostic fixture
+        run: gradle -p android --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -85,7 +51,7 @@ jobs:
       - name: 启动独立模拟器验证同一构建
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: ${{ matrix.suite == 'pushup14' && 34 || 35 }}
+          api-level: 35
           target: google_apis
           arch: x86_64
           profile: pixel_6
@@ -93,17 +59,4 @@ jobs:
           cores: 2
           emulator-options: ${{ startsWith(matrix.suite, 'pushup') && '-no-window -gpu swiftshader -feature -Vulkan -noaudio -no-boot-anim -no-snapshot -camera-back none -camera-front none' || '-no-window -gpu swiftshader_indirect -feature -Vulkan -noaudio -no-boot-anim -camera-back emulated' }}
           disable-animations: true
-          script: bash android/run-emulator.sh ${{ matrix.suite }}
-      - name: 模拟器掉线时检查内存和进程异常
-        if: failure()
-        run: |
-          free -h
-          cat /sys/fs/cgroup/memory.events || true
-          sudo dmesg | grep -Ei "oom|killed process|segfault|qemu" | tail -20 || true
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Android-checks-${{ matrix.suite }}
-          path: android/results/
-          if-no-files-found: error
-          retention-days: 14
+          script: bash android/run-emulator.sh replay

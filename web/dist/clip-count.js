@@ -177,7 +177,7 @@ const ClipCount=(()=>{
         return ()=>{source.removeEventListener(event,ok);source.removeEventListener('error',no);};
       });
       const send=(type,options={})=>wait((ok,no)=>{
-        job.worker.onmessage=({data})=>data.failed?no():ok(data);
+        job.worker.onmessage=({data})=>{if(data.trace)window.poseTrace=data.trace;data.failed?no():ok(data);};
         job.worker.onerror=e=>{e.preventDefault();no();};
         job.worker.postMessage({type,...options},options.image?[options.image]:[]);
         return ()=>{job.worker.onmessage=null;job.worker.onerror=null;};

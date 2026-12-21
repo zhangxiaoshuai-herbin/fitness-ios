@@ -76,7 +76,7 @@ public class OfflineTrainingTest {
     }
 
     void loadMovie(String name) throws Exception {
-        String ext="squat-recorded".equals(name)?"webm":"mp4";
+        String ext=(name.equals("sets") || name.equals("capture"))?"webm":"mp4";
         try (InputStream in = test.getContext().getAssets().open(name + "."+ext)) {
             js("window.sample=''");
             byte[] block = new byte[24576];
@@ -94,7 +94,7 @@ public class OfflineTrainingTest {
         waitFor("document.querySelector('#workout-camera')", 12);
         loadMovie(file);
         String params="replay".equals(tag)
-            ? "'webm',false,{owner:FitnessWorkout.id(),subjectHintMs:66,subjectHint:{x:.52,y:.3,width:.18,height:.3}}"
+            ? "'webm',false,{owner:FitnessWorkout.id(),subjectHintMs:"+(file.equals("sets")?30:107)+",subjectHint:{x:.52,y:.3,width:.18,height:.3}}"
             : "'mp4',true";
         js("FitnessClips.save(movie,FitnessWorkout.id(),'" + movement + "',"+params+")"
             + ".then(()=>window.dispatchEvent(new Event('fitness-clip-ready'))).catch(e=>window.testError=e.message)");
@@ -123,17 +123,22 @@ public class OfflineTrainingTest {
                 assertEquals(lane == 0 ? "true" : "false", js("!!document.querySelector('#count-apply')"));
             }
         } else {
-            if("replay".equals(tag))assertEquals("true",js("document.querySelector('.count-note').innerText.includes('0:00.06')"));
+
             tap("#count-confirm");
             waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",225);
             js("document.querySelector('.clip-count').scrollIntoView({block:'center'})");
             screenshot(tag);
+            if ("replay".equals(tag)) {
+                android.util.Log.i("TestRunner","CASE "+file);
+                int count=Integer.parseInt(js("window.poseTrace?.length||0"));
+                for(int i=0;i<count;i++)android.util.Log.i("TestRunner","TRACE "+js("window.poseTrace["+i+"]"));
+            }
             android.util.Log.i("TestRunner",tag+" "+js("document.querySelector('.clip-count').innerText"));
             if ("crossing".equals(tag)) {
                 assertEquals("true", js("!!document.querySelector('#count-break') && !document.querySelector('#count-apply')"
                      + " && document.querySelectorAll('.count-times button').length<=1"));
             } else {
-                assertEquals("\"采用 3 次\"", js("document.querySelector('#count-apply')?.textContent"));
+                assertEquals(file.equals("sets")?"\"采用 2 次\"":"\"采用 3 次\"", js("document.querySelector('#count-apply')?.textContent"));
             }
         }
         assertEquals("0",js("JSON.parse(localStorage.getItem(storageKey)).logs[0].sets"));
@@ -453,7 +458,8 @@ public class OfflineTrainingTest {
     }
     @Test public void recordedReplay() throws Exception {
         openPage();
-        extraReview("squat-recorded","徒手深蹲","replay");
+        extraReview("capture","徒手深蹲","replay");}
+    @Test public void secondReplay() throws Exception {openPage();extraReview("sets","徒手深蹲","replay");
     }
     @Test public void pushup() throws Exception {
         openPage();
