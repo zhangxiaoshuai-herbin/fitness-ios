@@ -2,7 +2,30 @@
 importScripts('./pose-model.js');
 
 let surface, context;
-self.onmessage = async ({data}) => {
+function openingMatch(image,cue){
+  // Independent checks against the original outfit. Refuse an extra
+  // skeleton even when one candidate looks much closer.
+  const canvas=new OffscreenCanvas(image.width,image.height);
+  const c=canvas.getContext('2d',{willReadFrequently:true});
+  try{
+    c.drawImage(image,0,0);
+    const poses=detector.detect(image).landmarks;
+    if(poses.length!==1)return null;
+    const people=OutfitMatcher.people(c.getImageData(0,0,image.width,image.height),poses);
+    return OutfitMatcher.match(cue,people)===0?people[0].box:null;
+  }finally{canvas.width=canvas.height=0;}
+}
+self.onmessage = async ({data,ports}) => {
+  if(data.opening){
+    const [a,b]=data.opening, port=ports[0];
+    try{
+      const first=openingMatch(a,data.check);
+      const second=first && openingMatch(b,data.check);
+      port.postMessage(first && second ? {first,second} : null);
+    }catch{port.postMessage(null);}
+    finally{a.close();b.close();port.close();}
+    return;
+  }
   const {image} = data;
   try {
     if (!image) {

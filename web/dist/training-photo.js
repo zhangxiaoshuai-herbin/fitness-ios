@@ -145,6 +145,46 @@ const TrainingPhoto = (() => {
       return Math.abs(a.x+a.width/2-b.x-b.width/2)<Math.min(.05,.35*Math.min(a.width,b.width)) &&
         ratio(a.height,b.height)>.72 && ratio(a.width,b.width)>.58;
     }
+    // Slow devices may finish inference too late for live tracking. Take
+    // two additional *recorded-stream* observations at fixed capture times.
+    // Delayed replies can only suggest an opening position in review. Never
+    // use them to restore a live green box or another recording's selection.
+    function verifyFirstSecond(recorder,start,box){
+      const token=generation, width=video.videoWidth, height=video.videoHeight;
+      let last=video.currentTime;
+      const valid=()=>token===generation && alive() && recorder.state==='recording' &&
+        recorder.stream===input && video.videoWidth===width && video.videoHeight===height &&
+        !video.paused && video.readyState>=2 && !openings.has(recorder);
+      function capture(){
+        const ms=Math.round(performance.now()-start);
+        if(!valid() || ms<=0 || ms>1000 || video.currentTime<=last)return null;
+        last=video.currentTime;
+        const canvas=document.createElement('canvas'), ratio=Math.min(1,720/Math.max(width,height));
+        canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);
+        canvas.getContext('2d',{alpha:false}).drawImage(video,0,0,canvas.width,canvas.height);
+        return {ms,image:createImageBitmap(canvas).catch(()=>null)};
+      }
+      async function compare(a,b){
+        const first=await a?.image, second=await b?.image;
+        if(!valid() || !first || !second || b.ms-a.ms<120){first?.close();second?.close();return;}
+        const {port1,port2}=new MessageChannel();
+        const deadline=setTimeout(()=>port1.close(),4000);
+        port1.onmessage=({data})=>{
+          clearTimeout(deadline);port1.close();
+          if(!valid() || !data || !continuous(box,data.first) || !continuous(data.first,data.second))return;
+          const {x,y,width,height}=data.first;
+          openings.set(recorder,{owner,subjectHint:{x,y,width,height},subjectHintMs:a.ms});
+        };
+        worker.postMessage({opening:[first,second],check:cue},[first,second,port2]);
+      }
+      let first;
+      setTimeout(()=>{try{first=capture();}catch{}},110);
+      setTimeout(()=>{
+        let second;
+        try{if(first)second=capture();}catch{}
+        compare(first,second).catch(()=>{});
+      },465);
+    }
     function beginRecording(recorder){
       const start=performance.now();
       opening=null;
@@ -155,6 +195,10 @@ const TrainingPhoto = (() => {
       // If the last result expired, require that exact outstanding preview
       // to pass every check before accepting a separate, post-start frame.
       const refresh=start-lastSample>370;
+      if(lastCount===1 && typeof MessageChannel==='function' && typeof recorder.addEventListener==='function'){
+        // Only the recorded stream is eligible, never a stale preview.
+        verifyFirstSecond(recorder,start,previous);
+      }
       if(refresh && (!requesting || pendingStamp<=lastSample || start-pendingStamp>370))return;
       opening={recorder,start,box:previous,count:lastCount,time:video.currentTime,
         refresh:refresh?pendingStamp:null,
