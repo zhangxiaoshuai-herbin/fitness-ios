@@ -2,6 +2,8 @@
 
 iOS 使用 SwiftUI，最低 iOS 17。Android 使用内置网页资源和本机姿态模型，最低 Android 8。采用暖黑背景、荧光绿重点操作与手绘日历标记。当前包用于验证吃练计划与产品流程，工作名为「健身日历」。
 
+[开发交接书](HANDOFF.md)汇总了产品目标、分端现状、已知问题和接手顺序。
+
 ## 项目入口
 
 - [打开健身日历](https://fitness-calendar-training.zhw445611.chatgpt.site/) · [直接看一份训练报告](https://fitness-calendar-training.zhw445611.chatgpt.site/#result?example=upper)
@@ -9,7 +11,7 @@ iOS 使用 SwiftUI，最低 iOS 17。Android 使用内置网页资源和本机�
 - [Android 试用说明和源码](android/)包含 APK 安装、拍照确认、录像分析与数据留存说明。
 - [原生 iOS 源码](App/)使用仓库根目录的 [project.yml](project.yml) 生成 Xcode 工程，测试工作流见 [codemagic.yaml](codemagic.yaml)。
 
-网页版沿用上面的体验地址。第 85 版网页构建对应 Sites 第 81 版，两端都刷新后，扫码连接时应能看到「每次扫码拍一组」和 90 秒的取景时限。若没有这些提示，先不要使用共享工位，改用手机三脚架。体验站与原生 App 分别发布，原生版本见 [App 提交记录](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commits/main/App)。
+网页版沿用上面的体验地址。第 86 版网页构建对应 Sites 第 82 版，两端都刷新后，扫码连接时应能看到「每次扫码拍一组」和 90 秒的取景时限。若没有这些提示，先不要使用共享工位，改用手机三脚架。体验站与原生 App 分别发布，原生版本见 [App 提交记录](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commits/main/App)。
 
 本机预览可在 `web/dist` 运行 `python -m http.server 8080 --bind 127.0.0.1`，打开 [本机预览](http://127.0.0.1:8080/)。相机要获得浏览器许可，登录、扫码连接和社区发布需要托管服务。
 
@@ -28,6 +30,14 @@ iOS 使用 SwiftUI，最低 iOS 17。Android 使用内置网页资源和本机�
 | 3 | 识别实测 | 逐组对照人工计数，记录漏数、误数、认错人及从停录到报告可看的耗时 | 1–2 |
 | 4 | 器械取景 | 按器械展示虚线，告诉用户往哪里调整。机位没摆正时不进入依赖标准角度的分析 | 1–2 |
 | 5 | 完整训练验收 | 进场、拍摄、记组、结束和查看历史报告连贯可用。核对中断、恢复和重复保存 | 1–2 |
+
+### 第 86 版 · 看清哪一次，下一组怎么改
+
+网页和 Android 试用版在深蹲和俯卧撑报告里先给一个观察，再给一句下组提示。点「回看第几次」跳到对应时刻。可以展开查看回位时间和角度。完整计次不代表所有动作细节都能判定。[教练资料、8 个动作和判断边界](COACHING.md)
+
+在本机拍照确认后录制，动作和组别明确、没有手动改动时，可点「保存这组」。有多段时，可以接着看下一段，仍要分别确认本人。要修改可点「改次数或填重量」。导入、已记组和存在歧义的记录保留核对流程。遇到遮挡或片尾没拍全时，不自动采纳次数。
+
+[Android 构建及断网测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/50812999634)覆盖的是模拟器和公开样片，未验证实体手机在健身房环境下的纠错准确率。此次更新未改动原生 iOS。
 
 ### 第 85 版 · 对照同一组里的两次动作
 
