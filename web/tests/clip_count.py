@@ -95,6 +95,52 @@ def check(browser, origin, fixture, movement, width, setup=None):
         page.reload()
         q('.motion-summary').scroll_into_view_if_needed()
         shot('saved')
+        before=log()
+        q('.compare-open').click()
+        pair=q('.rep-compare')
+        expect(pair).to_have_attribute('data-state','ready',timeout=15000)
+        assert not page.evaluate("document.querySelector('dialog').scrollWidth>document.querySelector('dialog').clientWidth")
+        assert len(pair.locator('canvas').all())==2
+        cycles=entry['motionReview']['cycles']
+        def verify(field):
+            expect(pair).to_have_attribute('data-state','ready',timeout=12000)
+            which=pair.locator('select').evaluate_all("a=>a.map(s=>s.selectedIndex)")
+            assert which[0]!=which[1]
+            times=pair.locator('canvas').evaluate_all("a=>a.map(c=>Number(c.dataset.ms))")
+            expected=[cycles[i][field] for i in which]
+            assert times==expected,(times,expected)
+            # Confirm actual pixels against the same positions in an independent player.
+            differences=page.evaluate("""async times=>{
+              const v=document.createElement('video');v.muted=true;v.playsInline=true;
+              await new Promise((ok,no)=>{v.onloadeddata=ok;v.onerror=no;v.src=document.querySelector('.clip-detail a[download]').href});
+              const out=[];
+              for(const [i,c] of Array.from(document.querySelectorAll('.rep-compare canvas')).entries()){
+                await new Promise((ok,no)=>{v.onseeked=ok;v.onerror=no;v.currentTime=times[i]/1000});
+                const temp=document.createElement('canvas');temp.width=c.width;temp.height=c.height;
+                const ctx=temp.getContext('2d',{alpha:false});
+                ctx.drawImage(v,0,0,c.width,c.height);
+                const a=ctx.getImageData(0,0,c.width,c.height).data;
+                const b=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+                out.push(a.reduce((n,x,i)=>n+Number(Math.abs(x-b[i])>3),0)/a.length);
+              }
+              v.removeAttribute('src');v.load();return out;
+            }""",times)
+            assert max(differences)<.002,differences
+        verify('bottom')
+        shot('compare')
+        pair.locator('select').first.select_option('2')
+        pair.locator('select').last.select_option('0')
+        pair.locator('input').evaluate("""s=>{for(let i=0;i<=100;i++){s.value=i;s.dispatchEvent(new Event('input'))}}""")
+        verify('end')
+        shot('compare-end')
+        pair.locator('[data-phase="0"]').click()
+        verify('start')
+        pair.locator('[data-phase="50"]').click()
+        page.evaluate("dialog.close()")
+        expect(q('.rep-compare canvas')).to_have_count(0)
+        assert log()==before
+        assert not errors,errors
+        print('PASS unmodified report, comparison frames and 101 rapid changes',fixture,flush=True)
         q('.motion-summary button').first.click()
         expect(q('[name=reps]')).to_have_value('3')
         expect(q('.marker-list>div')).to_have_count(3)

@@ -305,6 +305,7 @@ public class OfflineTrainingTest {
         screenshot("report");
         assertEquals("3", js("JSON.parse(localStorage.getItem(storageKey)).logs[0].total"));
         if (photoFailure != null) throw photoFailure;
+        compareReps(false);
         // Measure the same unmodified sample using only paused seeks
         // on this device as well. The results must agree before committing.
         js("window.savedRead=window.trainingSequence;window.trainingSequence=undefined;window.seekMs=0");
@@ -525,6 +526,31 @@ public class OfflineTrainingTest {
         assertEquals("[1,3,1]",js("((r)=>[r.sets,r.total,r.capturedClips])(JSON.parse(localStorage.getItem(storageKey)).logs[0])"));
         js("document.querySelector('.motion-summary').scrollIntoView({block:'center'})");
         screenshot("recordReport");
+        compareReps(true);
+    }
+
+    void compareReps(boolean recorded) throws Exception {
+        String stored="JSON.stringify(JSON.parse(localStorage.getItem(storageKey)).logs[0])";
+        String prior=js(stored);
+        tap(".motion-summary .compare-open");
+        String ready="document.querySelector('.rep-compare')?.dataset.state==='ready'";
+        String verify="(key=>{const c=JSON.parse(localStorage.getItem(storageKey)).logs[0].entries[0].motionReview.cycles;"
+            +"const rows=Array.from(document.querySelectorAll('.compare-card'));"
+            +"return rows.length===2&&rows.every(row=>{const i=row.querySelector('select').selectedIndex;"
+            +"const v=row.querySelector('canvas');return v.width>0&&Number(v.dataset.ms)===c[i][key]})})";
+        waitFor(ready,18);
+        assertEquals("true",js(verify+"('bottom')"));
+        assertEquals("true",js("dialog.scrollWidth<=dialog.clientWidth"));
+        if(!recorded)screenshot("compareLow");
+        js("document.querySelectorAll('.compare-card select').forEach((s,i)=>{s.selectedIndex=i?0:2;s.dispatchEvent(new Event('change'))});"
+            +"const range=document.querySelector('.compare-track input');for(let n=0;n<=100;n++){range.value=n;range.dispatchEvent(new Event('input'))}");
+        waitFor(ready,18);
+        assertEquals("[2,0]",js("Array.from(document.querySelectorAll('.compare-card select'),s=>s.selectedIndex)"));
+        assertEquals("true",js(verify+"('end')"));
+        if(recorded)screenshot("compareReturn");
+        js("dialog.close()");
+        waitFor("!document.querySelector('.rep-compare canvas')",8);
+        assertEquals(prior,js(stored));
     }
 
     @Test public void parallelLanes() throws Exception {

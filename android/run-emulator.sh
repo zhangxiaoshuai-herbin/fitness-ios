@@ -39,7 +39,7 @@ function collect_screens() {
   if [[ "$suite" == capture || "$suite" == sets || "$suite" == all ]] && adb shell run-as cn.fitcalendar.training test -f files/fixture.webm; then
     adb exec-out run-as cn.fitcalendar.training cat files/fixture.webm >android/results/fixture.webm
   fi
-  for step in rackReady rackBlocked replay session opening unfinished terminal oneTop home camera photo confirm count report fallback crossing lanes left right pushup recording finish recordPick recordCount recordReport setsSaved setsStart setsNext setsReport setsEdit; do
+  for step in rackReady rackBlocked replay session opening unfinished terminal oneTop home camera photo confirm count report fallback crossing lanes left right pushup recording finish recordPick recordCount recordReport compareLow compareReturn setsSaved setsStart setsNext setsReport setsEdit; do
     if [[ ! -s "android/results/$step.png" ]] && adb shell run-as cn.fitcalendar.training test -f "files/$step.png"; then
       adb exec-out run-as cn.fitcalendar.training cat "files/$step.png" >"android/results/$step.png"
     fi

@@ -581,3 +581,28 @@ body[data-screen=camera] .page-head .muted,.camera-grid h3{overflow-wrap:anywher
 .count-area{max-height:52dvh;overflow:auto;overscroll-behavior:contain}
 .count-area progress{width:100%;accent-color:var(--lime)}
 #count-break,#count-pending{color:#ffce85}
+
+/* Compare two repetitions at corresponding positions in the same set. */
+.motion-summary .compare-open{display:block;margin-top:12px;width:100%;background:#d3f871;color:#1a2410;min-height:44px}
+.rep-compare{max-width:880px;margin:12px auto 0;line-height:1.4;font-variant-numeric:tabular-nums}
+.compare-pair{display:grid;gap:12px}
+.compare-card{min-width:0}
+.compare-card>div:first-child{display:flex;align-items:center;justify-content:space-between;gap:4px;min-height:44px}
+.compare-card select{width:auto;max-width:47%;min-width:0;min-height:42px;border:0;background-color:transparent;color:var(--lime);padding:2px 4px;font-weight:700;opacity:1}
+.compare-card select option{color:var(--ink);background:#20231e}
+.compare-card span{font-size:.83rem;text-align:right;color:#edece5}
+.compare-picture{border-radius:14px;overflow:hidden;background:#080907;display:grid;place-items:center;height:clamp(108px,22dvh,248px)}
+.compare-picture canvas{display:block;max-width:100%;width:100%;object-fit:contain;min-height:0;height:inherit}
+.rep-compare[data-state=loading] canvas{opacity:.35}
+.compare-track{padding-top:7px}
+.rep-compare .compare-track input{display:block;accent-color:var(--lime);width:100%;min-width:0;height:42px;margin:0;padding:0;border:none;cursor:pointer;touch-action:pan-y}
+.compare-anchors{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.compare-anchors button{font:inherit;font-size:.94rem;font-weight:650;color:var(--ink);border:0;background:#30342c;border-radius:12px;min-height:44px}
+.compare-anchors [aria-pressed=true]{background:var(--lime);color:#19200f}
+.compare-note{font-size:.96rem;font-weight:650;margin:14px 0 5px}
+.rep-compare small{display:block;color:var(--muted);font-size:.83rem;line-height:1.5}
+@media(min-width:700px){
+  :root:not([data-device-preview]) .compare-pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+  :root:not([data-device-preview]) .compare-picture{height:clamp(160px,32dvh,330px)}
+}
+@media(max-height:685px){.compare-picture{height:18dvh}.compare-pair{gap:4px}}
