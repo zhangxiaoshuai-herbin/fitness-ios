@@ -37,16 +37,18 @@ function recheck(image,observation){
         pose.fill(null,0,11);
         views.push({body:ReviewTracking.body(pose,people[i],w,h),pose});
       }
-      const primary=ReviewTracking.sameSquat(views,w,h)?views:
-        stance && ReviewTracking.nestedSquat(views,stance,w,h);
-      if(!primary)return null;
+      const duplicate=ReviewTracking.sameSquat(views,w,h);
+      if(!duplicate && (stance?.length!==3 || !ReviewTracking.waistPair(views,w,h)))return null;
       const region={left:0,width:w};
       const a=inspectLane(image,observation,region,.87,true);
       if(!a)return null;
       const b=inspectLane(image,observation,region,.72,true);
       if(!b || !follow.corroborated(a.body,b.body) ||
-          !ReviewTracking.sameSide(a.pose,b.pose,w,h,a.body.span) ||
-          !ReviewTracking.sameSquat([...primary,a,b],w,h))return null;
+          !ReviewTracking.sameSide(a.pose,b.pose,w,h,a.body.span))return null;
+      const primary=duplicate?views:
+        ReviewTracking.nestedSquat(views,stance,w,h) ||
+        ReviewTracking.nestedSquat(views,stance,w,h,[a,b]);
+      if(!primary || !ReviewTracking.sameSquat([...primary,a,b],w,h))return null;
       return {p:a.body,points:a.pose};
     }
     if(found.length!==1)return null;

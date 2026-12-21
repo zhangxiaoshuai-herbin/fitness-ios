@@ -137,6 +137,10 @@ const ClipCount=(()=>{
         if(job.from>(review.range?.[0]??0)+30)area.append(element('small','','分析起点 '+clock(job.from)+'，此前的画面未计入。'));
       }
       if(job.at!=null)area.append(button('count-break','查看中断处 '+clock(job.at),()=>seek(job.at)));
+      if(!stop && data.partial && Number.isSafeInteger(data.pendingBottom) && data.pendingBottom>=job.from){
+        const label=kinds.get(job.name)==='squat'?'回看末次下蹲':'回看末次下放';
+        area.append(button('count-pending',label+' '+clock(data.pendingBottom),()=>seek(data.pendingBottom)));
+      }
       if(!trusted)return;
       if(hasMarks()){area.append(element('small','','已有手动标记，已保留原记录。'));return;}
       const adopt=button('count-apply','采用 '+n+' 次',()=>{

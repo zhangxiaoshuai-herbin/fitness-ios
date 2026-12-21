@@ -49,6 +49,23 @@ for (const kind of ['squat','pushup']) {
     assert.deepEqual(mirrored, {marks:[875], partial:false, reason:''});
   });
 
+  test(kind+' offers a replay cue only for a supported, unfinished final bend', () => {
+    const run=angles=>{
+      const track=create(kind);
+      angles.forEach((a,i)=>track.add(i/8,a===null?[]:pose(kind,a),720,406));
+      return track.finish(true);
+    };
+    const open=run([...rep,...rep.slice(0,6)]);
+    assert.equal(open.pendingBottom,1625);
+    assert.deepEqual(open.marks,[875]);
+    assert.equal(open.cycles.length,1);
+    assert.equal(open.partial,true);
+    assert.match(open.reason,/未计入/);
+    for(const tail of [rep, [170,170,75], [170,170,75,80,null], [null,170,170,75,80], standing]){
+      assert.equal(run([...rep,...tail]).pendingBottom,undefined);
+    }
+  });
+
   test(kind+' never counts isolated outliers, incomplete returns, static bends or a cropped start', () => {
     for (const angles of [standing, [170,170,80,140,165,170], rep.slice(0,-1), rep.slice(3)]) {
       const result = play(angles, {kind});

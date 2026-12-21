@@ -75,8 +75,19 @@ public class OfflineTrainingTest {
         } finally { screen.recycle(); }
     }
 
+    // Approximate opening positions from the original emulator runs, in ms.
+    static int recordingStart(String file) {
+        switch (file) {
+            case "squat-recorded": return 66;
+            case "squat-session": return 107;
+            case "squat-opening": return 30;
+            case "squat-unfinished": return 110;
+            default: return 0;
+        }
+    }
+
     void loadMovie(String name) throws Exception {
-        String ext="squat-recorded".equals(name)?"webm":"mp4";
+        String ext=recordingStart(name)>0?"webm":"mp4";
         try (InputStream in = test.getContext().getAssets().open(name + "."+ext)) {
             js("window.sample=''");
             byte[] block = new byte[24576];
@@ -93,8 +104,9 @@ public class OfflineTrainingTest {
         js("FitnessWorkout.start('自由训练','" + movement + "')");
         waitFor("document.querySelector('#workout-camera')", 12);
         loadMovie(file);
-        String params="replay".equals(tag)
-            ? "'webm',false,{owner:FitnessWorkout.id(),subjectHintMs:66,subjectHint:{x:.52,y:.3,width:.18,height:.3}}"
+        int start=recordingStart(file);
+        String params=start>0
+            ? "'webm',false,{owner:FitnessWorkout.id(),subjectHintMs:"+start+",subjectHint:{x:.52,y:.3,width:.18,height:.3}}"
             : "'mp4',true";
         js("FitnessClips.save(movie,FitnessWorkout.id(),'" + movement + "',"+params+")"
             + ".then(()=>window.dispatchEvent(new Event('fitness-clip-ready'))).catch(e=>window.testError=e.message)");
@@ -123,7 +135,10 @@ public class OfflineTrainingTest {
                 assertEquals(lane == 0 ? "true" : "false", js("!!document.querySelector('#count-apply')"));
             }
         } else {
-            if("replay".equals(tag))assertEquals("true",js("document.querySelector('.count-note').innerText.includes('0:00.06')"));
+            if(start>0) {
+                String clock=String.format(java.util.Locale.ROOT,"0:00.%02d",start/10);
+                assertEquals("true",js("document.querySelector('.count-note').innerText.includes('"+clock+"')"));
+            }
             tap("#count-confirm");
             waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",225);
             js("document.querySelector('.clip-count').scrollIntoView({block:'center'})");
@@ -132,6 +147,24 @@ public class OfflineTrainingTest {
             if ("crossing".equals(tag)) {
                 assertEquals("true", js("!!document.querySelector('#count-break') && !document.querySelector('#count-apply')"
                      + " && document.querySelectorAll('.count-times button').length<=1"));
+            } else if (start>0) {
+                String marks="Array.from(document.querySelectorAll('.count-times button'),b=>Number(b.innerText.split(':').pop()))";
+                String expected=switch (tag) {
+                    case "session" -> "[5,8,11]";
+                    case "opening" -> "[4.65,7.65]";
+                    case "unfinished" -> "[4.75]";
+                    default -> "[4.7,7.7,10.7]";
+                };
+                assertEquals("Expected full replay and correct return times for "+tag,"true",
+                    js("!document.querySelector('#count-break') && "+marks+".length==="+expected+".length && "
+                      +marks+".every((t,i)=>Math.abs(t-"+expected+"[i])<=.32)"));
+                if ("unfinished".equals(tag)) {
+                    assertEquals("true",js("!document.querySelector('#count-apply') && document.querySelector('.clip-count').innerText.includes('未计入')"));
+                    tap("#count-pending");
+                    waitFor("Array.from(document.querySelectorAll('video')).some(v=>v.paused && v.currentTime>6 && v.currentTime<7.42)",5);
+                } else {
+                    assertEquals("opening".equals(tag)?"\"采用 2 次\"":"\"采用 3 次\"", js("document.querySelector('#count-apply')?.textContent"));
+                }
             } else {
                 assertEquals("\"采用 3 次\"", js("document.querySelector('#count-apply')?.textContent"));
             }
@@ -450,6 +483,18 @@ public class OfflineTrainingTest {
     @Test public void crossing() throws Exception {
         openPage();
         extraReview("squat-crossing","杠铃背蹲","crossing");
+    }
+    @Test public void sessionReplay() throws Exception {
+        openPage();
+        extraReview("squat-session","徒手深蹲","session");
+    }
+    @Test public void openingReplay() throws Exception {
+        openPage();
+        extraReview("squat-opening","徒手深蹲","opening");
+    }
+    @Test public void unfinishedReplay() throws Exception {
+        openPage();
+        extraReview("squat-unfinished","徒手深蹲","unfinished");
     }
     @Test public void recordedReplay() throws Exception {
         openPage();

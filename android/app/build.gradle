@@ -9,8 +9,8 @@ android {
         applicationId 'cn.fitcalendar.training'
         minSdk 26
         targetSdk 36
-        versionCode 81
-        versionName '0.81.0'
+        versionCode 82
+        versionName '0.82.0'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     compileOptions {

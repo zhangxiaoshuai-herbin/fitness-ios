@@ -104,7 +104,8 @@ globalThis.RepCycles = (() => {
       }
       prev = now;
     }
-    return {add, reset, read:() => ({...log, uncertain:log.uncertain || lowering || !!dip})};
+    return {add, reset, read:() => ({...log, uncertain:log.uncertain || lowering || !!dip,
+      pending:dip?.supported ? dip.bottom : null})};
   }
 
   const overlaps = (a, b) => Math.max(a.start, b.start) < Math.min(a.end, b.end);
@@ -164,6 +165,12 @@ globalThis.RepCycles = (() => {
       else if (main.uncertain) reason = '有一段屈伸不完整，请回看核对。';
       else if (!marks.length) reason = '还没看到完整的屈伸和回位。';
       const result={marks, partial:!!reason, reason};
+      // Only an observed bend still open at the end can supply a jump.
+      // Never substitute it for a return or mix it with saved cycles.
+      if(details && !conflict && !gap && !main.missing.length && main.pending!=null){
+        result.pendingBottom=Math.round(main.pending*1000);
+        result.reason=kind==='squat'?'片尾没看到完整站起，最后一次未计入。':'片尾没看到完整撑起，最后一次未计入。';
+      }
       if(details)result.cycles=conflict?[]:main.cycles.map(c=>({
         start:Math.round(c.start*1000), bottom:Math.round(c.bent*1000),
         end:Math.round(c.end*1000), angle:Math.round(c.angle)

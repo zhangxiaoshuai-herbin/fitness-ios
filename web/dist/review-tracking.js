@@ -187,12 +187,47 @@ globalThis.ReviewTracking = (() => {
   // the lifter's waist. Never follow that extra torso. Require the same
   // two feet, a stationary stance and a single matching full-size pose
   // in each reflected image, in addition to the normal colour checks.
-  function nestedSquat(views,history,w,h){
-    if(views.length!==4 || history.length!==3 ||
+  function waistPair(views,w,h){
+    if(views.length!==4 ||
         views.some(v=>!v.body?.shirt || v.pose?.length!==33))return null;
     const pair=(a,b)=>a.body.span>b.body.span?[a,b]:[b,a];
     const [a,small]=pair(views[0],views[1]), [b,other]=pair(views[2],views[3]);
-    if(!sameSquat([a,b],w,h))return null;
+    if(!sameSquat([a,b],w,h) || small.body.y<=a.body.y || other.body.y<=b.body.y ||
+       changed(a.body.shirt,small.body.shirt) || changed(b.body.shirt,other.body.shirt))return null;
+    return [a,small,b,other];
+  }
+  function nestedSquat(views,history,w,h,mirrors){
+    const sorted=waistPair(views,w,h);
+    if(!sorted || history.length!==3)return null;
+    const [a,small,b,other]=sorted;
+    if(mirrors){
+      // Both full-size estimates must agree with both independent mirrors.
+      // Validate each short torso against EACH mirror, regardless of order.
+      // Never use this to resolve independent legs or an unseen stance.
+      if(mirrors.length!==2 || !sameSquat([a,b,...mirrors],w,h))return null;
+      for(const i of [27,28]){
+        const feet=[a,b].map(v=>v.pose[i]).filter(visible);
+        if(!feet.length || history.filter(p=>visible(p[i])).length<2)return null;
+        for(const m of mirrors){
+          const foot=m.pose[i];
+          if(!visible(foot) || foot.visibility<.6 || (foot.presence??1)<.6)return null;
+          if(!feet.every(p=>Math.hypot((p.x-foot.x)*w,(p.y-foot.y)*h)<.15*m.body.span))return null;
+        }
+      }
+      for(const [full,inner] of [[a,small],[b,other]]){
+        for(const i of [27,28]){
+          const p=full.pose[i],q=inner.pose[i];
+          if(!visible(q) || (visible(p) && Math.hypot((p.x-q.x)*w,(p.y-q.y)*h)>=.27*full.body.span))return null;
+        }
+      }
+      for(const m of mirrors){
+        if(!sharedStance(m,small,m,other,history,w,h))return null;
+      }
+      return [a,b];
+    }
+    return sharedStance(a,small,b,other,history,w,h)?[a,b]:null;
+  }
+  function sharedStance(a,small,b,other,history,w,h){
     const near=(p,q,r)=>visible(p) && visible(q) &&
       Math.hypot((p.x-q.x)*w,(p.y-q.y)*h)<r;
     const pairs=[[a,small],[b,other]];
@@ -223,7 +258,7 @@ globalThis.ReviewTracking = (() => {
       const seen=history.map(p=>p[i]).filter(visible);
       if(!seen.length || !seen.every(p=>near(a.pose[i],p,.26*a.body.span)))return null;
     }
-    return [a,b];
+    return true;
   }
-  return {body,selectable,create,agrees,sameSide,sameSquat,nestedSquat};
+  return {body,selectable,create,agrees,sameSide,sameSquat,waistPair,nestedSquat};
 })();

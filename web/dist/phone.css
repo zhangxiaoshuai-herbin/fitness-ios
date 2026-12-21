@@ -580,4 +580,4 @@ body[data-screen=camera] .page-head .muted,.camera-grid h3{overflow-wrap:anywher
 .motion-columns small{text-align:center;position:sticky;top:0;background:#22251f;padding:3px 0}
 .count-area{max-height:52dvh;overflow:auto;overscroll-behavior:contain}
 .count-area progress{width:100%;accent-color:var(--lime)}
-#count-break{color:#ffce85}
+#count-break,#count-pending{color:#ffce85}
