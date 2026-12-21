@@ -42,7 +42,7 @@ function collect_screens() {
     fi
   done
 }
-trap 'kill "$logger_pid" 2>/dev/null || true; grep 'TRACE ' android/results/log.txt || true; tail -5 android/results/log.txt; collect_screens; adb exec-out screencap -p >android/results/end.png' EXIT
+trap 'kill "$logger_pid" 2>/dev/null || true; grep TRACE android/results/log.txt || true; tail -5 android/results/log.txt; collect_screens; adb exec-out screencap -p >android/results/end.png' EXIT
 # Give each recording a fresh WebView process and retain evidence even if
 # the emulator disconnects later. The save/reload test stays in one session.
 : >android/results/tests.txt
