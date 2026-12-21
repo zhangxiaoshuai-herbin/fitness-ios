@@ -29,7 +29,7 @@ public class OfflineTrainingTest {
             if ("true".equals(js("Boolean(" + expression + ")"))) return;
             SystemClock.sleep(250);
         }
-        fail(expression + " timed out " + js("document.querySelector('.clip-count')?.innerText || document.body.innerText.slice(-550)+' '+window.testError"));
+        fail(expression + " timed out " + js("window.rackState?.() || document.querySelector('.clip-count')?.innerText || document.body.innerText.slice(-550)+' '+window.testError"));
     }
     void tap(String selector) throws Exception {
         String el = "document.querySelector('" + selector + "')";
@@ -109,10 +109,10 @@ public class OfflineTrainingTest {
         loadMovie(file);
         boolean timing="held".equals(tag) || "sparse".equals(tag) || "regular".equals(tag);
         if(timing){
-            js("window.repeated=0;window.samples=0;window.originalWorker=window.Worker;"
+            js("window.repeated=0;window.samples=0;window.rechecks=0;window.stopInfo=[];window.originalWorker=window.Worker;"
                 +"window.Worker=class extends originalWorker{constructor(path,...args){super(path,...args);"
                 +"if(String(path).includes('review-worker'))this.addEventListener('message',({data})=>{"
-                +"if(data.held)repeated++;if(data.ok)samples++})}}");
+                +"if(data.held)repeated++;if(data.ok)samples++;if(data.verifiedResume)rechecks++;if(data.stop)stopInfo.push([data.reason,data.detected])})}}");
         }
         if ("terminal".equals(tag) || "oneTop".equals(tag)) {
             js("window.tailTrace=[];const originalReader=window.trainingSequence;"
@@ -168,7 +168,7 @@ public class OfflineTrainingTest {
                 android.util.Log.i("TestRunner","sample timing "+js("window.tailTrace"));
                 String marks="Array.from(document.querySelectorAll('.count-times button'),b=>Number(b.textContent.split(':').pop()))";
                 if(timing){
-                    android.util.Log.i("TestRunner",tag+" samples and holds "+js("[samples,repeated]"));
+                    android.util.Log.i("TestRunner",tag+" samples and holds "+js("[samples,repeated,rechecks,stopInfo]"));
                     assertTrue(Integer.parseInt(js("samples"))>50);
                     if(!"regular".equals(tag))assertTrue(Integer.parseInt(js("repeated"))>0);
                 }
@@ -471,11 +471,16 @@ public class OfflineTrainingTest {
             js(script.toString());
         }
         tap("#camera-start");
-        waitFor("document.querySelector('#live')?.readyState>=2",15);
+        waitFor("document.querySelector('#live')?.readyState>=2 && !document.querySelector('#live').paused && rackState()[1]>.2",15);
         js("document.querySelector('#camera-viewport').scrollIntoView({block:'start'});markRack()");
-        waitFor("document.querySelector('#camera-status').innerText.includes('右立柱')",12);
-        SystemClock.sleep(1550);
-        assertEquals("true",js("document.querySelector('#camera-record').disabled && !!document.querySelector('.machine-outline .miss')"));
+        String blocked="rackState()[5]===3 && rackState()[6].includes('右立柱没对上') && rackState()[7]==='1' && rackState()[8]===0 && rackState()[9]";
+        waitFor(blocked,12);
+        long until=SystemClock.elapsedRealtime()+1550;
+        while(SystemClock.elapsedRealtime()<until){
+            assertEquals(js("rackState()"),"true",js("document.querySelector('#camera-record').disabled"));
+            SystemClock.sleep(150);
+        }
+        assertEquals(js("rackState()"),"true",js(blocked));
         screenshot("rackBlocked");
         js("window.rackMode='ready'");
         waitFor("!document.querySelector('#camera-record').disabled",20);

@@ -6,6 +6,13 @@
   const g=canvas.getContext('2d');
   g.scale(2,2);
   function rect(x,y,w,h,fill){g.fillStyle=fill;g.fillRect(x,y,w,h);}
+  let frame=0;
+  window.rackState=()=>{
+    const el=id=>document.getElementById(id),video=el('live');
+    return [frame,video.currentTime,video.readyState,video.paused,video.getVideoPlaybackQuality?.().totalVideoFrames,
+      document.querySelectorAll('.ref-marker.marked').length,el('camera-status').textContent,
+      document.querySelector('.machine-outline .miss')?.dataset.rail,el('capture-progress').value,el('camera-record').disabled];
+  };
   function paint(){
     const wall=g.createLinearGradient(0,0,380,210);
     wall.addColorStop(0,'#454843');wall.addColorStop(.42,'#77796f');wall.addColorStop(1,'#393f3e');
@@ -28,7 +35,9 @@
       rect(267,103,69,111,'#3b322c');rect(269,106,65,105,'#be8958');
       rect(269,135,65,3,'#4c4739');rect(269,182,65,3,'#4c4739');
     }
-    rect(0,299,1,1,Date.now()%2?'#121212':'#444');
+    // Move a marker outside every sampled rail. A 1px change in the
+    // bottom corner disappears after chroma subsampling on some WebViews.
+    rect(12+(frame++%24)*4,273,12,10,'#fdf7d7');
   }
   window.rackMode='covered';
   navigator.mediaDevices.getUserMedia=async()=>{

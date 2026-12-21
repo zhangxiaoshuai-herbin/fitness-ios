@@ -4,12 +4,14 @@ mkdir -p android/results
 suite="${1:-all}"
 case "$suite" in
   endings) methods=(terminalReplay oneTopReplay) ;;
-  saved) methods=(sessionReplay openingReplay unfinishedReplay) ;;
+  saved) methods=(sessionReplay openingReplay) ;;
+  unfinished) methods=(unfinishedReplay) ;;
   replay) methods=(recordedReplay) ;;
   sets) methods=(consecutiveSets) ;;
   capture) methods=(recordedReport) ;;
   rack) methods=(rackCalibration) ;;
-  timing) methods=(heldReplay sparseReplay regularReplay) ;;
+  timing) methods=(heldReplay) ;;
+  sparse) methods=(sparseReplay regularReplay) ;;
   single) methods=(scopedOrigin offlineReport) ;;
   pushup|pushup14) methods=(pushup) ;;
   multi) methods=(parallelLanes crossing) ;;

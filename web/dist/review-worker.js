@@ -27,7 +27,7 @@ function observe(image,time) {
   for (const pose of poses) pose.fill(null,0,11);
   return {poses,bodies,w,h,time};
 }
-function recheck(image,observation){
+function recheck(image,observation,resuming=false){
   const {w,h,bodies,poses}=observation;
   const width=Math.round(w*.87),height=Math.round(h*.87);
   const small=new OffscreenCanvas(width,height);
@@ -61,7 +61,9 @@ function recheck(image,observation){
       if(!primary || !ReviewTracking.sameSquat([...primary,a,b],w,h))return null;
       return {p:a.body,points:a.pose};
     }
-    if(found.length!==1)return null;
+    // After a hold require two independently mirrored views. A single
+    // downscaled detection cannot establish absence of a second person.
+    if(resuming || found.length!==1)return null;
     c.drawImage(sample,0,0);
     const [person]=OutfitMatcher.people(c.getImageData(0,0,width,height),found);
     const points=found[0].fill(null,0,11);
@@ -145,9 +147,25 @@ async function run({type,image,time,index,kind,retryLast,stamp}) {
     if(held){
       // Never bridge a cut, a crossing or an unverified player seek. A
       // longer held frame needs the same planted foot in the next picture.
-      if(!stamp || stamp.pts-accepted.pts>.70 || bodies.length!==1 || !bodies[0]?.shirt ||
-          stamp.pts<accepted.pts+accepted.duration-.002 ||
-          (stamp.pts-accepted.pts>.21 && !planted(accepted.pose,poses[0],w,h)))return gap;
+      if(!stamp || stamp.pts-accepted.pts>.70 ||
+          stamp.pts<accepted.pts+accepted.duration-.002)return {...gap,reason:'clock'};
+      if(squat && bodies.length===2 && soloSamples>=3 && stance?.length===3 &&
+          bodies.every(b=>b?.shirt) && poses.every(p=>planted(accepted.pose,p,w,h))){
+        // Resolve a double detection only on this exact picture. A later
+        // image of a solo lifter would not exclude somebody crossing here.
+        if(!follow.next(bodies,time).retry)return {...gap,reason:'ambiguous'};
+        const checked=recheck(image,raw,true);
+        if(!checked || !planted(accepted.pose,checked.points,w,h))return {...gap,reason:'views'};
+        const single=follow.next([checked.p],time);
+        if(single.index!==0)return single;
+        soloSamples=0;stance.length=0;
+        remember(stamp,checked.points);
+        reps.add(time,checked.points,w,h);
+        return {ok:true,verifiedResume:true};
+      }
+      if(bodies.length!==1 || !bodies[0]?.shirt)return {...gap,reason:'people',detected:bodies.length};
+      if(stamp.pts-accepted.pts>.21 && !planted(accepted.pose,poses[0],w,h))
+        return {...gap,reason:'stance'};
     }
     // A bystander at any accepted observation disables the waist-box
     // exception for the remainder of the clip.

@@ -186,7 +186,7 @@ function mirroredReplay(options={}) {
   const sandbox={importScripts(){},OffscreenCanvas:Canvas,ReviewTracking,
     self:{},detector:{detect(){assert.ok(scene.length,'unexpected extra inference');return {landmarks:scene.shift()};}},
     OutfitMatcher:{people(_,list){return list.map(p=>p[11].detected || torso(Math.round(p[11].x*400),100,p[11].shirt));}},
-    RepCycles:{create(){return {add(t,p){samples.push([t,p]);}};}}};
+    RepCycles:{create(){return {hold(){return true;},add(t,p){samples.push([t,p]);}};}}};
   const worker=require('node:fs').readFileSync(require.resolve('../dist/review-worker.js'),'utf8');
   vm.runInNewContext(worker,sandbox);
   const image=options.waist?{width:720,height:406}:{width:400,height:300};
@@ -220,7 +220,13 @@ function mirroredReplay(options={}) {
     await sandbox.run({type:'select',index:0,kind:options.kind||'squat'});
     await run(.125,options.neighbour?[pose(),pose(.45)]:[pose()]);
     await run(.25,[pose()]);
-    await run(.375,[pose()]);
+    const stamp={pts:.375,duration:.25};
+    if(options.hold){
+      scene.push([pose()]);
+      assert.ok((await sandbox.run({type:'sample',image,time:.375,stamp})).ok);
+      const held=await sandbox.run({type:'sample',image,time:.5,stamp});
+      if(!held.held)return held;
+    }else await run(.375,[pose()]);
     const pair=()=>{
       const second=pose(.002);
       if(!options.clear)second[26].visibility=.2;
@@ -230,7 +236,7 @@ function mirroredReplay(options={}) {
       if(options.hidden)second[25].visibility=.2;
       return [pose(),second];
     };
-    for (const t of [.5,.5+1/24]){
+    if(!options.hold)for (const t of [.5,.5+1/24]){
       const check=await run(t,pair());
       if(!check.retry)return check;
     }
@@ -240,7 +246,8 @@ function mirroredReplay(options={}) {
     if(options.otherLook)a[11].shirt=[0,0,240];
     const scaled=pair();
     if(options.third)scaled.push(pose(.45));
-    scene.push(pair(),scaled,options.double?[flip(a),flip(b)]:[flip(a)],options.noBody?[]:[flip(b)]);
+    scene.push(pair(),options.justOne?[a]:scaled,options.double?[flip(a),flip(b)]:[flip(a)],options.noBody?[]:[flip(b)]);
+    if(options.hold)return sandbox.run({type:'sample',image,time:.625,stamp:options.unstamped?null:{pts:.625,duration:.125}});
     return sandbox.run({type:'sample',image,time:.5+2/24,retryLast:true});
   }
   return {trial,samples,transforms};
@@ -441,4 +448,17 @@ test('a held video sample never clears a neighbour or substitutes a new person',
   assert.equal(solo.hold(1.25),false);
   assert.ok(solo.next([a],1.375).stop);
   assert.equal(create([torso(100,100,null)],0,0).hold(.125),false);
+});
+
+test('a duplicate after a hold needs a planted foot and independent corroboration at the same timestamp',async()=>{
+  const replay=mirroredReplay({hold:true});
+  assert.equal((await replay.trial()).verifiedResume,true);
+  assert.deepEqual(replay.samples.map(s=>s[0]),[0,.125,.25,.375,.625]);
+  for(const option of ['clear','otherShirt','secondFoot','neighbour','third','double','noBody','justOne',
+      'unstamped','otherLook','otherKnee','hidden','swapSide','kind']){
+    const check=mirroredReplay({hold:true,[option]:option==='kind'?'pushup':true});
+    const result=await check.trial();
+    assert.ok(result.stop,option);
+    assert.equal(check.samples.length,4,option);
+  }
 });
