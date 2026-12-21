@@ -340,6 +340,9 @@ const FitnessClips=(()=>{
             await transact('readwrite',table=>table.delete(row.id));
             FitnessCamera.forgetClip(row.id);
             if(dialog.contains(confirm))dialog.close();
+            if(region.isConnected && !review && owner){
+              document.getElementById('workout-entry')?.dispatchEvent(new Event('fitness-refresh-clips'));
+            }
             await mount(region,owner,fallback,review);
           } catch {confirm.disabled=false;alertText('录像删除失败，请重试。');}
         };
