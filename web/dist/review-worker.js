@@ -119,6 +119,36 @@ async function run({type,image,time,index,kind,retryLast}) {
     // A lone detector miss can be re-sampled within the existing 210 ms
     // budget. Never adopt the unmatched skeleton or relax the next match.
     if(!retryLast && follow.missed(bodies,time))return {retry:true};
+    if(time>3.54 && time<3.8) {
+      const pixels=ctx.getImageData(0,0,w,h);
+      const parts=[];
+      function dump(label,points){
+        const people=OutfitMatcher.people(pixels,points);
+        for(let i=0;i<points.length;i++){
+          const b=ReviewTracking.body(points[i],people[i],w,h);
+          const p=points[i];
+          parts.push([label,i,b,[11,12,23,24,25,26,27,28].map(j=>[Math.round(p[j].x*w),Math.round(p[j].y*h),Math.round(p[j].visibility*100)])]);
+        }
+      }
+      dump("raw",poses);
+      if(bodies.length===2){
+        for(const f of [.87,-.87,-.72, .72, -1, -.95]){
+          const crop=new OffscreenCanvas(Math.round(w*Math.abs(f)),Math.round(h*Math.abs(f)));
+          const c=crop.getContext("2d",{willReadFrequently:true,alpha:false});
+          if(f<0)c.setTransform(-1,0,0,1,crop.width,0);
+          c.drawImage(image,0,0,crop.width,crop.height);
+          const s=crop.transferToImageBitmap(),list=detector.detect(s).landmarks;
+          s.close();
+          dump(f,list.map(pose=>pose.map((p,i)=>{
+            if(i<11)return null;
+            if(f>0)return p;
+            const q=pose[i%2?i+1:i-1];
+            return {...q,x:1-q.x};
+          })));
+        }
+        self.trace=parts;
+      }
+    }
     const verdict=follow.next(bodies,time);
     if(verdict.retry && retryLast){
       const checked=recheck(image,raw);
@@ -138,7 +168,7 @@ async function run({type,image,time,index,kind,retryLast}) {
   throw new Error('未知请求');
 }
 self.onmessage=async ({data})=>{
-  try {self.postMessage(await run(data));}
+  try {const result=await run(data);if(data.retryLast && self.trace)result.trace=self.trace;self.postMessage(result);}
   catch {self.postMessage({failed:true});}
   finally {
     data.image?.close();

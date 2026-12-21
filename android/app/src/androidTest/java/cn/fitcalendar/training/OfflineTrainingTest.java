@@ -128,6 +128,10 @@ public class OfflineTrainingTest {
             waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",225);
             js("document.querySelector('.clip-count').scrollIntoView({block:'center'})");
             screenshot(tag);
+            if ("replay".equals(tag)) {
+                int count=Integer.parseInt(js("window.poseTrace?.length||0"));
+                for(int i=0;i<count;i++)android.util.Log.i("TestRunner","TRACE "+js("window.poseTrace["+i+"]"));
+            }
             android.util.Log.i("TestRunner",tag+" "+js("document.querySelector('.clip-count').innerText"));
             if ("crossing".equals(tag)) {
                 assertEquals("true", js("!!document.querySelector('#count-break') && !document.querySelector('#count-apply')"
