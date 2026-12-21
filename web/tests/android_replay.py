@@ -20,7 +20,56 @@ class Files(SimpleHTTPRequestHandler):
     def translate_path(self, path):
         if path == "/sample.webm":
             return str(ROOT / "Tests/Fixtures/squat-recorded.webm")
+        if path in ("/session.webm", "/opening.webm", "/unfinished.webm"):
+            return str(ROOT / "android/app/src/androidTest/assets" / ("squat-" + path[1:]))
         return super().translate_path(path)
+
+
+def review(p, name, start, expected):
+    print(name, start)
+    p.evaluate(
+        """async([name,start])=>{
+         FitnessWorkout.start('自由训练','徒手深蹲');
+         const movie=await(await fetch('/'+name+'.webm')).blob();
+         await FitnessClips.save(movie,FitnessWorkout.id(),'徒手深蹲','webm',false,{owner:FitnessWorkout.id(),subjectHintMs:start,subjectHint:{x:.52,y:.3,width:.18,height:.3}});
+         window.dispatchEvent(new Event('fitness-clip-ready'));
+       }""", [name, start]
+    )
+    p.locator("#workout-video-only").click(timeout=7500)
+    p.locator("#workout-clip").get_by_role(
+        "button", name="分析动作", exact=True
+    ).first.wait_for()
+    p.evaluate(
+        """()=>{
+         if(!document.querySelector('dialog[open]'))
+           Array.from(document.querySelectorAll('#workout-clip button')).find(e=>e.textContent.trim()==='分析动作').click();
+       }"""
+    )
+    p.locator("#count-confirm").wait_for(timeout=35000)
+    print(p.locator(".count-note").inner_text())
+    assert f"0:00.{start // 10:02d}" in p.locator(".count-note").inner_text()
+    p.locator("#count-confirm").click()
+    p.wait_for_function(
+        "['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",
+        timeout=40000,
+    )
+    print(p.locator(".clip-count").inner_text())
+    assert not p.locator("#count-break").count()
+    if name == "unfinished":
+        assert not p.locator("#count-apply").count()
+        assert "未计入" in p.locator(".count-note").inner_text()
+        p.locator("#count-pending").click(timeout=3000)
+        p.wait_for_function(
+            "Array.from(document.querySelectorAll('video')).some(v=>v.paused && v.currentTime>6 && v.currentTime<7.42)",
+            timeout=5000,
+        )
+    else:
+        assert not p.locator("#count-pending").count()
+        assert p.locator("#count-apply").inner_text(timeout=1000) == f"采用 {len(expected)} 次"
+    marks = p.locator(".count-times button").all_inner_texts()
+    assert len(marks) == len(expected)
+    for mark, target in zip(marks, expected):
+        assert abs(float(mark.rsplit(":", 1)[-1]) - target) <= 0.3, mark
 
 
 def check():
@@ -33,12 +82,16 @@ def check():
                     executable_path=os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE"),
                     args=["--enable-unsafe-swiftshader"],
                 )
-                p = b.new_page(
-                    viewport={"width": 402, "height": 874},
-                    is_mobile=True,
-                    user_agent="Mozilla/5.0 (Linux; Android 15) Chrome/124.0 Mobile",
-                )
-                p.goto(f"http://127.0.0.1:{srv.server_port}/")
+                def new_page():
+                    p = b.new_page(
+                        viewport={"width": 402, "height": 874},
+                        is_mobile=True,
+                        user_agent="Mozilla/5.0 (Linux; Android 15) Chrome/124.0 Mobile",
+                    )
+                    p.goto(f"http://127.0.0.1:{srv.server_port}/")
+                    return p
+
+                p = new_page()
                 out = p.evaluate(
                     """async()=>{
          const blob=await(await fetch('/sample.webm')).blob();
@@ -77,38 +130,15 @@ def check():
                 )
                 print(out)
                 assert len(out) == 7 and all(v[2] == 0 for v in out)
-                p.evaluate(
-                    """async()=>{
-         FitnessWorkout.start('自由训练','徒手深蹲');
-         const movie=await(await fetch('/sample.webm')).blob();
-         await FitnessClips.save(movie,FitnessWorkout.id(),'徒手深蹲','webm',false,{owner:FitnessWorkout.id(),subjectHintMs:66,subjectHint:{x:.52,y:.3,width:.18,height:.3}});
-         window.dispatchEvent(new Event('fitness-clip-ready'));
-       }"""
-                )
-                p.locator("#workout-video-only").click(timeout=7500)
-                p.locator("#workout-clip").get_by_role(
-                    "button", name="分析动作", exact=True
-                ).first.wait_for()
-                p.evaluate(
-                    """()=>{
-         if(!document.querySelector('dialog[open]'))
-           Array.from(document.querySelectorAll('#workout-clip button')).find(e=>e.textContent.trim()==='分析动作').click();
-       }"""
-                )
-                p.locator("#count-confirm").wait_for(timeout=35000)
-                print(p.locator(".count-note").inner_text())
-                assert "0:00.06" in p.locator(".count-note").inner_text()
-                p.locator("#count-confirm").click()
-                p.wait_for_function(
-                    "['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",
-                    timeout=40000,
-                )
-                print(p.locator(".clip-count").inner_text())
-                assert p.locator("#count-apply").inner_text(timeout=1000) == "采用 3 次"
-                marks = p.locator(".count-times button").all_inner_texts()
-                assert len(marks) == 3
-                for mark, target in zip(marks, (4.7, 7.7, 10.7)):
-                    assert abs(float(mark.rsplit(":", 1)[-1]) - target) <= 0.3, mark
+                review(p, "sample", 66, (4.7, 7.7, 10.7))
+                for name, start, expected in (
+                    ("session", 107, (5, 8, 11)),
+                    ("opening", 30, (4.65, 7.65)),
+                    ("unfinished", 110, (4.75,)),
+                ):
+                    p.close()
+                    p = new_page()
+                    review(p, name, start, expected)
                 b.close()
         finally:
             srv.shutdown()
