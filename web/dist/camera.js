@@ -184,7 +184,10 @@ const FitnessCamera = (() => {
     const savedText = failed?'这次没有录到视频。请重新试录，或用系统相机拍好后从相册导入。':separate ? lastVideo.message : '';
     if (receipt.textContent !== savedText) receipt.textContent = savedText;
     if (relevant && !recording && !stream && lastVideo.message && !hint) message = lastVideo.message;
-    if (recording) message = '正在录像，完成这组训练后点击结束录像。';
+    if (recording) {
+      const cue=exercise?.name==='俯卧撑'?'撑起':exercise?.name?.includes('深蹲')?'站稳':'回到起始位置';
+      message='正在录像。最后一次'+cue+'后，等 1 秒再结束录像。';
+    }
     if (lost) message='原训练已结束或已切换，也可能暂时无法读取。取景已停止。'+
       (hint && !stream && !recording ? hint : '请返回训练页重新进入拍摄。');
     const status=el('camera-status');

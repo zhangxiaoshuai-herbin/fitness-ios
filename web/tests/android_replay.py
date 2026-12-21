@@ -20,7 +20,7 @@ class Files(SimpleHTTPRequestHandler):
     def translate_path(self, path):
         if path == "/sample.webm":
             return str(ROOT / "Tests/Fixtures/squat-recorded.webm")
-        if path in ("/session.webm", "/opening.webm", "/unfinished.webm"):
+        if path in ("/session.webm", "/opening.webm", "/unfinished.webm", "/terminal.webm", "/one-top.webm"):
             return str(ROOT / "android/app/src/androidTest/assets" / ("squat-" + path[1:]))
         return super().translate_path(path)
 
@@ -55,12 +55,12 @@ def review(p, name, start, expected):
     )
     print(p.locator(".clip-count").inner_text())
     assert not p.locator("#count-break").count()
-    if name == "unfinished":
+    if name in ("unfinished", "one-top"):
         assert not p.locator("#count-apply").count()
         assert "未计入" in p.locator(".count-note").inner_text()
         p.locator("#count-pending").click(timeout=3000)
         p.wait_for_function(
-            "Array.from(document.querySelectorAll('video')).some(v=>v.paused && v.currentTime>6 && v.currentTime<7.42)",
+            "Array.from(document.querySelectorAll('video')).some(v=>v.paused && Math.abs(v.currentTime-"+("7.98" if name == "one-top" else "6.71")+")<.71)",
             timeout=5000,
         )
     else:
@@ -135,6 +135,8 @@ def check():
                     ("session", 107, (5, 8, 11)),
                     ("opening", 30, (4.65, 7.65)),
                     ("unfinished", 110, (4.75,)),
+                    ("terminal", 120, (4.74, 7.86)),
+                    ("one-top", 110, (5.48,)),
                 ):
                     p.close()
                     p = new_page()

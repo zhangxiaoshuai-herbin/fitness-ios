@@ -3,6 +3,7 @@ set -euo pipefail
 mkdir -p android/results
 suite="${1:-all}"
 case "$suite" in
+  endings) methods=(terminalReplay oneTopReplay) ;;
   saved) methods=(sessionReplay openingReplay unfinishedReplay) ;;
   replay) methods=(recordedReplay) ;;
   sets) methods=(consecutiveSets) ;;
@@ -10,7 +11,7 @@ case "$suite" in
   single) methods=(scopedOrigin offlineReport) ;;
   pushup|pushup14) methods=(pushup) ;;
   multi) methods=(parallelLanes crossing) ;;
-  all) methods=(scopedOrigin offlineReport pushup parallelLanes crossing recordedReport rackCalibration consecutiveSets recordedReplay sessionReplay openingReplay unfinishedReplay) ;;
+  all) methods=(scopedOrigin offlineReport pushup parallelLanes crossing recordedReport rackCalibration consecutiveSets recordedReplay sessionReplay openingReplay unfinishedReplay terminalReplay oneTopReplay) ;;
   *) exit 2 ;;
 esac
 adb install android/app/build/outputs/apk/debug/app-debug.apk
@@ -38,7 +39,7 @@ function collect_screens() {
   if [[ "$suite" == capture || "$suite" == sets || "$suite" == all ]] && adb shell run-as cn.fitcalendar.training test -f files/fixture.webm; then
     adb exec-out run-as cn.fitcalendar.training cat files/fixture.webm >android/results/fixture.webm
   fi
-  for step in rackReady rackBlocked replay session opening unfinished home camera photo confirm count report fallback crossing lanes left right pushup recording finish recordPick recordCount recordReport setsSaved setsStart setsNext setsReport setsEdit; do
+  for step in rackReady rackBlocked replay session opening unfinished terminal oneTop home camera photo confirm count report fallback crossing lanes left right pushup recording finish recordPick recordCount recordReport setsSaved setsStart setsNext setsReport setsEdit; do
     if [[ ! -s "android/results/$step.png" ]] && adb shell run-as cn.fitcalendar.training test -f "files/$step.png"; then
       adb exec-out run-as cn.fitcalendar.training cat "files/$step.png" >"android/results/$step.png"
     fi

@@ -81,7 +81,8 @@ public class OfflineTrainingTest {
             case "squat-recorded": return 66;
             case "squat-session": return 107;
             case "squat-opening": return 30;
-            case "squat-unfinished": return 110;
+            case "squat-unfinished": case "squat-one-top": return 110;
+            case "squat-terminal": return 120;
             default: return 0;
         }
     }
@@ -153,17 +154,20 @@ public class OfflineTrainingTest {
                     case "session" -> "[5,8,11]";
                     case "opening" -> "[4.65,7.65]";
                     case "unfinished" -> "[4.75]";
+                    case "oneTop" -> "[5.48]";
+                    case "terminal" -> "[4.74,7.87]";
                     default -> "[4.7,7.7,10.7]";
                 };
                 assertEquals("Expected full replay and correct return times for "+tag,"true",
                     js("!document.querySelector('#count-break') && "+marks+".length==="+expected+".length && "
                       +marks+".every((t,i)=>Math.abs(t-"+expected+"[i])<=.32)"));
-                if ("unfinished".equals(tag)) {
+                if ("unfinished".equals(tag) || "oneTop".equals(tag)) {
                     assertEquals("true",js("!document.querySelector('#count-apply') && document.querySelector('.clip-count').innerText.includes('未计入')"));
                     tap("#count-pending");
-                    waitFor("Array.from(document.querySelectorAll('video')).some(v=>v.paused && v.currentTime>6 && v.currentTime<7.42)",5);
+                    String target="oneTop".equals(tag)?"7.98":"6.71";
+                    waitFor("Array.from(document.querySelectorAll('video')).some(v=>v.paused && Math.abs(v.currentTime-"+target+")<.71)",5);
                 } else {
-                    assertEquals("opening".equals(tag)?"\"采用 2 次\"":"\"采用 3 次\"", js("document.querySelector('#count-apply')?.textContent"));
+                    assertEquals(("opening".equals(tag) || "terminal".equals(tag))?"\"采用 2 次\"":"\"采用 3 次\"", js("document.querySelector('#count-apply')?.textContent"));
                 }
             } else {
                 assertEquals("\"采用 3 次\"", js("document.querySelector('#count-apply')?.textContent"));
@@ -374,7 +378,10 @@ public class OfflineTrainingTest {
             waitFor("!document.querySelector('#camera-stop').hidden",8);
             SystemClock.sleep(1600);
             js("performSet("+(i==0?"6.72":"Infinity")+").catch(e=>window.testError=e.message)");
+            waitFor("document.querySelector('#camera-status').textContent.includes('等 1 秒')",5);
             waitFor("window.finishedSet",30);
+            // The test camera already stayed live for 400 ms after the lift.
+            SystemClock.sleep(600);
             tap("#camera-stop");
             waitFor("document.querySelector('#camera-saved').innerText.includes('"+(i==0?"已保存到本次训练":"本次已存 2 段")+"')",20);
         }
@@ -528,6 +535,14 @@ public class OfflineTrainingTest {
         openPage();
         extraReview("squat-opening","徒手深蹲","opening");
     }
+    @Test public void terminalReplay() throws Exception {
+        extraReview("squat-terminal","徒手深蹲","terminal");
+    }
+
+    @Test public void oneTopReplay() throws Exception {
+        extraReview("squat-one-top","徒手深蹲","oneTop");
+    }
+
     @Test public void unfinishedReplay() throws Exception {
         openPage();
         extraReview("squat-unfinished","徒手深蹲","unfinished");

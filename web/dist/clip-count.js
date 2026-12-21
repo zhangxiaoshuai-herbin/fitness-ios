@@ -215,7 +215,7 @@ const ClipCount=(()=>{
           const progress=element('progress');progress.max=end-from;progress.value=0;area.append(progress);
           await send('select',{index,kind:kinds.get(job.name)});
           job.readFrame=globalThis.trainingSequence?.(source,canvas,end,controller.signal,row.blob,from);
-          let stop='', pending;
+          let stop='', pending, last;
           const prefetch=t=>decode(t).catch(()=>null);
           for(let k=1;from+k/8<end-.002;k++){
             const t=from+k/8;
@@ -224,6 +224,7 @@ const ClipCount=(()=>{
             const image=pending?await pending:await decode(t);
             if(!image)throw Error('decode');
             if(!alive()){image.close();throw Error('cancelled');}
+            last=t;
             const answer=send('sample',{time:t,image});
             pending=t+1/8<end-.002?prefetch(t+1/8):null;
             let verdict;
@@ -234,7 +235,8 @@ const ClipCount=(()=>{
             }
             for(const dt of [1/24,2/24]){
               if(!verdict.retry || t+dt>=end-.002)break;
-              verdict=await snapshot(t+dt,'sample',dt===2/24);
+              last=t+dt;
+              verdict=await snapshot(last,'sample',dt===2/24);
             }
             if(!verdict.ok){
               stop=verdict.stop||'没能确认是同一个人，计数已停止。请回看中断处。';
@@ -243,7 +245,23 @@ const ClipCount=(()=>{
             progress.value=t-from;
             if(k===1 || k%4===0)note.textContent='正在看 '+clock(Math.round(t*1000))+' / '+clock(Math.round(end*1000));
           }
-          const data=await send('finish');
+          let data=await send('finish');
+          if(!stop && data.pendingBottom!=null && !range.read() && job.readFrame?.terminal){
+            const tail=await job.readFrame.terminal(last);
+            if(!alive()){tail?.image.close();throw Error('cancelled');}
+            if(tail){
+              // Reuse the selected person's tracker and both limb histories.
+              // A failed optional observation cannot erase earlier marks.
+              try {
+                if((await send('sample',tail)).ok){
+                  const confirmed=await send('finish');
+                  if(!confirmed.partial && confirmed.marks.length===data.marks.length+1 &&
+                      data.marks.every((v,i)=>confirmed.marks[i]===v) &&
+                      confirmed.cycles.at(-1).bottom===data.pendingBottom)data=confirmed;
+                }
+              }catch{check();}
+            }
+          }
           check();result(job,data,stop);
         }catch{fail();}
       }
