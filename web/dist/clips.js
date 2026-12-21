@@ -311,21 +311,35 @@ const FitnessClips=(()=>{
       const linkedCount=rows.filter(row=>review.linked(row.id)).length;
       section.append(element('small','本机保留 '+rows.length+' 段 · 已计入 '+linkedCount+' 段','muted'));
     }
+    // The profile library stays newest-first. A report follows the order
+    // in which clips were saved, even when reviewed in reverse.
+    rows.sort((a,b)=>review?a.time-b.time:b.time-a.time);
+    const sequence=review && rows.length>1;
+    const order=rows.map(row=>row.id);
+    const index=sequence?element('div',null,'clip-series'):null;
+    if(index){
+      index.setAttribute('role','group');
+      index.setAttribute('aria-label','按保存顺序查看录像');
+      section.append(index);
+    }
+    const request=review?.request;
+    if(review)delete review.request;
     let directReview;
-    for(const row of rows.sort((a,b)=>b.time-a.time)) {
+    for(const [i,row] of rows.entries()) {
       const group=element('div',null,review?'vspace clip-detail':'vspace');
       const stamp=new Date(row.time).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
-      const title=element('strong',(row.label||'训练录像')+' · '+stamp);
+      const part='第 '+(i+1)+' 段';
+      const title=element('strong',(sequence?part+' · ':'')+(row.label||'训练录像')+' · '+stamp);
       const url=URL.createObjectURL(row.blob);urls.push(url);
       const actions=element('div',null,'actions');
       const play=element('button','回看',review?'button primary compact':'button quiet compact');
       play.type='button';
       play.onclick=()=>{
-        openDialog('回看训练录像','');
+        openDialog(sequence?'回看训练录像 · '+part:'回看训练录像','');
         const video=element('video');video.src=url;video.controls=true;video.playsInline=true;
         video.style.cssText='width:100%;max-height:65vh;background:#000';
         dialog.append(video,playbackTools(video));
-        if(review) review.open(row,video);
+        if(review)review.open(row,video,order);
         openingReview(row,video);
         dialog.addEventListener('close',()=>{video.pause();video.removeAttribute('src');video.load();},{once:true});
       };
@@ -350,14 +364,29 @@ const FitnessClips=(()=>{
       actions.append(play,download,remove);group.append(title);
       if(row.imported)group.append(element('small','外部录像 · 未校准机位','muted'));
       const linked=review?.linked(row.id);
+      if(index){
+        const jump=element('button',null,linked?'checked':'');
+        jump.type='button';
+        const result=linked?linked.amount+' 次'+(linked.kg!=null?' · '+linked.kg+' kg':''):'待核对';
+        jump.append(element('span',part),element('b',result));
+        jump.setAttribute('aria-label',part+' '+(linked?.name||row.label||'训练录像')+' '+result);
+        group.tabIndex=-1;
+        jump.onclick=()=>{
+          group.focus({preventScroll:true});
+          group.scrollIntoView({block:'start'});
+        };
+        index.append(jump);
+      }
+      const requested=request?.clip===row.id && row.owner===owner && !linked;
+      if(requested && request.continueReview)directReview=play;
       if(linked)group.append(element('small','已计入 · '+linked.name+' '+linked.amount+' 次','clip-linked'));
       else if(review)group.append(element('small','回看后可核对次数并记组','muted'));
       if(review && ClipCount.supports(linked?.name||row.label) && !linked?.motionReview){
         const analyze=element('button','分析动作','button quiet compact');
         analyze.type='button';analyze.onclick=()=>{play.click();dialog.querySelector('#count-start')?.click();};
         actions.insertBefore(analyze,download);
-        if(review.openClip===row.id && rows.length===1 && row.owner===owner &&
-           row.subjectHint && !row.imported && !linked)directReview=analyze;
+        if(requested && (request.continueReview ||
+           (rows.length===1 && row.subjectHint && !row.imported)))directReview=analyze;
       }
       if(linked?.motionReview)ClipCount.summary(group,linked,play);
       const timing=intervalPanel(linked,url);

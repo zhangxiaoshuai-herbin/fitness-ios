@@ -7,7 +7,7 @@ from playwright.sync_api import sync_playwright, expect
 import os
 
 
-def run(browser,origin):
+def start_locked(browser,origin):
     page=browser.new_page(viewport={'width':402,'height':874}, is_mobile=True)
     page.set_default_timeout(12000)
     q=page.locator
@@ -31,6 +31,12 @@ def run(browser,origin):
     expect(q('#training-photo')).to_have_attribute('data-mode','confirm',timeout=40000)
     q('#photo-action').click()
     expect(q('#training-photo')).to_have_attribute('data-matched','yes')
+    return page, errors
+
+
+def run(browser,origin):
+    page,errors=start_locked(browser,origin)
+    q=page.locator
     q('#camera-confirm').check()
     q('#camera-record').click()
     q('#camera-stop').wait_for()

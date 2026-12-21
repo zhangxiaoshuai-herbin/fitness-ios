@@ -143,7 +143,9 @@ const ClipCount=(()=>{
         if(movement.value!==job.name || !apply(review)){
           adopt.disabled=true;note.textContent='已保留原标记，请手动核对。';return;
         }
-        reset('已填入 '+n+' 次和回位时间。核对组别后点保存。');
+        reset('核对动作和组别后保存。');
+        title.textContent='已采用 '+n+' 次';
+        start.textContent='重新分析';
         form.scrollIntoView({block:'nearest'});
       });
       area.append(adopt);

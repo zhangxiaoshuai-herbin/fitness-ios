@@ -4,7 +4,7 @@
   const {Input,MP4,BlobSource,VideoSampleSink}=await import(new URL('/media-decode.mjs',location.origin).href);
   const input=new Input({formats:[MP4],source:new BlobSource(movie)});
   const track=await input.getPrimaryVideoTrack();
-  const iterator=new VideoSampleSink(track).samples();
+  let iterator=new VideoSampleSink(track).samples();
   const first=(await iterator.next()).value;
   let picture=first.toVideoFrame();
   first.close();
@@ -74,9 +74,19 @@
     }
     window.probed=true;
   };
-  window.performSet=async()=>{
+  window.rewindSet=async()=>{
+    window.finishedSet=false;
+    iterator=new VideoSampleSink(track).samples();
+    const frame=(await iterator.next()).value;
+    picture.close();
+    picture=frame.toVideoFrame();
+    frame.close();
+    window.rewound=true;
+  };
+  window.performSet=async(until=Infinity)=>{
     const began=performance.now();
     for await(const sample of iterator){
+      if(sample.timestamp>until){sample.close();break;}
       await new Promise(r=>setTimeout(r,Math.max(0,began+1000*sample.timestamp-performance.now())));
       picture.close();
       picture=sample.toVideoFrame();

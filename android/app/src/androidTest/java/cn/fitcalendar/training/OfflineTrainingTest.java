@@ -272,7 +272,7 @@ public class OfflineTrainingTest {
         js("document.querySelector('dialog[open]').close()");
         assertEquals("3",js("JSON.parse(localStorage.getItem(storageKey)).logs[0].total"));
     }
-    @Test public void recordedReport() throws Exception {
+    void startLockedCamera() throws Exception {
         openPage();
         js("FitnessWorkout.start('自由训练','徒手深蹲')");
         waitFor("document.querySelector('#workout-camera')", 12);
@@ -291,6 +291,78 @@ public class OfflineTrainingTest {
         waitFor("document.querySelector('#training-photo')?.dataset.mode==='confirm'", 45);
         tap("#photo-action");
         waitFor("document.querySelector('#training-photo')?.dataset.matched==='yes'", 25);
+    }
+    @Test public void consecutiveSets() throws Exception {
+        startLockedCamera();
+        // One reference photo and one camera session. Use separate encoder
+        // starts and different amounts so swapping the clips is detectable.
+        for (int i=0;i<2;i++) {
+            if (i==1) {
+                js("rewindSet().catch(e=>window.testError=e.message)");
+                waitFor("window.rewound",12);
+                assertEquals("\"录下一组\"",js("document.querySelector('#camera-record').textContent"));
+                waitFor("['yes','check'].includes(document.querySelector('#training-photo').dataset.matched)",20);
+                if ("false".equals(js("document.querySelector('#photo-verify').hidden"))) tap("#photo-verify");
+            }
+            waitFor("document.querySelector('#training-photo')?.dataset.matched==='yes'",20);
+            tap("#camera-confirm");
+            tap("#camera-record");
+            waitFor("!document.querySelector('#camera-stop').hidden",8);
+            SystemClock.sleep(1600);
+            js("performSet("+(i==0?"6.72":"Infinity")+").catch(e=>window.testError=e.message)");
+            waitFor("window.finishedSet",30);
+            tap("#camera-stop");
+            waitFor("document.querySelector('#camera-saved').innerText.includes('"+(i==0?"已保存到本次训练":"本次已存 2 段")+"')",20);
+        }
+        js("document.querySelector('#camera-saved').scrollIntoView({block:'nearest'})");
+        screenshot("setsSaved");
+        js("endCamera()");
+        tap("#camera-back");
+        waitFor("document.querySelectorAll('#workout-clip strong').length===2",15);
+        tap("#workout-video-only");
+        waitFor("document.querySelectorAll('.clip-series button').length===2",15);
+        assertEquals("false",js("!!document.querySelector('dialog[open]')"));
+        screenshot("setsStart");
+        js("Array.from(document.querySelectorAll('.clip-detail')[1].querySelectorAll('button')).find(b=>b.innerText==='分析动作').click()");
+        String saved="JSON.parse(localStorage.getItem(storageKey)).logs[0]";
+        for (int i=2;i>0;i--) {
+            waitFor("document.querySelector('#dialog-title')?.innerText.includes('第 "+i+" 段')",10);
+            waitFor("document.querySelector('#count-confirm')?.disabled===false",60);
+            assertEquals("true",js("document.querySelector('.count-note').innerText.includes('按开录位置预选')"));
+            assertEquals("\"\"",js("document.querySelector('dialog [name=reps]').value"));
+            tap("#count-confirm");
+            waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",150);
+            android.util.Log.i("TestRunner","set "+i+" "+js("document.querySelector('.clip-count').innerText"));
+            assertEquals("\"采用 "+(i+1)+" 次\"",js("document.querySelector('#count-apply')?.textContent"));
+            assertEquals(Integer.toString(2-i),js(saved+".sets"));
+            tap("#count-apply");
+            if(i==2){
+                assertEquals("false",js("document.querySelector('#review-next').checked"));
+                tap("#review-next");
+                js("document.querySelector('.clip-verification button[type=submit]').scrollIntoView({block:'end'})");
+                screenshot("setsNext");
+            }
+            tap(".clip-verification button[type=submit]");
+        }
+        waitFor("document.querySelectorAll('.motion-summary').length===2",15);
+        js("location.reload()");
+        SystemClock.sleep(1600);
+        waitFor("document.querySelectorAll('.clip-series .checked').length===2",25);
+        assertEquals("[2,5,2,2,3,2]",js("((r)=>[r.sets,r.total,r.capturedClips,...r.entries.map(e=>e.amount),new Set(r.entries.map(e=>e.videoClipID)).size])("+saved+")"));
+        assertEquals("false",js("!!document.querySelector('dialog[open]')"));
+        screenshot("setsReport");
+        js("window.firstSet=JSON.stringify("+saved+".entries[0]);"
+            +"document.querySelectorAll('.clip-detail')[1].querySelector('.actions .primary').click()");
+        waitFor("document.querySelector('dialog [name=reps]')?.value==='3'",10);
+        js("const reps=document.querySelector('dialog [name=reps]');reps.value='4';reps.dispatchEvent(new Event('input'))");
+        tap(".clip-verification button[type=submit]");
+        waitFor("document.querySelectorAll('.motion-summary').length===1 && !document.querySelector('dialog[open]')",12);
+        assertEquals("true",js("((r)=>r.sets===2 && r.total===6 && JSON.stringify(r.entries[0])===firstSet && !r.entries[1].motionReview)("+saved+")"));
+        js("document.querySelector('.clip-series').scrollIntoView({block:'center'})");
+        screenshot("setsEdit");
+    }
+    @Test public void recordedReport() throws Exception {
+        startLockedCamera();
         tap("#camera-confirm");
         waitFor("document.querySelector('#training-photo')?.dataset.matched==='yes'", 10);
         tap("#camera-record");

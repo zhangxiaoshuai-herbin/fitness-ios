@@ -1,0 +1,112 @@
+"""One live camera, two actual MediaRecorder clips, review in reverse order."""
+from functools import partial
+from http.server import ThreadingHTTPServer
+from threading import Thread
+from pathlib import Path
+import os
+
+from playwright.sync_api import sync_playwright, expect
+from training_photo import Files, ROOT, model_files
+from photo_to_report import start_locked
+from recording_subject import ROWS
+
+
+def check(browser, origin):
+    page,errors=start_locked(browser,origin)
+    q=page.locator
+    def click(label):
+        page.get_by_role('button',name=label,exact=True).click()
+    def log():
+        return page.evaluate('JSON.parse(localStorage.getItem(storageKey)).logs[0]')
+    def shot(stage):
+        if folder:=os.environ.get('FITNESS_MULTI_SCREENSHOTS'):
+            page.screenshot(path=str(Path(folder)/(stage+'.png')))
+    owner=page.evaluate("FitnessWorkout.id()")
+    for index in range(2):
+        if index:
+            page.evaluate("fixture.currentTime=0")
+            expect(q('#camera-record')).to_have_text('录下一组')
+            page.wait_for_function("['yes','check'].includes(document.querySelector('#training-photo').dataset.matched)")
+            if q('#photo-verify').is_visible():
+                q('#photo-verify').click()
+            expect(q('#training-photo')).to_have_attribute('data-matched','yes')
+        q('#camera-confirm').check()
+        q('#camera-record').click()
+        q('#camera-stop').wait_for()
+        page.wait_for_timeout(650)
+        page.evaluate("fixture.play()")
+        if not index:
+            page.wait_for_function("fixture.currentTime >= 6.72")
+            page.evaluate('fixture.pause()')
+        else:
+            page.wait_for_function('fixture.ended')
+        q('#camera-stop').click()
+        page.wait_for_function('n=>FitnessClips.count(FitnessWorkout.id()).then(x=>x===n)',arg=index+1)
+    expect(q('#camera-saved')).to_contain_text('本次已存 2 段')
+    clips=page.evaluate(ROWS)
+    assert len(clips)==2 and all(c['owner']==owner and c.get('subjectHint') and c['size']>0 for c in clips),clips
+    q('#camera-back').click()
+    expect(q('.workout-actions button:visible')).to_have_count(2)
+    q('#workout-video-only').click()
+    expect(q('.clip-detail')).to_have_count(2)
+    assert not page.evaluate("id=>TrainingPhoto.hasReference(id)",owner)
+    assert log()['sets']==0
+    expect(q('dialog[open]')).to_have_count(0)
+    shot('start')
+    q('.clip-detail').nth(1).get_by_role('button',name='分析动作').click()
+    for i in [1,0]:
+        expect(q('#dialog-title')).to_contain_text(f'第 {i+1} 段')
+        expect(q('#count-confirm')).to_be_enabled(timeout=35000)
+        expect(q('.count-note')).to_contain_text('开录位置预选')
+        expect(q('dialog [name=reps]')).to_have_value('')
+        expect(q('dialog [name=kg]')).to_have_value('')
+        q('#count-confirm').click()
+        page.wait_for_function("['idle','done'].includes(document.querySelector('.clip-count').dataset.state)",timeout=55000)
+        print('clip',i+1,q('.clip-count').inner_text(),flush=True)
+        expect(q('#count-apply')).to_have_text(f'采用 {i+2} 次')
+        q('#count-apply').click()
+        q('dialog [name=kg]').fill(str(10+i*5))
+        assert log()['sets']==1-i
+        if i:
+            expect(q('#review-next')).not_to_be_checked()
+            q('#review-next').check()
+            shot('onward')
+        else:
+            expect(q('#review-next')).to_have_count(0)
+        click('保存并计入训练')
+    expect(q('.clip-series .checked')).to_have_count(2)
+    page.reload()
+    expect(q('.motion-summary')).to_have_count(2)
+    expect(q('dialog[open]')).to_have_count(0)
+    for width in [320,402]:
+        page.set_viewport_size({'width':width,'height':874})
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        shot('report'+str(width))
+    saved=log()
+    assert (saved['sets'],saved['total'])==(2,5)
+    assert [e['videoClipID'] for e in saved['entries']]==[c['id'] for c in clips]
+    assert [(e['amount'],e['kg']) for e in saved['entries']]==[(2,10),(3,15)]
+    q('.clip-series button').nth(1).click()
+    q('.clip-detail').nth(1).get_by_role('button',name='回看',exact=True).click()
+    expect(q('dialog [name=reps]')).to_have_value('3')
+    q('dialog [name=reps]').fill('4')
+    click('更新已关联的一组')
+    expect(q('.motion-summary')).to_have_count(1)
+    assert log()['entries'][0]==saved['entries'][0] and log()['sets']==2 and log()['total']==6
+    assert not errors, errors
+    print('PASS one photo, 2 + 3, reverse review, reload, isolated correction')
+    page.close()
+
+
+if __name__=='__main__':
+    Files.models=model_files()
+    with ThreadingHTTPServer(('127.0.0.1',0),partial(Files,directory=str(ROOT/'dist'))) as server:
+        Thread(target=server.serve_forever,daemon=True).start()
+        try:
+            with sync_playwright() as pw:
+                browser=pw.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_CHROMIUM_EXECUTABLE'),
+                    args=['--autoplay-policy=no-user-gesture-required','--enable-unsafe-swiftshader'])
+                check(browser,f'http://127.0.0.1:{server.server_port}/')
+                browser.close()
+        finally:
+            server.shutdown()

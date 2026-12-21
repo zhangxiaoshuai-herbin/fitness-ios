@@ -171,6 +171,7 @@ const FitnessCamera = (() => {
       lastVideo.source === (history.state?.fitnessStationLink ?? null);
     // Keep the save receipt visible without hiding live framing instructions.
     const receipt = el('camera-saved');
+    capture.textContent=relevant && lastVideo.id && lastVideo.owner?'录下一组':'开始录像';
     const separate = relevant && !recording && (!!stream || lost) && !!lastVideo.message;
     const failed=stream && failedInput===stream && !recording;
     receipt.hidden = !separate && !failed;
@@ -398,6 +399,12 @@ const FitnessCamera = (() => {
               recordingOwner?'已录部分保存在「我的」本机录像库，未关联训练。':'录像已保存到「我的」本机录像库。');
             window.dispatchEvent(new Event('fitness-clip-ready'));
             if (openPage()) controls();
+            if(savedOwner)FitnessClips.count(savedOwner).then(n=>{
+              if(lastVideo===local && n>1){
+                local.message+=' 本次已存 '+n+' 段。';
+                if(openPage())controls();
+              }
+            }).catch(()=>{});
           }).catch(()=>{
             local.message='浏览器无法保存录像，请在关闭页面前下载。';
             if (openPage()) controls();

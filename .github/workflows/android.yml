@@ -2,7 +2,7 @@ name: 安卓安装包与离线训练测试
 on:
   workflow_dispatch:
   push:
-    branches: [ci/android-v1, ci/android-speed-v75, ci/android-tracking-v76, ci/android-decode-v77, ci/android-capture-v78]
+    branches: [ci/android-v1, ci/android-speed-v75, ci/android-tracking-v76, ci/android-decode-v77, ci/android-capture-v78, ci/android-sets-v79]
     paths: ['android/**', '.github/workflows/android.yml', 'web/dist/**', 'web/worker/pose-assets.mjs']
 permissions:
   contents: read
@@ -62,7 +62,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [capture, single, pushup, multi]
+        suite: [capture, single, pushup, multi, sets]
     steps:
       - uses: actions/checkout@v4
         with:

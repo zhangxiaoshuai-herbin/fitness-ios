@@ -490,6 +490,13 @@ body[data-screen="profile"] .profile-summary + .panel { margin-top: 14px; }
 .dose-row {display:flex;justify-content:space-between;gap:8px;align-items:baseline;padding:3px 0}
 
 .clip-verification { margin-top: 12px; }
+.clip-series { display:flex; gap:8px; overflow-x:auto; padding:5px 1px; scrollbar-width:thin; }
+.clip-series button { flex:1 0 78px; max-width:190px; display:grid; gap:3px; border:1px dashed #57594f; border-radius:13px; padding:9px 12px; text-align:left; background:transparent; color:var(--ink); font-size:15px; }
+.clip-series span { color:var(--muted); font-size:14px; }
+.clip-series .checked { background:#293120; border:1px solid #465337; color:var(--lime); }
+.clip-detail[tabindex] { scroll-margin-top:60px; }
+.clip-verification label.review-next { display:flex; align-items:center; gap:10px; min-height:44px; color:var(--ink); font-size:15px; }
+.clip-verification .review-next input { width:21px; height:21px; min-height:0; padding:0; flex:none; accent-color:var(--lime); }
 .clip-verification label, .clip-verification select, .clip-verification .two > * { min-width: 0; max-width: 100%; }
 .clip-verification [role=status] { color: var(--coral); }
 .clip-linked { color: var(--lime); font-weight: 650; }

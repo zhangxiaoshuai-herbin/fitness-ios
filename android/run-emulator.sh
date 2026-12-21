@@ -2,11 +2,12 @@
 set -euo pipefail
 mkdir -p android/results
 case "${1:-all}" in
+  sets) methods=(consecutiveSets) ;;
   capture) methods=(recordedReport) ;;
   single) methods=(scopedOrigin offlineReport) ;;
   pushup) methods=(pushup) ;;
   multi) methods=(parallelLanes crossing) ;;
-  all) methods=(scopedOrigin offlineReport pushup parallelLanes crossing recordedReport) ;;
+  all) methods=(scopedOrigin offlineReport pushup parallelLanes crossing recordedReport consecutiveSets) ;;
   *) exit 2 ;;
 esac
 adb install android/app/build/outputs/apk/debug/app-debug.apk
@@ -30,7 +31,7 @@ adb logcat -c
 adb logcat -s TestRunner chromium AndroidRuntime TrainingPose >>android/results/log.txt &
 logger_pid=$!
 function collect_screens() {
-  for step in home camera photo confirm count report fallback crossing lanes left right pushup recording finish recordPick recordCount recordReport; do
+  for step in home camera photo confirm count report fallback crossing lanes left right pushup recording finish recordPick recordCount recordReport setsSaved setsStart setsNext setsReport setsEdit; do
     if [[ ! -s "android/results/$step.png" ]] && adb shell run-as cn.fitcalendar.training test -f "files/$step.png"; then
       adb exec-out run-as cn.fitcalendar.training cat "files/$step.png" >"android/results/$step.png"
     fi
