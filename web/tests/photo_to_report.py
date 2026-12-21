@@ -40,9 +40,10 @@ def run(browser,origin):
     q('#camera-stop').click()
     expect(q('#camera-saved')).to_contain_text('已保存到本次训练')
     q('#camera-back').click()
+    expect(q('#workout-video-only')).to_have_text('完成训练并分析')
+    expect(q('.workout-actions button:visible')).to_have_count(2)
     q('#workout-video-only').click()
     q('.result-page').wait_for()
-    page.get_by_role('button',name='分析动作',exact=True).click()
     q('#count-confirm').wait_for(timeout=35000)
     print(q('.count-note').inner_text())
     expect(q('.count-note')).to_contain_text('按开录位置预选')
@@ -57,6 +58,7 @@ def run(browser,origin):
     expect(q('.motion-summary')).to_be_visible()
     page.reload()
     expect(q('.motion-summary')).to_be_visible()
+    expect(q('dialog[open]')).to_have_count(0)
     assert page.evaluate('JSON.parse(localStorage.getItem(storageKey)).logs[0].total')==3
     print('PASS capture, opening suggestion, report, explicit adoption and reload')
 

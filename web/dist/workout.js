@@ -374,6 +374,9 @@ const FitnessWorkout = (() => {
     }
   }
 
+  // Only the immediately following report can consume this request. Never
+  // store it in history or localStorage, or reopen it on reload.
+  let nextReview=null;
   function mount() {
     const form=document.querySelector('#workout-entry');
     if (!form || !current()) return;
@@ -395,9 +398,19 @@ const FitnessWorkout = (() => {
     function manualEntries(){
       return !!draft?.entries.some(e=>Number(e.sets)>0 && !e.untouched);
     }
+    function singleReview(){
+      const clip=FitnessCamera.videoFor(draft?.id);
+      return clipCount===1 && clip?.reviewable && !manualEntries() &&
+        !draft.entries.some(entry=>entry.pendingSet) ? clip.id : null;
+    }
     function updateVideoFinish(){
       videoFinish.hidden=!clipCount || manualEntries();
       videoFinish.disabled=finishing || videoFinish.hidden;
+      const direct=!!singleReview();
+      videoFinish.textContent=finishing?'正在确认录像…':direct?'完成训练并分析':'仅用录像完成';
+      videoFinish.classList.toggle('primary',direct);
+      videoFinish.classList.toggle('quiet',!direct);
+      form.querySelector('.workout-actions [type=submit]').hidden=direct;
     }
     function refreshClips(){
       const id=current()?.id;
@@ -598,10 +611,10 @@ const FitnessWorkout = (() => {
       }
       if(videoOnly && manualEntries())return;
       const id=draft.id, snapshot=draftSnapshot, finish=new Date();
+      const requested=videoOnly && singleReview();
       let savedClips=clipCount;
       if(videoOnly){
         finishing=true;
-        videoFinish.textContent='正在确认录像…';
         updateVideoFinish();
         try {savedClips=await countClips(id);}
         catch {
@@ -609,7 +622,6 @@ const FitnessWorkout = (() => {
           return;
         } finally {
           finishing=false;
-          videoFinish.textContent='仅用录像完成';
           updateVideoFinish();
         }
       }
@@ -648,6 +660,8 @@ const FitnessWorkout = (() => {
         const rotation=advance ? (data.rotation+1)%3 : data.rotation;
         if (!persist({...data,logs:[log,...data.logs],rotation})) return;
       }
+      nextReview=!savedLog && requested && savedClips===1 && requested===singleReview()
+        ? {owner:id,clip:requested} : null;
       draft=null;
       save(draftKey,null);
       showResult(savedLog || log,'today',true);
@@ -1469,8 +1483,13 @@ const FitnessWorkout = (() => {
   function mountClips() {
     const region=document.getElementById('workout-clip');
     const id=page()==='workout'?current()?.id:selectedResult?.id;
-    if (region && id) FitnessClips.mount(region,id,clipLink(id),
-      page()==='result' && data.logs.includes(selectedResult)?videoReview(selectedResult):null);
+    const request=nextReview;
+    nextReview=null;
+    if (region && id) {
+      const review=page()==='result' && data.logs.includes(selectedResult)?videoReview(selectedResult):null;
+      if(review && request?.owner===id)review.openClip=request.clip;
+      FitnessClips.mount(region,id,clipLink(id),review);
+    }
   }
   window.addEventListener('fitness-clip-ready',()=>{
     if (page()==='profile') FitnessClips.mount(document.getElementById('all-local-clips'),null);

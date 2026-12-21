@@ -2,7 +2,7 @@ name: 安卓安装包与离线训练测试
 on:
   workflow_dispatch:
   push:
-    branches: [ci/android-v1, ci/android-speed-v75, ci/android-tracking-v76, ci/android-decode-v77]
+    branches: [ci/android-v1, ci/android-speed-v75, ci/android-tracking-v76, ci/android-decode-v77, ci/android-capture-v78]
     paths: ['android/**', '.github/workflows/android.yml', 'web/dist/**', 'web/worker/pose-assets.mjs']
 permissions:
   contents: read
@@ -52,6 +52,18 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: 模拟摄像头录制、核对与保存报告
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 3072M
+          cores: 2
+          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -noaudio -no-boot-anim -camera-back emulated
+          disable-animations: true
+          script: bash android/run-emulator.sh capture
       - name: 单人断网测试与同机解码对照
         uses: reactivecircus/android-emulator-runner@v2
         with:

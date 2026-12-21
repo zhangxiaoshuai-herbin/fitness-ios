@@ -272,6 +272,65 @@ public class OfflineTrainingTest {
         js("document.querySelector('dialog[open]').close()");
         assertEquals("3",js("JSON.parse(localStorage.getItem(storageKey)).logs[0].total"));
     }
+    @Test public void recordedReport() throws Exception {
+        openPage();
+        js("FitnessWorkout.start('自由训练','徒手深蹲')");
+        waitFor("document.querySelector('#workout-camera')", 12);
+        tap("#workout-camera");
+        loadMovie("squat-observed");
+        try (BufferedReader file = new BufferedReader(new InputStreamReader(
+                test.getContext().getAssets().open("record-camera.js"), "UTF-8"))) {
+            StringBuilder script = new StringBuilder();
+            for (String line; (line=file.readLine())!=null;) script.append(line).append((char)10);
+            js(script.toString());
+        }
+        waitFor("window.performSet", 20);
+        tap("#camera-start");
+        waitFor("document.querySelector('#live').readyState>=2 && !document.querySelector('#training-photo').hidden", 20);
+        tap("#photo-action");
+        waitFor("document.querySelector('#training-photo')?.dataset.mode==='confirm'", 45);
+        tap("#photo-action");
+        waitFor("document.querySelector('#training-photo')?.dataset.matched==='yes'", 25);
+        tap("#camera-confirm");
+        tap("#camera-record");
+        waitFor("!document.querySelector('#camera-stop').hidden", 8);
+        screenshot("recording");
+        js("performSet().catch(e=>window.testError=e.message)");
+        waitFor("window.finishedSet", 30);
+        tap("#camera-stop");
+        waitFor("document.body.innerText.includes('录像已保存到本次训练')", 15);
+        js("endCamera()");
+        tap("#camera-back");
+        waitFor("document.querySelector('#workout-video-only')?.disabled===false", 12);
+        js("document.querySelector('#workout-video-only').scrollIntoView({block:'center'})");
+        screenshot("finish");
+        assertEquals("\"完成训练并分析\"",js("document.querySelector('#workout-video-only').textContent"));
+        tap("#workout-video-only");
+        waitFor("document.querySelector('#count-confirm')?.disabled===false", 50);
+        screenshot("recordPick");
+        assertEquals("true",js("document.querySelector('.count-note').innerText.includes('已按开录位置预选')"));
+        assertEquals("0",js("JSON.parse(localStorage.getItem(storageKey)).logs[0].sets"));
+        tap("#count-confirm");
+        waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)", 225);
+        js("document.querySelector('.clip-count').scrollIntoView({block:'center'})");
+        android.util.Log.i("TestRunner","recorded "+js("document.querySelector('.clip-count').innerText"));
+        screenshot("recordCount");
+        assertEquals("\"采用 3 次\"",js("document.querySelector('#count-apply')?.textContent"));
+        assertEquals("0",js("JSON.parse(localStorage.getItem(storageKey)).logs[0].sets"));
+        tap("#count-apply");
+        String commit="Array.from(document.querySelectorAll('button')).find(e=>e.textContent.trim()==='保存并计入训练')";
+        waitFor(commit, 10);
+        js(commit+".click()");
+        waitFor("document.querySelector('.motion-summary')", 15);
+        js("location.reload()");
+        SystemClock.sleep(1500);
+        waitFor("document.querySelector('.motion-summary')", 25);
+        assertEquals("false",js("!!document.querySelector('dialog[open]')"));
+        assertEquals("[1,3,1]",js("((r)=>[r.sets,r.total,r.capturedClips])(JSON.parse(localStorage.getItem(storageKey)).logs[0])"));
+        js("document.querySelector('.motion-summary').scrollIntoView({block:'center'})");
+        screenshot("recordReport");
+    }
+
     @Test public void parallelLanes() throws Exception {
         openPage();
         extraReview("squat-two-lanes","徒手深蹲","lanes");

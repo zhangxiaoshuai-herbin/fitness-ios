@@ -311,6 +311,7 @@ const FitnessClips=(()=>{
       const linkedCount=rows.filter(row=>review.linked(row.id)).length;
       section.append(element('small','本机保留 '+rows.length+' 段 · 已计入 '+linkedCount+' 段','muted'));
     }
+    let directReview;
     for(const row of rows.sort((a,b)=>b.time-a.time)) {
       const group=element('div',null,review?'vspace clip-detail':'vspace');
       const stamp=new Date(row.time).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
@@ -352,6 +353,8 @@ const FitnessClips=(()=>{
         const analyze=element('button','分析动作','button quiet compact');
         analyze.type='button';analyze.onclick=()=>{play.click();dialog.querySelector('#count-start')?.click();};
         actions.insertBefore(analyze,download);
+        if(review.openClip===row.id && rows.length===1 && row.owner===owner &&
+           row.subjectHint && !row.imported && !linked)directReview=analyze;
       }
       if(linked?.motionReview)ClipCount.summary(group,linked,play);
       const timing=intervalPanel(linked,url);
@@ -359,6 +362,7 @@ const FitnessClips=(()=>{
       group.append(actions);section.append(group);
     }
     region.append(section);
+    if(directReview && !dialog.open && !document.hidden)directReview.click();
   }
   function count(owner) {
     return transact('readonly',table=>table.index('owner').count(owner));
