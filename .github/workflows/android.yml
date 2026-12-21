@@ -91,7 +91,7 @@ jobs:
           profile: pixel_6
           ram-size: ${{ startsWith(matrix.suite, 'pushup') && '4096M' || '3072M' }}
           cores: 2
-          emulator-options: ${{ startsWith(matrix.suite, 'pushup') && '-no-window -gpu swiftshader -feature -Vulkan -noaudio -no-boot-anim -no-snapshot -camera-back none -camera-front none' || '-no-window -gpu swiftshader_indirect -feature -Vulkan -noaudio -no-boot-anim -camera-back emulated' }}
+          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -noaudio -no-boot-anim -no-snapshot -camera-back emulated
           disable-animations: true
           script: bash android/run-emulator.sh ${{ matrix.suite }}
       - name: 模拟器掉线时检查内存和进程异常

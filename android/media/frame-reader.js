@@ -64,7 +64,7 @@
         return null;
       } finally { sample.close(); }
     }
-    const read=async t=>{
+    const regular=async t=>{
       if(signal.aborted)return null;
       const delta=from+next/8-t;
       const retry=delta>.0001;
@@ -96,12 +96,14 @@
       slow??=legacy(video,canvas,end,signal);
       return slow?.(t)??null;
     };
-    // WebM from MediaRecorder can end with a real sample whose PTS
-    // equals the reported duration. A paused HTML seek cannot reach it.
-    // Only probe an unfinished return, never extend a selected range.
-    read.terminal=async last=>{
-      if(signal.aborted || end!==video.duration || !Number.isFinite(last) ||
-          end-last<.04 || end-last>.13 || !/^video\/webm(?:;|$)/i.test(blob.type))return null;
+    // When WebM ends exactly on a frame, HTML seeks can deliver the
+    // wrong picture for the previous grid point. Decode both pictures
+    // together. Only offer the terminal sample if its immediate neighbor
+    // actually supplied the final grid point, never after a retry.
+    let terminal;
+    const discard=()=>{terminal?.image.close();terminal=null;};
+    signal.addEventListener('abort',discard,{once:true});
+    async function pair(last){
       let local,expired=false,timer;
       const cancel=()=>{expired=true;local?.dispose();local=null;};
       const probe=async()=>{
@@ -113,46 +115,62 @@
         const tail=new VideoSampleSink(track);
         const prior=await tail.getSample(last+1/96);
         if(!prior)return null;
-        let final;
+        let final,before,after;
         try {
-          if(expired || !(Math.abs(prior.timestamp-last)<=.075))return null;
-          final=await tail.getSample(end);
+          if(expired || !(Math.abs(prior.timestamp-last)<=.055))return null;
+          final=await tail.getSample(end+.0004);
           if(expired || !final || !(Math.abs(final.timestamp-end)<.0005) ||
               !(Math.abs(prior.timestamp+prior.duration-final.timestamp)<.002) ||
               !(final.timestamp-prior.timestamp>=.04 && final.timestamp-prior.timestamp<=.21))return null;
-          // The fallback player may already have presented the last frame.
-          // Compare the actual analyzed pixels with both decoded samples.
           const {width:w,height:h}=canvas;
-          const pixels=()=>ctx.getImageData(0,0,w,h).data;
-          const seen=pixels();
           prior.draw(ctx,0,0,w,h);
-          const before=pixels();
+          const a=ctx.getImageData(0,0,w,h).data;
+          before=await createImageBitmap(canvas);
+          if(expired)return null;
           final.draw(ctx,0,0,w,h);
-          const after=pixels();
-          let changed=0,matched=0;
-          for(let i=1;i<seen.length;i+=4){
-            if(Math.abs(before[i]-after[i])<16)continue;
-            changed++;
-            if(Math.abs(seen[i]-before[i])<=6)matched++;
-          }
-          if(changed<Math.max(32,w*h*.0005) || matched<.8*changed)return null;
-          const image=await createImageBitmap(canvas);
-          if(!expired)return {time:final.timestamp,image};
-          image.close();
-          return null;
-        } finally {prior.close();final?.close();}
+          const b=ctx.getImageData(0,0,w,h).data;
+          let changed=0;
+          for(let i=1;i<a.length;i+=4)if(Math.abs(a[i]-b[i])>=16)changed++;
+          if(changed<Math.max(32,w*h*.0005))return null;
+          after=await createImageBitmap(canvas);
+          if(expired)return null;
+          const result={before,after,time:final.timestamp};
+          before=after=null;
+          return result;
+        } finally {prior.close();final?.close();before?.close();after?.close();}
       };
       let stopProbe;
       const timeout=new Promise(resolve=>{
         stopProbe=()=>{cancel();resolve(null);};
         signal.addEventListener('abort',stopProbe,{once:true});
-        timer=setTimeout(stopProbe,2200);
+        timer=setTimeout(stopProbe,3000);
       });
       try {return await Promise.race([probe().catch(()=>null),timeout]);}
       finally {
         signal.removeEventListener('abort',stopProbe);
         clearTimeout(timer);cancel();
       }
+    }
+    const read=async t=>{
+      if(signal.aborted)return null;
+      discard();
+      if(end===video.duration && end-t>=.055 && end-t<=.127 &&
+          Math.abs((t-from)*8-Math.round((t-from)*8))<.00001 &&
+          /^video\/webm(?:;|$)/i.test(blob.type)){
+        const frames=await pair(t);
+        if(frames){
+          if(signal.aborted){frames.before.close();frames.after.close();return null;}
+          terminal={last:t,time:frames.time,image:frames.after};
+          return frames.before;
+        }
+      }
+      return regular(t);
+    };
+    read.terminal=last=>{
+      if(!terminal || terminal.last!==last || signal.aborted)return null;
+      const {time,image}=terminal;
+      terminal=null;
+      return {time,image};
     };
     return read;
   }

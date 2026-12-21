@@ -37,9 +37,9 @@ function setup(opts={}) {
       }
       async getSample(target){
         if(opts.hang)await opts.hang;
-        const terminal=target===10;
+        const terminal=target>=10;
         return {
-          timestamp:terminal?(opts.final??10):(opts.prior??9.89),duration:terminal?0:.11,
+          timestamp:terminal?(opts.final??10):(opts.prior??9.87),duration:terminal?0:.13,
           draw(ctx){ctx.level=terminal?(opts.level??180):60;},
           close(){log.freed++;}
         };
@@ -171,23 +171,29 @@ test('a stalled decoder cannot pin the review or paint over the fallback frame',
   }
 });
 
-test('the terminal sample must be new, consecutive and match the previous decoded image',async()=>{
+test('the terminal sample must be new and consecutive with the directly decoded grid image',async()=>{
   const {read,controller,log}=setup();
-  const frame=await read.terminal(9.9);
+  assert.equal(read.terminal(9.875),null);
+  const prior=await read(9.875);
+  assert.equal(prior.n,0);
+  prior.close();
+  const frame=read.terminal(9.875);
+  assert.equal(read.terminal(9.875),null);
   assert.equal(frame.time,10);
   frame.image.close();
   controller.abort();
   assert.equal(log.freed,2);
   assert.equal(log.closes,1);
-  for(const opts of [{seen:180},{seen:120},{level:60},{prior:10},{prior:9.84},{final:9.96},
+  for(const opts of [{level:60},{prior:10},{prior:9.84},{final:9.96},
       {duration:11},{type:'video/mp4'},{width:700},{start:NaN},{start:1},{support:false}]){
     const {read,controller,log}=setup(opts);
-    assert.equal(await read.terminal(9.9),null,JSON.stringify(opts));
+    assert.equal(await read(9.875),"legacy");
+    assert.equal(read.terminal(9.875),null,JSON.stringify(opts));
     assert.equal(await read.terminal(9.99),null);
     assert.equal(await read.terminal(9.5),null);
     controller.abort();
     assert.equal(log.opens,log.closes);
-    assert.equal(log.seeks.length,0);
+    assert.deepEqual(log.seeks,[9.875]);
   }
 });
 
@@ -196,10 +202,11 @@ test('abort or timeout releases a terminal probe even if the codec responds late
     let release;
     const hang=new Promise(r=>release=r);
     const {read,controller,log}=setup({hang,timeout:cancel?600:20});
-    const result=read.terminal(9.9);
+    const result=read(9.875);
     await new Promise(resolve=>setImmediate(resolve));
     if(cancel)controller.abort();
-    assert.equal(await result,null);
+    assert.equal(await result,cancel?null:"legacy");
+    assert.equal(read.terminal(9.875),null);
     release();
     await new Promise(resolve=>setImmediate(resolve));
     assert.equal(log.closes,1);

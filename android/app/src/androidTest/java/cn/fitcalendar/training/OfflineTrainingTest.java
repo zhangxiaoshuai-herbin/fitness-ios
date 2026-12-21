@@ -105,6 +105,13 @@ public class OfflineTrainingTest {
         js("FitnessWorkout.start('自由训练','" + movement + "')");
         waitFor("document.querySelector('#workout-camera')", 12);
         loadMovie(file);
+        if ("terminal".equals(tag) || "oneTop".equals(tag)) {
+            js("window.tailTrace=[];const originalReader=window.trainingSequence;"
+                +"window.trainingSequence=(...args)=>{let read=originalReader(...args);"
+                +"tailTrace.push([args[2],args[4].type,args[5],!!read?.terminal]);if(!read?.terminal)return read;"
+                +"const wrap=async t=>{let f=await read(t);if(t>args[2]-.3)tailTrace.push([t,args[0].duration,!!f]);return f};"
+                +"wrap.terminal=async t=>{let f=await read.terminal(t);tailTrace.push([t,f?.time]);return f};return wrap}");
+        }
         int start=recordingStart(file);
         String params=start>0
             ? "'webm',false,{owner:FitnessWorkout.id(),subjectHintMs:"+start+",subjectHint:{x:.52,y:.3,width:.18,height:.3}}"
@@ -149,6 +156,7 @@ public class OfflineTrainingTest {
                 assertEquals("true", js("!!document.querySelector('#count-break') && !document.querySelector('#count-apply')"
                      + " && document.querySelectorAll('.count-times button').length<=1"));
             } else if (start>0) {
+                android.util.Log.i("TestRunner","sample timing "+js("window.tailTrace"));
                 String marks="Array.from(document.querySelectorAll('.count-times button'),b=>Number(b.innerText.split(':').pop()))";
                 String expected=switch (tag) {
                     case "session" -> "[5,8,11]";
