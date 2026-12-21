@@ -1,0 +1,118 @@
+"""Check Android's real VP8 retry path and review a previously interrupted clip.
+Run after python android/prepare_assets.py. No phone, webcam or network needed.
+"""
+
+from pathlib import Path
+from functools import partial
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+from threading import Thread
+import os
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class Files(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def translate_path(self, path):
+        if path == "/sample.webm":
+            return str(ROOT / "Tests/Fixtures/squat-recorded.webm")
+        return super().translate_path(path)
+
+
+def check():
+    site = ROOT / "android/app/build/generated/fitness"
+    with ThreadingHTTPServer(("127.0.0.1", 0), partial(Files, directory=str(site))) as srv:
+        Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            with sync_playwright() as pw:
+                b = pw.chromium.launch(
+                    executable_path=os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE"),
+                    args=["--enable-unsafe-swiftshader"],
+                )
+                p = b.new_page(
+                    viewport={"width": 402, "height": 874},
+                    is_mobile=True,
+                    user_agent="Mozilla/5.0 (Linux; Android 15) Chrome/124.0 Mobile",
+                )
+                p.goto(f"http://127.0.0.1:{srv.server_port}/")
+                out = p.evaluate(
+                    """async()=>{
+         const blob=await(await fetch('/sample.webm')).blob();
+         const {Input,WEBM,BlobSource,VideoSampleSink}=await import('/media-decode.mjs');
+         const input=new Input({formats:[WEBM],source:new BlobSource(blob)});
+         if((await input.getAudioTracks()).length)throw Error('Unexpected audio track');
+         const track=await input.getPrimaryVideoTrack(), sink=new VideoSampleSink(track);
+         const controller=new AbortController(), from=.066;
+         const canvas=new OffscreenCanvas(720,406);
+         const reader=trainingSequence({muted:true,videoWidth:720,videoHeight:406},canvas,11,controller.signal,blob,from);
+         const compare=new OffscreenCanvas(720,406).getContext('2d',{alpha:false,willReadFrequently:true});
+         // After prefetching grid point 30, request both off-grid retries and read 30 again.
+         const verified=[];
+         for(let k=1;k<=32;k++){
+           const t=from+k/8;
+           for(const at of (k===30?[t,t-.125+1/24,t-.125+2/24,t]:[t])){
+             const img=await reader(at);
+             if(!img)throw Error('missing '+at);
+             if(k>=29){
+               compare.drawImage(img,0,0);
+               const p=compare.getImageData(0,0,720,406).data;
+               const sample=await sink.getSample(at+1/96);
+               sample.draw(compare,0,0,720,406);
+               const q=compare.getImageData(0,0,720,406).data;
+               // Allow minor YUV conversion rounding, never a different frame.
+               const mismatch=p.reduce((n,c,i)=>n+Number(Math.abs(c-q[i])>2),0);
+               verified.push([at,sample.timestamp,mismatch]);
+               sample.close();
+             }
+             img.close();
+           }
+         }
+         controller.abort();input.dispose();
+         return verified
+       }"""
+                )
+                print(out)
+                assert len(out) == 7 and all(v[2] == 0 for v in out)
+                p.evaluate(
+                    """async()=>{
+         FitnessWorkout.start('自由训练','徒手深蹲');
+         const movie=await(await fetch('/sample.webm')).blob();
+         await FitnessClips.save(movie,FitnessWorkout.id(),'徒手深蹲','webm',false,{owner:FitnessWorkout.id(),subjectHintMs:66,subjectHint:{x:.52,y:.3,width:.18,height:.3}});
+         window.dispatchEvent(new Event('fitness-clip-ready'));
+       }"""
+                )
+                p.locator("#workout-video-only").click(timeout=7500)
+                p.locator("#workout-clip").get_by_role(
+                    "button", name="分析动作", exact=True
+                ).first.wait_for()
+                p.evaluate(
+                    """()=>{
+         if(!document.querySelector('dialog[open]'))
+           Array.from(document.querySelectorAll('#workout-clip button')).find(e=>e.textContent.trim()==='分析动作').click();
+       }"""
+                )
+                p.locator("#count-confirm").wait_for(timeout=35000)
+                print(p.locator(".count-note").inner_text())
+                assert "0:00.06" in p.locator(".count-note").inner_text()
+                p.locator("#count-confirm").click()
+                p.wait_for_function(
+                    "['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",
+                    timeout=40000,
+                )
+                print(p.locator(".clip-count").inner_text())
+                assert p.locator("#count-apply").inner_text(timeout=1000) == "采用 3 次"
+                marks = p.locator(".count-times button").all_inner_texts()
+                assert len(marks) == 3
+                for mark, target in zip(marks, (4.7, 7.7, 10.7)):
+                    assert abs(float(mark.rsplit(":", 1)[-1]) - target) <= 0.3, mark
+                b.close()
+        finally:
+            srv.shutdown()
+
+
+if __name__ == "__main__":
+    check()

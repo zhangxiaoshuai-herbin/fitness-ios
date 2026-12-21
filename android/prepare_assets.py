@@ -34,6 +34,14 @@ APP_TEXT = {
 }
 
 
+def copy_asset(source):
+    # Match the Linux build on Windows checkouts without altering binary assets.
+    data = source.read_bytes()
+    if source.suffix in {'.js', '.css', '.html', '.txt'}:
+        data = data.replace(b'\r\n', b'\n')
+    (OUT / source.name).write_bytes(data)
+
+
 def add_decoder():
     # The bundle is unmodified, verified against the 1.66.8 npm release.
     url = 'https://cdn.jsdelivr.net/npm/mediabunny@1.66.8/dist/bundles/mediabunny.min.mjs'
@@ -51,7 +59,7 @@ def add_decoder():
         cache.write_bytes(data)
     (OUT / 'media-decode.mjs').write_bytes(data)
     for name in ('frame-reader.js', 'MPL-2.0.txt', 'NOTICE.txt'):
-        shutil.copyfile(ROOT / 'media' / name, OUT / name)
+        copy_asset(ROOT / 'media' / name)
 
 
 def bundle():
@@ -66,11 +74,11 @@ def bundle():
                     script = script.replace(before, after)
                 (OUT / path.name).write_bytes(script.encode('utf8'))
             else:
-                shutil.copyfile(path, OUT / path.name)
+                copy_asset(path)
     index = (OUT / 'index.html').read_text(encoding='utf8')
     assert index.count('</head>') == 1
-    (OUT / 'index.html').write_text(index.replace('</head>', '<script src="android.js" defer></script><script src="frame-reader.js" defer></script>\n</head>'), encoding='utf8')
-    shutil.copyfile(ROOT / 'android.js', OUT / 'android.js')
+    (OUT / 'index.html').write_bytes(index.replace('</head>', '<script src="android.js" defer></script><script src="frame-reader.js" defer></script>\n</head>').encode('utf8'))
+    copy_asset(ROOT / 'android.js')
     add_decoder()
     entries = re.findall(r"\['/pose/([\w.]+)', \{\s*url: (posePackage\+)?'([^']+)',\s*type: '[^']+',\s*size: (\d+),\s*sha: '([0-9a-f]{64})'", MANIFEST)
     if len(entries) != 4:

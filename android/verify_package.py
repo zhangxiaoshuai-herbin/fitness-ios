@@ -17,7 +17,7 @@ def verify(path):
         if not expected or len(names) != len(expected) or set(names) != expected:
             raise ValueError('APK and generated assets differ')
         for name in names:
-            if name.startswith(('.openai/', 'server/')) or name.endswith(('.mov', '.mp4', '.keystore', '.p8')):
+            if name.startswith(('.openai/', 'server/')) or name.lower().endswith(('.mov', '.mp4', '.webm', '.keystore', '.p8')):
                 raise ValueError('Unexpected application asset ' + name)
             if app.read(prefix + name) != (ROOT / name).read_bytes():
                 raise ValueError('Modified Android asset ' + name)
