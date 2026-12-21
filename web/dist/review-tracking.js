@@ -195,15 +195,25 @@ globalThis.ReviewTracking = (() => {
     if(!sameSquat([a,b],w,h))return null;
     const near=(p,q,r)=>visible(p) && visible(q) &&
       Math.hypot((p.x-q.x)*w,(p.y-q.y)*h)<r;
-    for(const [full,inner] of [[a,small],[b,other]]){
+    const pairs=[[a,small],[b,other]];
+    for(const [full,inner] of pairs){
       const x=full.body,y=inner.body;
       if(y.span<.45*x.span || y.span>.70*x.span || dot(x,y)<.65 ||
           overlap(x.box,y.box)<.9 || y.box.width*y.box.height>.48*x.box.width*x.box.height ||
           y.y-x.y<.15*x.span || changed(x.shirt,y.shirt))return null;
       // Distinct feet, even with the same outfit, rule out this recovery.
-      if(![27,28].every(i=>near(full.pose[i],inner.pose[i],.27*x.span)) ||
-         ![25,26].some(i=>near(full.pose[i],inner.pose[i],.18*x.span)))return null;
+      if(![27,28].every(i=>near(full.pose[i],inner.pose[i],.27*x.span)))return null;
     }
+    // Rescaling can move a knee by a few pixels. Require the same
+    // confident knee in both pairs and cap both mean and peak error.
+    if(![25,26].some(i=>{
+      const error=pairs.map(([full,inner])=>{
+        const p=full.pose[i],q=inner.pose[i];
+        if(!visible(p) || !visible(q) || Math.min(p.visibility,q.visibility)<.6)return Infinity;
+        return Math.hypot((p.x-q.x)*w,(p.y-q.y)*h)/full.body.span;
+      });
+      return Math.max(...error)<.22 && (error[0]+error[1])/2<.18;
+    }))return null;
     if(changed(small.body.shirt,other.body.shirt) ||
         ![11,12,23,24,27,28].every(i=>near(small.pose[i],other.pose[i],.17*a.body.span)))return null;
     // Both feet must be distinct and match their own previously tracked

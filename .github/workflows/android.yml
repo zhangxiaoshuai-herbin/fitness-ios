@@ -86,15 +86,12 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.suite == 'pushup14' && 34 || 35 }}
-          target: ${{ matrix.suite == 'pushup' && 'google_apis_ps16k' || 'google_apis' }}
-          # Keep the two push-up jobs on a separate emulator binary. Both
-          # API levels lost the emulator process during H.264 review on 37.3.
-          emulator-build: ${{ startsWith(matrix.suite, 'pushup') && '13402964' || '' }}
+          target: google_apis
           arch: x86_64
           profile: pixel_6
-          ram-size: 3072M
-          cores: ${{ matrix.suite == 'pushup' && 4 || 2 }}
-          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -noaudio -no-boot-anim -camera-back emulated
+          ram-size: ${{ startsWith(matrix.suite, 'pushup') && '4096M' || '3072M' }}
+          cores: 2
+          emulator-options: ${{ startsWith(matrix.suite, 'pushup') && '-no-window -gpu swiftshader -feature -Vulkan -noaudio -no-boot-anim -no-snapshot -camera-back none -camera-front none' || '-no-window -gpu swiftshader_indirect -feature -Vulkan -noaudio -no-boot-anim -camera-back emulated' }}
           disable-animations: true
           script: bash android/run-emulator.sh ${{ matrix.suite }}
       - name: 模拟器掉线时检查内存和进程异常

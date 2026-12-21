@@ -30,9 +30,10 @@ adb shell dumpsys connectivity | grep -i 'active default network' || true
 adb shell pm grant cn.fitcalendar.training android.permission.CAMERA
 adb shell dumpsys webviewupdate | head -12
 adb logcat -c
-adb logcat -s TestRunner chromium AndroidRuntime TrainingPose >>android/results/log.txt &
+adb logcat -b main -b system -b crash -s TestRunner chromium AndroidRuntime TrainingPose libc:F DEBUG:F >>android/results/log.txt &
 logger_pid=$!
 function collect_screens() {
+  timeout 5 adb get-state 2>/dev/null | grep -qx device || return 0
   if [[ "$suite" == capture || "$suite" == sets || "$suite" == all ]] && adb shell run-as cn.fitcalendar.training test -f files/fixture.webm; then
     adb exec-out run-as cn.fitcalendar.training cat files/fixture.webm >android/results/fixture.webm
   fi

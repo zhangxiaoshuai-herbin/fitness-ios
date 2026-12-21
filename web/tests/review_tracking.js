@@ -175,7 +175,7 @@ function mirroredReplay(options={}) {
     return p.map((_,i)=>{
       if(i<11)return null;
       const q=p[i%2?i+1:i-1];
-      return {...q,x:1-q.x};
+      return q?{...q,x:1-q.x}:{x:0,y:0,visibility:0};
     });
   }
   class Canvas {
@@ -185,16 +185,36 @@ function mirroredReplay(options={}) {
   }
   const sandbox={importScripts(){},OffscreenCanvas:Canvas,ReviewTracking,
     self:{},detector:{detect(){assert.ok(scene.length,'unexpected extra inference');return {landmarks:scene.shift()};}},
-    OutfitMatcher:{people(_,list){return list.map((p,i)=>torso(Math.round(p[11].x*400),100,p[11].shirt));}},
+    OutfitMatcher:{people(_,list){return list.map(p=>p[11].detected || torso(Math.round(p[11].x*400),100,p[11].shirt));}},
     RepCycles:{create(){return {add(t,p){samples.push([t,p]);}};}}};
   const worker=require('node:fs').readFileSync(require.resolve('../dist/review-worker.js'),'utf8');
   vm.runInNewContext(worker,sandbox);
-  const image={width:400,height:300};
+  const image=options.waist?{width:720,height:406}:{width:400,height:300};
   async function run(time,poses,retryLast=false){
     scene.push(poses);
     return sandbox.run({type:'sample',image,time,retryLast});
   }
   async function trial(){
+    if(options.waist){
+      const [a,x,b,y,u,v,...history]=waistViews().map(({body,pose})=>{
+        pose[11].detected=body;
+        return pose;
+      });
+      const bystander=pose(-.25);
+      bystander[11].detected=torso(90);
+      scene.push(options.crowd?[a,bystander]:[a]);
+      await sandbox.run({type:'preview',time:0,image});
+      await sandbox.run({type:'select',index:0,kind:options.pushup?'pushup':'squat'});
+      for(let k=1;k<=5;k++){
+        const prior=structuredClone(history[Math.max(0,k-3)]);
+        if(options.move && k===3)prior[27].x+=.09;
+        assert.ok((await run(k/8,[prior])).ok);
+      }
+      if(options.clash)v[23].x+=.12;
+      for(const dt of [0,1/24])assert.ok((await run(.75+dt,[x,a])).retry);
+      scene.push([x,a],[b,y],[flip(u)],[flip(v)]);
+      return sandbox.run({type:'sample',time:.75+2/24,image,retryLast:true});
+    }
     scene.push([pose()]);
     await sandbox.run({type:'preview',image,time:0});
     await sandbox.run({type:'select',index:0,kind:options.kind||'squat'});
@@ -251,13 +271,18 @@ test('conflicting joints, two visible people, bystanders and pushups cannot use 
 // regression. Two normal views and two horizontal reflections, in source
 // coordinates. These are test data, never part of the shipped application.
 function waistViews(){
+  // Android VP8 replay. The two original and two scaled detections,
+  // both mirrors and three preceding solo frames, in display pixels.
   const frame=[
-    [[115,114,79],[[395,216,100],[440,203,100],[428,295,100],[447,294,100],[376,315,99],[429,324,27],[402,374,99],[452,360,52]]],
-    [[87,69,52],[[406,254,100],[420,253,100],[390,305,100],[398,301,100],[369,324,97],[394,317,63],[392,355,98],[441,356,85]]],
-    [[117,117,79],[[400,218,100],[448,209,100],[425,298,100],[450,296,100],[372,314,98],[443,319,35],[403,375,97],[453,358,60]]],
-    [[77,66,47],[[413,249,100],[428,253,100],[395,302,100],[403,302,100],[368,326,98],[395,320,68],[392,360,97],[443,355,82]]],
-    [[105,105,75],[[397,220,100],[438,212,100],[428,299,100],[451,298,100],[374,314,100],[427,323,87],[405,379,98],[453,363,95]]],
-    [[109,108,77],[[397,217,100],[438,210,100],[427,296,100],[451,296,100],[381,326,100],[427,321,88],[403,376,99],[453,363,95]]]
+    [[117,116,82],[[399.776,212.318,100],[440.052,203.392,99.99],[427.688,294.883,100],[447.184,293.804,99.99],[375.806,315.051,99.22],[428.543,323.702,27.22],[402.416,374.385,98.65],[451.764,360.44,51.72]]],
+    [[87,69,52],[[406.195,254.003,100],[419.808,253.258,100],[389.725,304.646,100],[398.087,301.31,100],[368.872,324.335,97.2],[394.241,316.895,63.39],[391.638,355.121,97.98],[440.447,356.546,85.42]]],
+    [[117,114,78],[[399.565,218.311,100],[448.114,208.431,99.99],[424.859,298.378,100],[450.299,295.88,100],[381.764,316.895,97.83],[443.135,318.531,34.58],[403.108,375.14,97.39],[452.648,358.161,60.08]]],
+    [[77,66,47],[[412.873,248.747,100],[428.388,253.302,100],[394.602,302.453,100],[403.236,301.971,100],[368.426,325.947,97.76],[395.786,319.912,68.37],[391.877,360.239,97.46],[443.365,355.097,82.35]]],
+    [[105,105,75],[[397.113,219.518,100],[438.085,211.812,99.99],[427.579,299.043,100],[450.523,297.663,99.99],[373.643,314.233,99.71],[427.357,322.997,87.32],[404.516,379.412,98.25],[453.277,363.078,95.27]]],
+    [[109,108,77],[[397.042,216.541,100],[438.316,210.361,99.99],[427.117,296.032,100],[450.763,295.853,99.99],[380.66,326.005,99.78],[426.867,321.396,88.39],[403.4,376.46,98.52],[453.19,362.59,95.26]]],
+    [[107,104,72],[[393.397,203.171,99.99],[442.623,196.1,99.95],[429.55,288.213,99.98],[458.924,286.637,99.96],[366.986,306.44,97.66],[433.399,311.59,26.72],[402.84,375.083,97.16],[452.081,360.313,40.17]]],
+    [[109,108,75],[[394.254,207.96,100],[440.799,201.856,99.97],[428.119,288.6,99.99],[453.958,287.87,99.98],[370.61,309.519,99.15],[434.29,314.4,23.17],[404.098,378.775,98.75],[454.723,361.319,42.06]]],
+    [[113,113,79],[[395.176,213.718,100],[442,202.889,99.99],[420.474,290.592,100],[442.197,288.682,99.99],[371.305,313.707,98.79],[427.987,317.386,27.81],[402.217,376.657,98.17],[450.411,356.094,50.41]]]
   ];
   return frame.map(([shirt,joints])=>{
     const pose=Array(33).fill(null);
@@ -273,8 +298,8 @@ function waistViews(){
   });
 }
 test('a nested waist box requires two matching detections of planted feet and independent reflection agreement',()=>{
-  const [a,x,b,y,u,v]=waistViews();
-  const prior=[a.pose,b.pose,u.pose];
+  const [a,x,b,y,u,v,...history]=waistViews();
+  const prior=history.map(v=>v.pose);
   assert.equal(ReviewTracking.sameSquat([a,x,b,y],720,406),false);
   for(const views of [[a,x,b,y],[x,a,b,y],[a,x,y,b],[x,a,y,b]]){
     const strong=ReviewTracking.nestedSquat(views,prior,720,406);
@@ -292,6 +317,10 @@ test('unseen feet, shifted stance, extra people and conflicting clothing veto ne
   reject([...base,base[0]],[stance,stance,stance]);
   for(const change of [
     v=>v[1].pose[27].x-=.065,
+    v=>v[1].pose[25].visibility=.5,
+    v=>v[3].pose[25].x-=.02,
+    v=>{v[1].pose[25].x-=.01;v[3].pose[25].x-=.001;},
+    v=>{v[2].pose[26].visibility=1;v[3].pose[26]=v[2].pose[26];v[3].pose[25].visibility=.1;},
     v=>v[3].pose[28].visibility=.2,
     v=>v[1].body.shirt=[240,20,20],
     v=>v[3].body.box.x-=.09,
@@ -310,4 +339,17 @@ test('unseen feet, shifted stance, extra people and conflicting clothing veto ne
   old[28]=null;
   old[27]=stance[27];
   reject(base,[old,old,old]);
+});
+
+test('the observed nested torso can only be resolved after an uninterrupted solo selection',async()=>{
+  const replay=mirroredReplay({waist:true});
+  assert.equal((await replay.trial()).ok,true);
+  assert.equal(replay.samples.length,7);
+  assert.equal(replay.samples.at(-1)[0],.75+2/24);
+  assert.equal(replay.transforms.length,2);
+  for(const veto of ['crowd','move','clash','pushup']){
+    const other=mirroredReplay({waist:true,[veto]:true});
+    assert.ok(!(await other.trial()).ok,veto);
+    assert.equal(other.samples.length,6,veto);
+  }
 });
