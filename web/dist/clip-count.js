@@ -255,7 +255,10 @@ const ClipCount=(()=>{
               try {
                 if((await send('sample',tail)).ok){
                   const confirmed=await send('finish');
-                  if(!confirmed.partial && confirmed.marks.length===data.marks.length+1 &&
+                  // The last picture may corroborate a prior extension,
+                  // never establish the first upright instant on its own.
+                  if(!confirmed.partial && confirmed.marks.at(-1)===Math.round(last*1000) &&
+                      confirmed.marks.length===data.marks.length+1 &&
                       data.marks.every((v,i)=>confirmed.marks[i]===v) &&
                       confirmed.cycles.at(-1).bottom===data.pendingBottom)data=confirmed;
                 }
