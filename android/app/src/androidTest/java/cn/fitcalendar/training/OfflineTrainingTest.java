@@ -292,6 +292,7 @@ public class OfflineTrainingTest {
         tap("#photo-action");
         waitFor("document.querySelector('#training-photo')?.dataset.matched==='yes'", 25);
         tap("#camera-confirm");
+        waitFor("document.querySelector('#training-photo')?.dataset.matched==='yes'", 10);
         tap("#camera-record");
         waitFor("!document.querySelector('#camera-stop').hidden", 8);
         SystemClock.sleep(1200);
@@ -304,6 +305,7 @@ public class OfflineTrainingTest {
         assertEquals("true",js("window.encodedType?.includes('vp8')"));
         js("performSet().catch(e=>window.testError=e.message)");
         waitFor("window.finishedSet", 30);
+        android.util.Log.i("TestRunner","Stopping recorded clip");
         tap("#camera-stop");
         waitFor("document.body.innerText.includes('录像已保存到本次训练')", 15);
         js("endCamera()");

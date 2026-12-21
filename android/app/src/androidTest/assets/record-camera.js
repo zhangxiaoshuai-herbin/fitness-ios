@@ -36,14 +36,28 @@
       await writer.write(copy);
     }catch(e){window.testError=e.message;}
     finally{busy=false;frame.close();}
-  },40);
+  },66);
   navigator.mediaDevices.getUserMedia=async()=>new MediaStream([camera]);
   // Log the production encoder result without intercepting its output.
+  const OriginalWorker=window.Worker;
+  window.Worker=class extends OriginalWorker{
+    constructor(path,...args){
+      super(path,...args);
+      if(!String(path).includes('photo-worker'))return;
+      let stamp;
+      this.addEventListener('message',({data})=>{
+        if('count' in data)console.info('Camera observation',Math.round(performance.now()),Math.round(performance.now()-stamp),data.count,!!data.match);
+      });
+      const send=this.postMessage.bind(this);
+      this.postMessage=(...args)=>{stamp=performance.now();send(...args);};
+    }
+  };
   const startRecorder=MediaRecorder.prototype.start;
   MediaRecorder.prototype.start=function(...args){
     this.addEventListener('error',e=>console.error('Recorder error',e.error.name,e.error.message));
     this.addEventListener('start',()=>{window.encodedType=this.mimeType;console.info('Recorder started',this.mimeType);});
     this.addEventListener('stop',()=>console.info('Recorder stopped',this.mimeType));
+    console.info('Start capture',Math.round(performance.now()),document.querySelector('#training-photo').dataset.matched);
     return startRecorder.apply(this,args);
   };
   window.probeFormats=async()=>{

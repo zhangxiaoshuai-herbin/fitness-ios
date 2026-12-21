@@ -153,6 +153,9 @@ const TrainingPhoto = (() => {
          video.paused || video.readyState<2 || start-lastSample>370)return;
       opening={recorder,start,box:previous,count:lastCount,time:video.currentTime,
         width:video.videoWidth,height:video.videoHeight};
+      // Recheck a fresh camera frame just after the recorder starts. When a
+      // preview is in flight its reply will schedule this check instead.
+      if(!requesting)next(65);
     }
     function noteOpening(match,count,stamp,now){
       if(!opening)return;
@@ -217,14 +220,14 @@ const TrainingPhoto = (() => {
         if(followed)confirmAgain=true;
         status('画面不清楚，已暂停跟随。');
       },defer?420:1050);
-      next(defer?48:205);
+      next(defer?48:opening?65:205);
     }
     async function sample(freeze){
       if(!alive()){reset('画面中断，请重新拍照。');return;}
       if(requesting || !worker)return;
       if(video.readyState<2 || video.paused || !video.videoWidth || video.currentTime===previousTime){
         if(freeze)reset('没拍到新画面，请等镜头恢复后重拍。');
-        else next();
+        else next(opening?65:205);
         return;
       }
       const token=generation,stamp=performance.now();

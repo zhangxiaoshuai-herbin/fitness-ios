@@ -230,6 +230,47 @@ def check_personal_movement(page, origin):
     expect(page.locator('#view')).to_contain_text('哑铃弯举')
 
 
+def check_android_encoder(page, origin):
+    owner = open_camera(page, origin, '徒手深蹲', 'free')
+    mode(page, 'texture')
+    page.evaluate("""() => {
+        Object.defineProperty(navigator, 'userAgent', {value:'Android WebView'});
+        const Recorder=window.MediaRecorder;
+        window.codecs=[];
+        window.MediaRecorder=class extends Recorder {
+            constructor(stream,opts){
+                codecs.push(opts?.mimeType);
+                if(codecs.length===3)throw Error('VP8 setup rejected');
+                super(stream,opts);
+            }
+            start(ms){
+                if(codecs.length!==2)return super.start(ms);
+                // A device can advertise support then produce no data.
+                setTimeout(()=>{this.onerror?.(new Event('error'));this.onstop();},100);
+            }
+        };
+    }""")
+    q=page.locator
+    for attempt in range(3):
+        expect(q('#camera-confirm')).to_be_enabled(timeout=10000)
+        q('#camera-confirm').check()
+        q('#camera-record').click()
+        if attempt==1:
+            expect(q('#camera-saved')).to_contain_text('没有录到视频')
+            wait_past_hold(page)
+            expect(q('#camera-saved')).to_contain_text('没有录到视频')
+            expect(q('#camera-download')).to_be_hidden()
+            assert page.evaluate('id=>FitnessClips.count(id)',owner)==1
+        else:
+            expect(q('#camera-stop')).to_be_visible()
+            wait_past_hold(page)
+            q('#camera-stop').click()
+            expect(q('#camera-saved')).to_contain_text('已保存到本次训练')
+            expect(q('#camera-download')).to_be_visible()
+    assert page.evaluate('id=>FitnessClips.count(id)',owner)==2
+    assert page.evaluate('codecs')==['video/webm;codecs=vp8']*3+['video/webm;codecs=vp9']
+
+
 def check_catalog(page, origin):
     page.goto(origin + '#camera')
     page.locator('#camera-equipment').wait_for()
@@ -288,7 +329,7 @@ def check_direct_guide(page, origin):
 
 
 def check(browser, origin):
-    for scenario, width in [(check_catalog, 402), (check_direct_guide, 402), (check_rack, 402), (check_free, 402), (check_free, 320), (check_personal_movement, 402)]:
+    for scenario, width in [(check_android_encoder, 402), (check_catalog, 402), (check_direct_guide, 402), (check_rack, 402), (check_free, 402), (check_free, 320), (check_personal_movement, 402)]:
         context = browser.new_context(viewport={'width': width, 'height': 874 if width == 402 else 640},
                                       timezone_id='Asia/Shanghai')
         try:
