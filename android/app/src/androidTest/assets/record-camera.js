@@ -16,10 +16,12 @@
   const canvas=new OffscreenCanvas(picture.displayWidth,picture.displayHeight);
   const ctx=canvas.getContext('2d',{alpha:false});
   console.info('Fixture format',picture.format,picture.displayWidth,picture.displayHeight);
-  let busy=false;
-  const tick=setInterval(async()=>{
-    if(busy || writer.desiredSize<=0)return;
-    busy=true;
+  // Keep the preview alive between sets. During the lift the decoder
+  // drives this same writer, so a busy runner cannot silently advance
+  // the source by several frames between two camera ticks.
+  let idleWrite=null, performing=false;
+  async function emit(){
+    await writer.ready;
     const frame=picture.clone();
     const timestamp=Math.round((performance.now()-start)*1000);
     try {
@@ -33,9 +35,13 @@
         ctx.drawImage(frame,0,0);
         copy=new VideoFrame(canvas,{timestamp});
       }
-      await writer.write(copy);
-    }catch(e){window.testError=e.message;}
-    finally{busy=false;frame.close();}
+      try { await writer.write(copy); }
+      finally { copy.close(); }
+    }finally{frame.close();}
+  }
+  const tick=setInterval(()=>{
+    if(performing || idleWrite || writer.desiredSize<=0)return;
+    idleWrite=emit().catch(e=>window.testError=e.message).finally(()=>{idleWrite=null;});
   },66);
   navigator.mediaDevices.getUserMedia=async()=>new MediaStream([camera]);
   // Log the production encoder result without intercepting its output.
@@ -84,14 +90,30 @@
     window.rewound=true;
   };
   window.performSet=async(until=Infinity)=>{
-    const began=performance.now();
-    for await(const sample of iterator){
-      if(sample.timestamp>until){sample.close();break;}
-      await new Promise(r=>setTimeout(r,Math.max(0,began+1000*sample.timestamp-performance.now())));
-      picture.close();
-      picture=sample.toVideoFrame();
-      sample.close();
-    }
+    performing=true;
+    try {
+      await idleWrite;
+      let next=0, frames=0, due=performance.now(), maxGap=0, last=due;
+      const began=last;
+      for await(const sample of iterator){
+        if(sample.timestamp>until){sample.close();break;}
+        if(sample.timestamp+1e-6<next){sample.close();continue;}
+        next+=1/15;
+        picture.close();
+        picture=sample.toVideoFrame();
+        sample.close();
+        await new Promise(r=>setTimeout(r,Math.max(0,due-performance.now())));
+        const now=performance.now();
+        maxGap=Math.max(maxGap,now-last);
+        last=now;
+        due=Math.max(due+1000/15,now+50);
+        await emit();
+        frames++;
+      }
+      window.delivery={frames,maxGap:Math.round(maxGap),ms:Math.round(performance.now()-began)};
+    }finally{performing=false;}
+    // Give the recorder a stable ending with the actual last camera frame.
+    await new Promise(r=>setTimeout(r,400));
     window.finishedSet=true;
   };
   window.endCamera=()=>{

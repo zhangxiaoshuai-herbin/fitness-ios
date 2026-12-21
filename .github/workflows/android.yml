@@ -90,7 +90,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           ram-size: 3072M
-          cores: 2
+          cores: ${{ matrix.suite == 'pushup' && 4 || 2 }}
           emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -noaudio -no-boot-anim -camera-back emulated
           disable-animations: true
           script: bash android/run-emulator.sh ${{ matrix.suite }}

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p android/results
-case "${1:-all}" in
+suite="${1:-all}"
+case "$suite" in
   sets) methods=(consecutiveSets) ;;
   capture) methods=(recordedReport) ;;
   single) methods=(scopedOrigin offlineReport) ;;
@@ -31,6 +32,9 @@ adb logcat -c
 adb logcat -s TestRunner chromium AndroidRuntime TrainingPose >>android/results/log.txt &
 logger_pid=$!
 function collect_screens() {
+  if [[ "$suite" == capture || "$suite" == sets || "$suite" == all ]] && adb shell run-as cn.fitcalendar.training test -f files/fixture.webm; then
+    adb exec-out run-as cn.fitcalendar.training cat files/fixture.webm >android/results/fixture.webm
+  fi
   for step in home camera photo confirm count report fallback crossing lanes left right pushup recording finish recordPick recordCount recordReport setsSaved setsStart setsNext setsReport setsEdit; do
     if [[ ! -s "android/results/$step.png" ]] && adb shell run-as cn.fitcalendar.training test -f "files/$step.png"; then
       adb exec-out run-as cn.fitcalendar.training cat "files/$step.png" >"android/results/$step.png"

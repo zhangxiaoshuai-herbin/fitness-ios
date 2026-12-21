@@ -292,6 +292,32 @@ public class OfflineTrainingTest {
         tap("#photo-action");
         waitFor("document.querySelector('#training-photo')?.dataset.matched==='yes'", 25);
     }
+    // Only the two tests using the bundled public-domain camera fixture call
+    // this helper. Retain the failing VP8 sample, never a real camera stream.
+    void expectCameraCount(int count) throws Exception {
+        android.util.Log.i("TestRunner","Fixture delivery "+js("window.delivery"));
+        String actual=js("document.querySelector('#count-apply')?.textContent");
+        String expected="\"采用 "+count+" 次\"";
+        if (!expected.equals(actual)) {
+            try {
+                js("window.failedClip=null; (async()=>{const u=document.querySelector('dialog video').currentSrc;"
+                    +"if(!u.startsWith('blob:'))return;const file=await (await fetch(u)).blob();"
+                    +"if(!file.size || file.size>16000000 || !file.type.startsWith('video/webm'))return;"
+                    +"const r=new FileReader();r.onload=()=>window.failedClip=r.result.split(',')[1];r.readAsDataURL(file)})()");
+                waitFor("window.failedClip",10);
+                int size=Integer.parseInt(js("window.failedClip.length"));
+                try(OutputStream out=test.getTargetContext().openFileOutput("fixture.webm",0)){
+                    for(int i=0;i<size;i+=65536){
+                        String block=js("window.failedClip.slice("+i+","+(i+65536)+")");
+                        out.write(Base64.decode(block.substring(1,block.length()-1),Base64.DEFAULT));
+                    }
+                }
+            } catch(Exception | AssertionError e) {
+                android.util.Log.w("TestRunner","Unable to copy test fixture",e);
+            }
+        }
+        assertEquals(expected,actual);
+    }
     @Test public void consecutiveSets() throws Exception {
         startLockedCamera();
         // One reference photo and one camera session. Use separate encoder
@@ -333,7 +359,7 @@ public class OfflineTrainingTest {
             tap("#count-confirm");
             waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",150);
             android.util.Log.i("TestRunner","set "+i+" "+js("document.querySelector('.clip-count').innerText"));
-            assertEquals("\"采用 "+(i+1)+" 次\"",js("document.querySelector('#count-apply')?.textContent"));
+            expectCameraCount(i+1);
             assertEquals(Integer.toString(2-i),js(saved+".sets"));
             tap("#count-apply");
             if(i==2){
@@ -396,7 +422,7 @@ public class OfflineTrainingTest {
         js("document.querySelector('.clip-count').scrollIntoView({block:'center'})");
         android.util.Log.i("TestRunner","recorded "+js("document.querySelector('.clip-count').innerText"));
         screenshot("recordCount");
-        assertEquals("\"采用 3 次\"",js("document.querySelector('#count-apply')?.textContent"));
+        expectCameraCount(3);
         assertEquals("0",js("JSON.parse(localStorage.getItem(storageKey)).logs[0].sets"));
         tap("#count-apply");
         String commit="Array.from(document.querySelectorAll('button')).find(e=>e.textContent.trim()==='保存并计入训练')";
