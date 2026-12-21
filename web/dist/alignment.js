@@ -22,6 +22,9 @@ window.FitnessAlignment = (() => {
     const scale = Math.max(width / video.videoWidth, height / video.videoHeight);
     const sw = width / scale;
     const sh = height / scale;
+    // An alpha-bearing camera track must never keep a previous edge
+    // when a later frame has a hole or an uncovered area.
+    context.globalCompositeOperation='copy';
     context.drawImage(video, (video.videoWidth - sw) / 2, (video.videoHeight - sh) / 2,
       sw, sh, 0, 0, width, height);
     const rgba = context.getImageData(0, 0, width, height).data;
@@ -187,6 +190,60 @@ window.FitnessAlignment = (() => {
     return dy>0?'实物偏下，降低三脚架高度，保持手机竖直。':'实物偏上，升高三脚架，保持手机竖直。';
   }
 
+  // Map fixed edges of the template into the current tap triangle. Check
+  // camera roll and shear separately: fitting a skewed triangle is easy,
+  // but that alone must never certify a usable view.
+  function layout(anchors,taps){
+    const px=p=>({x:p.x*width,y:p.y*height});
+    const [a,b,c]=anchors.map(px),[p,q,r]=taps.map(px);
+    const dx=b.x-a.x,dy=b.y-a.y,ex=c.x-a.x,ey=c.y-a.y;
+    const det=dx*ey-dy*ex;
+    const bad={message:'三个点的形状和虚线不符。检查拍摄方向和标记顺序。'};
+    if(Math.abs(det)<100)return bad;
+    const ux=((q.x-p.x)*ey-(r.x-p.x)*dy)/det;
+    const uy=((q.y-p.y)*ey-(r.y-p.y)*dy)/det;
+    const vx=((r.x-p.x)*dx-(q.x-p.x)*ex)/det;
+    const vy=((r.y-p.y)*dx-(q.y-p.y)*ex)/det;
+    if(!(ux>0 && vy>0 && ux*vy>uy*vx))return bad;
+    const roll=Math.atan2(uy-vx,ux+vy)*180/Math.PI;
+    const stretch=Math.hypot(ux-vy,uy+vx);
+    if(stretch>.16)return bad;
+    if(Math.abs(roll)>4.5){
+      return {message:(roll>0?'右':'左')+'侧偏低。把手机调平，让器械底边与虚线平行。'};
+    }
+    return {project(x,y){
+      const h=x*width/400-a.x,k=y*height/300-a.y;
+      return [p.x+h*ux+k*vx,p.y+h*uy+k*vy];
+    }};
+  }
+
+  // Seek a coherent light-to-dark (or dark-to-light) boundary, not merely
+  // three corners. Ignore the ends near the taps. A few holes in a rack
+  // are normal, but a large gap or a brief crossing cannot stand in for it.
+  function followsRail(frame,project,[,x,y,u,v]){
+    const [ax,ay]=project(x,y),[bx,by]=project(u,v);
+    const dx=bx-ax,dy=by-ay,len=Math.hypot(dx,dy);
+    if(!(len>=15))return false;
+    const nx=-dy/len,ny=dx/len;
+    for(let offset=-3;offset<=3;offset++){
+      let pos=0,neg=0,posZones=0,negZones=0;
+      for(let j=0;j<18;j++){
+        const t=.06+.88*j/17;
+        const xx=ax+t*dx+offset*nx,yy=ay+t*dy+offset*ny;
+        if(xx<2||yy<2||xx>width-3||yy>height-3)continue;
+        const i=Math.round(yy-ny*1.45)*width+Math.round(xx-nx*1.45);
+        const k=Math.round(yy+ny*1.45)*width+Math.round(xx+nx*1.45);
+        const diff=frame[k]-frame[i],zone=1<<Math.floor(j/6);
+        if(diff>=19){pos++;posZones|=zone;}
+        if(diff<=-19){neg++;negZones|=zone;}
+      }
+      // A lifter may briefly cover the middle. Both ends and at least
+      // two thirds of the samples must still support the same edge.
+      if((pos>=12 && (posZones&5)===5)||(neg>=12 && (negZones&5)===5))return true;
+    }
+    return false;
+  }
+
   function create() {
     const canvas = document.createElement('canvas');
     canvas.width = width;
@@ -219,7 +276,7 @@ window.FitnessAlignment = (() => {
       clearHold();
       return locked ? changed() : result('frame', message);
     }
-    function sample(video, anchors, taps, now = performance.now()) {
+    function sample(video, anchors, taps, now = performance.now(), rails) {
       if (invalidated) return changed();
       if (!video || video.readyState < 2 || video.paused || video.ended ||
           !video.videoWidth || !video.videoHeight || !context) {
@@ -230,30 +287,40 @@ window.FitnessAlignment = (() => {
         reset();
         return result('landmarks', '请依次点选实景中的器械参照点。');
       }
-      const pointsKey = JSON.stringify(anchors.map((a, i) => [a.x, a.y, taps[i].x, taps[i].y]));
+      const machine=anchors.length===3;
+      const pointsKey = JSON.stringify([anchors,taps,rails]);
+      const track=video.srcObject?.getVideoTracks?.()[0], presented=presentedFrames(video);
+      if(!Number.isFinite(now) || track?.muted || track?.enabled===false || track?.readyState==='ended' ||
+          (video.srcObject?.getVideoTracks && !track))return unavailable('等待实时摄像画面。');
       const size = video.videoWidth + 'x' + video.videoHeight;
-      if (key !== pointsKey || source !== video.srcObject || dimensions !== size) {
+      if (key !== pointsKey || source !== video.srcObject || dimensions !== size || freeTrack!==track ||
+          now<lastSample || video.currentTime<lastTime || (lastPresented!==null && (presented===null || presented<lastPresented))) {
         if (locked) return changed();
         reset();
         key = pointsKey;
         source = video.srcObject;
+        freeTrack = track;
         dimensions = size;
       }
+      const shape=machine ? layout(anchors,taps) : null;
       for (let i = 0; i < anchors.length; i++) {
         const dx = (taps[i].x - anchors[i].x) * width;
         const dy = (taps[i].y - anchors[i].y) * height;
         if (Math.hypot(dx, dy) > positionTolerance) {
           const direction=correction(anchors,taps);
-          return result('position', direction ? direction+'调整后点「重新标记」。' :
+          return result('position', direction ? direction+'调整后点「重新标记」。' : shape?.message ||
             '第 '+(i+1)+' 个点偏离虚线。先核对标记顺序和拍摄角度，再点「重新标记」。');
         }
       }
+      if(shape?.message)return result('position',shape.message+'调整后点「重新标记」。');
+      if(machine && !(rails?.length>=2))return result('landmarks','缺少器械轮廓，请重新打开取景。');
       const elapsed = now - lastSample;
       if (locked && (elapsed > maxGapMs || video.currentTime < lastTime)) return changed();
       if (elapsed > maxGapMs) clearHold();
       if (elapsed < 70 && video.currentTime === lastTime) return verdict;
       lastSample = now;
-      if (!Number.isFinite(video.currentTime) || video.currentTime === lastTime) {
+      if (!Number.isFinite(video.currentTime) || video.currentTime === lastTime ||
+          (presented!==null && presented===lastPresented)) {
         if (now - lastAdvance > 450) {
           verdict = unavailable('摄像画面已停顿，请等待实时画面恢复。');
         }
@@ -261,6 +328,7 @@ window.FitnessAlignment = (() => {
       }
       lastAdvance = now;
       lastTime = video.currentTime;
+      lastPresented = presented;
       let frame;
       try {
         frame = readFrame(context, video);
@@ -279,6 +347,18 @@ window.FitnessAlignment = (() => {
         verdict = locked ? changed() : result('edges', '第 ' + (missing + 1) + ' 个实景点的边缘不清晰，请检查光线或重新点选器械边缘。');
         return verdict;
       }
+      if(machine){
+        const missingRail=rails.findIndex(rail=>!followsRail(frame,shape.project,rail));
+        if(missingRail>=0){
+          clearHold();
+          const label=rails[missingRail][0];
+          const next=locked ? changed() : result('outline','');
+          next.message=label+'没对上。移开遮挡，让实物贴着橙色虚线。'+(locked?'请重新标记。':'');
+          next.rail=missingRail;
+          verdict=next;
+          return verdict;
+        }
+      }
       if (reference && !centers.every(center => stillMatches(reference, frame, center))) {
         if (locked) return changed();
         clearHold();
@@ -290,7 +370,7 @@ window.FitnessAlignment = (() => {
       count++;
       const progress = Math.min(1, (now - start) / holdMs, count / 5);
       if (progress >= 1) locked = true;
-      verdict = locked ? result('ready', '器械参照点已对齐，画面稳定。', 1)
+      verdict = locked ? result('ready', '参照点和边线已对齐，画面稳定。', 1)
         : result('holding', '请保持机位稳定。', progress);
       return verdict;
     }

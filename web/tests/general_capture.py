@@ -35,7 +35,15 @@ CAMERA = """
               ctx.fillRect(side + x, y, 10, 10);
           }
         }
-      } else if (mock.mode === 'rack') {
+      } else if (['rack','markers','blocked'].includes(mock.mode)) {
+        // Keep three isolated markers as a negative control. Full equipment
+        // needs two uprights and a crossbar away from the marked corners.
+        if(mock.mode !== 'markers') {
+          ctx.fillRect(140,101,9,298);
+          ctx.fillRect(486,101,9,298);
+          ctx.fillRect(140,101,355,9);
+          if(mock.mode === 'blocked')ctx.clearRect(460,169,50,158);
+        }
         for (const point of FitnessEquipment.templates.find(t => t.id === 'rackSide').anchors) {
           ctx.fillRect(point.x * 640, point.y * 480, 6, 38);
           ctx.fillRect(point.x * 640, point.y * 480, 32, 6);
@@ -180,7 +188,7 @@ def check_rack(page, origin):
     equipment = page.locator('#camera-equipment')
     record = page.locator('#camera-record')
     confirm = page.locator('#camera-confirm')
-    mode(page, 'rack')
+    mode(page, 'markers')
     wait_past_hold(page)
     expect(equipment.locator('option[value=free]')).to_have_count(0)
     expect(equipment.locator('option')).to_have_count(1)
@@ -196,6 +204,27 @@ def check_rack(page, origin):
         page.mouse.click(rect['x'] + point['x'] * rect['width'], rect['y'] + point['y'] * rect['height'])
         if i + 1 < len(anchors):
             expect(record).to_be_disabled()
+    wait_past_hold(page)
+    expect(record).to_be_disabled()
+    expect(page.locator('#camera-status')).to_contain_text('左立柱')
+    expect(page.locator('.machine-outline .miss')).to_have_count(1)
+    page.locator('#camera-undo').click()
+    expect(page.locator('#point-layer .marked')).to_have_count(2)
+    expect(page.locator('.machine-outline .miss')).to_have_count(0)
+    mode(page, 'rack')
+    rect = viewport.bounding_box()
+    page.mouse.click(rect['x']+anchors[2]['x']*rect['width'],rect['y']+anchors[2]['y']*rect['height'])
+    expect(record).to_be_enabled(timeout=10000)
+    mode(page, 'blocked')
+    expect(record).to_be_disabled()
+    expect(page.locator('#camera-status')).to_contain_text('右立柱')
+    expect(page.locator('#point-layer .marked')).to_have_count(0)
+    mode(page, 'rack')
+    wait_past_hold(page)
+    expect(record).to_be_disabled()
+    rect = viewport.bounding_box()
+    for point in anchors:
+        page.mouse.click(rect['x']+point['x']*rect['width'],rect['y']+point['y']*rect['height'])
     expect(record).to_be_enabled(timeout=10000)
     page.locator('#camera-reset').click()
     expect(record).to_be_disabled()

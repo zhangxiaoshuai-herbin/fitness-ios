@@ -263,6 +263,12 @@ dialog { width: 100%; max-width: none; max-height: 90dvh; margin: auto 0 0; bord
 .capture-frame video,.machine-outline,.machine-outline svg,#point-layer {width:100%;height:100%;position:absolute;inset:0;pointer-events:none}
 .capture-frame video {object-fit:cover;object-position:center}
 .ref-marker {position:absolute;transform:translate(-50%,-50%);width:18px;height:18px;border:1px solid var(--lime);background:#17200fe6;color:#e1ffa0;border-radius:50%;font:600 11px/16px system-ui;text-align:center}
+.ref-marker.next {width:23px;height:23px;background:var(--lime);color:#152004;font:700 13px/21px system-ui;box-shadow:0 0 0 3px #10160baa}
+.machine-outline .miss {stroke:#ffae49;stroke-width:5;stroke-dasharray:10 5;filter:drop-shadow(0 1px 1px #251202)}
+.frame-feedback {display:flex;align-items:center;gap:10px;margin-top:10px}
+.frame-feedback .capture-status {flex:1;margin:0;line-height:1.55}
+#camera-undo {flex:none;color:#e7eadf;background:#33362f;border:1px solid #474b41;border-radius:12px;font:inherit;font-size:13px;min-height:44px;padding:0 10px;cursor:pointer}
+#camera-undo:focus-visible {outline:2px solid var(--lime);outline-offset:2px}
 .ref-marker.marked {border-color:#fff;background:#184539;color:white}
 #aim {position:absolute;transform:translate(-50%,-50%);width:14px;height:14px;border:2px solid #fff;box-shadow:0 0 0 1px #111;border-radius:50%;pointer-events:none}
 .angle-tag,.capture-label {position:absolute;top:8px;padding:3px 7px;background:#101510d9;color:#e5ebdc;border-radius:4px;font-size:.76rem;pointer-events:none}

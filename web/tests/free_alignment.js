@@ -183,6 +183,16 @@ test('the original equipment flow still requires aligned manual landmarks', () =
   for (let i=0; i<8; i++) {
     video.currentTime += 0.18;
     result = gate.sample(video, anchors, anchors, 180*(i+1));
+    assert.equal(result.ready, false, 'the clock alone cannot prove camera movement');
+  }
+  assert.equal(result.code,'frame');
+  gate.reset();
+  let samples=0;
+  video.getVideoPlaybackQuality=()=>({totalVideoFrames:samples,droppedVideoFrames:0});
+  for (let i=0; i<8; i++) {
+    samples++;
+    video.currentTime += 0.18;
+    result = gate.sample(video, anchors, anchors, 180*(i+1));
   }
   assert.equal(result.code, 'ready');
   assert.equal(gate.sampleFree(video, 1500).code, 'retap');

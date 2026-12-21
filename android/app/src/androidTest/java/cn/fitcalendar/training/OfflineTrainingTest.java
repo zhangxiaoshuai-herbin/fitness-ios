@@ -425,6 +425,42 @@ public class OfflineTrainingTest {
         js("document.querySelector('.clip-series').scrollIntoView({block:'center'})");
         screenshot("setsEdit");
     }
+    @Test public void rackCalibration() throws Exception {
+        openPage();
+        js("FitnessWorkout.start('自由训练','杠铃背蹲')");
+        tap("#workout-camera");
+        waitFor("document.querySelector('#camera-equipment')?.value==='rackSide'",12);
+        try (BufferedReader file=new BufferedReader(new InputStreamReader(
+                test.getContext().getAssets().open("rack-camera.js"), "UTF-8"))) {
+            StringBuilder script=new StringBuilder();
+            for(String line;(line=file.readLine())!=null;)script.append(line).append((char)10);
+            js(script.toString());
+        }
+        tap("#camera-start");
+        waitFor("document.querySelector('#live')?.readyState>=2",15);
+        js("document.querySelector('#camera-viewport').scrollIntoView({block:'start'});markRack()");
+        waitFor("document.querySelector('#camera-status').innerText.includes('右立柱')",12);
+        SystemClock.sleep(1550);
+        assertEquals("true",js("document.querySelector('#camera-record').disabled && !!document.querySelector('.machine-outline .miss')"));
+        screenshot("rackBlocked");
+        js("window.rackMode='ready'");
+        waitFor("!document.querySelector('#camera-record').disabled",20);
+        assertEquals("true",js("document.querySelector('#capture-progress').value===1 && !document.querySelector('.machine-outline .miss')"));
+        screenshot("rackReady");
+        js("window.rackMode='covered'");
+        waitFor("document.querySelector('#camera-record').disabled && !document.querySelector('.ref-marker.marked')",10);
+        js("window.rackMode='ready'");
+        SystemClock.sleep(1650);
+        assertEquals("true",js("document.querySelector('#camera-record').disabled"));
+        js("markRack()");
+        tap("#camera-record");
+        waitFor("!document.querySelector('#camera-stop').hidden",10);
+        SystemClock.sleep(1200);
+        tap("#camera-stop");
+        waitFor("document.querySelector('#camera-saved').innerText.includes('已保存到本次训练')",20);
+        tap("#camera-start");
+    }
+
     @Test public void recordedReport() throws Exception {
         startLockedCamera();
         tap("#camera-confirm");

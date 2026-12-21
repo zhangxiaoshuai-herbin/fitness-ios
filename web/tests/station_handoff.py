@@ -40,6 +40,14 @@ bootstrap=r"""
       ctx.fillStyle='#242424';ctx.fillRect(0,0,c.width,c.height);
       if(mockCamera.mode!=='blank') {
         ctx.fillStyle='#ddd';
+        if(id==='legpress'){
+          ctx.save();
+          ctx.translate(ox+(mockCamera.mode==='shift'? w*.10:0),oy);
+          ctx.scale(w/400,h/300);
+          ctx.fillRect(63,234,268,8);
+          ctx.strokeStyle='#ddd';ctx.lineWidth=7;ctx.beginPath();
+          ctx.moveTo(126,234);ctx.lineTo(303,61);ctx.stroke();ctx.restore();
+        }
         for(const a of pts){
           const x=ox+w*(a.x+(mockCamera.mode==='shift'? .10:0)), y=oy+h*a.y;
           ctx.fillRect(x,y,6,38);ctx.fillRect(x,y,32,6);

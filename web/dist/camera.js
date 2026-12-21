@@ -62,7 +62,7 @@ const FitnessCamera = (() => {
       '<div id="point-layer" aria-hidden="true"></div><div id="aim" hidden></div>'+
       '<span class="angle-tag">'+template.view+'</span><span class="capture-label" id="capture-label">虚线示意</span><div id="photo-overlay"></div></div>'+
       '<div id="training-photo" hidden><div class="photo-controls"><button id="photo-action" type="button">拍照锁定本人</button><button id="photo-verify" type="button" hidden>框里是我</button><button type="button" id="photo-secondary" hidden>取消</button></div><p id="photo-hint" role="status"></p></div>'+
-      '<p class="capture-status" id="camera-status" role="status"></p><progress id="capture-progress" max="1" value="0" aria-label="机位稳定度"></progress>'+
+      '<div class="frame-feedback"><p class="capture-status" id="camera-status" role="status"></p><button type="button" id="camera-undo" hidden>撤销上个点</button></div><progress id="capture-progress" max="1" value="0" aria-label="机位稳定度"></progress>'+
       (state?.fitnessStationLink?'<p class="muted" id="station-remaining"></p>':'')+
       (general?'<label class="framing-confirm"><input type="checkbox" id="camera-confirm" disabled>已试做，确认动作全程在画面内</label>':'')+
       '<div id="camera-workout-choice" class="section-gap" hidden><label><input id="camera-attach" type="checkbox"> <span></span></label></div>'+
@@ -72,7 +72,7 @@ const FitnessCamera = (() => {
       '<aside class="panel vspace"><span class="label">'+template.name+'</span><h2>'+template.view+'</h2><p>'+template.instruction+'</p>'+
       (general?'<p class="muted">这里检查画面两侧的背景是否稳定。请自己确认人和器材都在画面里。调整三脚架后要重新确认。</p>':
         '<h3>依次点选画面中的实物位置</h3><ol class="anchor-steps">'+template.anchors.map((a,i)=>'<li id="ref-'+i+'"><b>'+(i+1)+'</b><span>'+a.label+'</span></li>').join('')+'</ol>'+
-        '<p class="muted">实物边缘清晰、位置吻合并持续稳定后，录像按钮才会解锁。调整三脚架后需重新标记。</p>')+
+        '<p class="muted">再对齐'+template.rails.map(r=>r[0]).join('、')+'。边线和标记持续稳定后才能录像。这里只检查画面中的边线，请自己确认器械和动作都拍全了。</p>')+
       (exercise&&!general?'<h3>'+escape(exercise.name)+'的动作取景</h3><p class="muted">'+escape(exercise.frame)+'，动作全程留在画面内。</p>':'')+
       '<details class="photo-guide"><summary>怎样让镜头跟着我？</summary>'+
       '<p>打开摄像头，点「拍照锁定本人」。站到训练位置，让肩膀和膝盖都入镜。倒计时 5 秒后拍一张，确认绿框里是你。</p>'+
@@ -97,7 +97,7 @@ const FitnessCamera = (() => {
     el('point-layer').innerHTML = template.anchors.map((a,i)=>{
       const marked = taps[i];
       const pos = marked || a;
-      return '<span class="ref-marker '+(marked?'marked':'')+'" style="left:'+pos.x*100+'%;top:'+pos.y*100+'%">'+(i+1)+'</span>';
+      return '<span class="ref-marker '+(marked?'marked':i===taps.length?'next':'')+'" style="left:'+pos.x*100+'%;top:'+pos.y*100+'%">'+(i+1)+'</span>';
     }).join('');
     template.anchors.forEach((_,i)=>{
       el('ref-'+i).className = i<taps.length?'done':i===taps.length?'current':'';
@@ -136,7 +136,12 @@ const FitnessCamera = (() => {
     start.hidden = recording;
     el('camera-equipment').disabled = recording || pending || lost || el('camera-equipment').options.length===1 ||
       (history.state?.fitnessStationPreset && (FitnessStation.invited() || FitnessStation.connected()));
-    el('camera-reset').hidden = !stream || recording || !taps.length;
+    const checking=!!stream && !recording && !TrainingPhoto.busy();
+    el('camera-reset').hidden = !checking || taps.length<2;
+    el('camera-undo').hidden = !checking || !taps.length || verdict.ready;
+    for(const line of el('camera-viewport').querySelectorAll('[data-rail]')){
+      line.classList.toggle('miss',!recording && verdict.rail===Number(line.dataset.rail));
+    }
     const approval=el('camera-confirm');
     if(approval){
       approval.disabled=!usable()||!verdict.ready||recording||lost||TrainingPhoto.busy();
@@ -150,7 +155,8 @@ const FitnessCamera = (() => {
     capture.disabled = TrainingPhoto.busy() || !usable() || !verdict.ready || !confirmed() || lost || recording || !window.MediaRecorder;
     capture.hidden = !stream || recording;
     el('camera-stop').hidden = !recording;
-    el('capture-label').textContent = recording?'● 录像中':stream?'实时取景':'虚线示意';
+    el('capture-label').textContent = recording?'● 录像中':!stream?'虚线示意':template===free?'实时取景':
+      verdict.ready?'已对齐':taps.length<3?'标记 '+(taps.length+1)+' / 3':'核对边线';
     el('camera-viewport').classList.toggle('aligned', verdict.ready && !recording);
     el('camera-viewport').classList.toggle('is-recording', recording);
     el('capture-progress').value = verdict.progress || 0;
@@ -208,10 +214,12 @@ const FitnessCamera = (() => {
       paintPoints();
     } else if (taps.length===template.anchors.length) {
       verdict = template===free ? gate.sampleFree(el('live'),performance.now())
-        : gate.sample(el('live'),template.anchors,taps,performance.now());
+        : gate.sample(el('live'),template.anchors,taps,performance.now(),template.rails);
       if (template===free && (verdict.code==='edges' || verdict.ready)) hint='';
       if (verdict.code==='retap') {
+        const rail=verdict.rail;
         reset(verdict.message);
+        verdict.rail=rail;
         paintPoints();
       }
     }
@@ -222,6 +230,7 @@ const FitnessCamera = (() => {
     const video=el('live');
     if (TrainingPhoto.busy() || !usable() || recorder || video.readyState<2 || video.paused || taps.length>=template.anchors.length) return;
     hint='';
+    delete verdict.rail;
     taps.push({x,y});
     paintPoints();
     evaluate();
@@ -274,6 +283,12 @@ const FitnessCamera = (() => {
       if (event.target.disabled || lostWorkout()) { controls(); return; }
       history.replaceState({...history.state,fitnessCameraSession:event.target.checked?FitnessWorkout.id():null},'');
       controls();
+    };
+    el('camera-undo').onclick=()=>{
+      if(!usable() || recorder || TrainingPhoto.busy() || !taps.length || verdict.ready)return;
+      const keep=taps.slice(0,-1);
+      reset();taps=keep;
+      paintPoints();controls();
     };
     el('camera-reset').onclick=()=>{reset();paintPoints();controls();};
     const approval=el('camera-confirm');

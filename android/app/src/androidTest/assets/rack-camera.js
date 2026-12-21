@@ -1,0 +1,47 @@
+// Test-only camera. The rack is drawn independently of the guide SVG.
+// The triangular markers are not part of the video, only the actual rack.
+(() => {
+  const canvas=document.createElement('canvas');
+  canvas.width=800;canvas.height=600;
+  const g=canvas.getContext('2d');
+  g.scale(2,2);
+  function rect(x,y,w,h,fill){g.fillStyle=fill;g.fillRect(x,y,w,h);}
+  function paint(){
+    const wall=g.createLinearGradient(0,0,380,210);
+    wall.addColorStop(0,'#454843');wall.addColorStop(.42,'#77796f');wall.addColorStop(1,'#393f3e');
+    rect(0,0,400,300,wall);
+    rect(0,217,400,83,'#2b302e');rect(0,213,400,5,'#151919');
+    for(let y=225;y<=300;y+=18)rect(0,y,400,1,'#434843');
+    for(let x=18;x<400;x+=67)rect(x,0,1,213,'#ffffff10');
+    rect(50,14,123,4,'#fdf7d7');rect(226,14,123,4,'#fdf7d7');
+    g.fillStyle='#cfcdc1';g.font='bold 62px sans-serif';g.fillText('03',155,148);
+    g.font='bold 10px sans-serif';g.fillText('S Q U A T   R A C K',149,166);
+    rect(48,249,292,8,'#101312');rect(48,249,292,2,'#838982');
+    rect(88,63,216,9,'#141b1b');rect(89,64,214,2,'#abb4af');
+    for(const x of [88,295]){
+      rect(x,63,9,186,'#131a18');rect(x+1,63,1,186,'#b5b8ae');
+      for(let y=78;y<248;y+=9)rect(x+4,y,2,2,'#969a8f');
+      rect(x-5,242,19,7,'#141716');rect(x-4,243,17,1,'#949e94');
+    }
+    for(const y of [192,198])rect(96,y,199,3,'#2c322c');
+    if(window.rackMode==='covered'){
+      rect(267,103,69,111,'#3b322c');rect(269,106,65,105,'#be8958');
+      rect(269,135,65,3,'#4c4739');rect(269,182,65,3,'#4c4739');
+    }
+    rect(0,299,1,1,Date.now()%2?'#121212':'#444');
+  }
+  window.rackMode='covered';
+  navigator.mediaDevices.getUserMedia=async()=>{
+    paint();
+    const timer=setInterval(paint,65),stream=canvas.captureStream(15);
+    const track=stream.getVideoTracks()[0],stop=track.stop.bind(track);
+    track.stop=()=>{clearInterval(timer);stop();};
+    return stream;
+  };
+  window.markRack=()=>{
+    const viewport=document.querySelector('#camera-viewport'),r=viewport.getBoundingClientRect();
+    for(const [x,y] of [[88,63],[304,63],[304,249]]){
+      viewport.dispatchEvent(new MouseEvent('click',{detail:1,clientX:r.x+x*r.width/400,clientY:r.y+y*r.height/300}));
+    }
+  };
+})();

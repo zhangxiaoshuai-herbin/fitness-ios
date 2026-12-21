@@ -10,6 +10,7 @@
     {
       id: 'rack', name: '深蹲架', view: '正面略偏右',
       instruction: '让前侧两根立柱保持竖直，同时看见右后立柱。请对准固定架体，并确保三个标记处没有遮挡。',
+      rails: [["左前立柱",92,64,92,243],["右前立柱",258,64,258,243],["前横梁",92,64,258,64]],
       anchors: [
         point('左前立柱顶角', 92, 64),
         point('右后立柱顶角', 303, 43),
@@ -26,6 +27,7 @@
     {
       id: 'rackSide', name: '深蹲架 · 侧面', view: '训练者正侧面',
       instruction: '从训练者侧面看架体，让近侧两根立柱和侧面横梁贴合虚线。先做一次徒手下蹲，确认靠镜头一侧的髋、膝和脚踝全程可见。',
+      rails: [["左立柱",88,63,88,249],["右立柱",304,63,304,249],["上横梁",88,63,304,63]],
       anchors: [
         point('近侧左立柱与横梁交点',88,63), point('近侧右立柱与横梁交点',304,63),
         point('近侧右立柱与底座交点',304,249)
@@ -36,6 +38,7 @@
     {
       id: 'bench', name: '平板训练凳', view: '长边侧面略偏凳尾',
       instruction: '镜头朝向凳子长边，略转到能看见凳尾短边。保持两个支脚和整块凳垫入框。',
+      rails: [["凳垫长边",77,158,301,158],["右支脚",271,169,287,225]],
       anchors: [
         point('凳垫左侧近角', 77, 158),
         point('凳垫右侧远角', 322, 145),
@@ -52,6 +55,7 @@
     {
       id: 'pulldown', name: '高位下拉机', view: '侧面，配重塔在左',
       instruction: '沿侧面拍摄，让配重塔在画面左边、座椅在右边。对准固定塔架和坐垫，避开会摆动的下拉杆。',
+      rails: [["配重塔外沿",86,54,86,245],["上横梁",86,54,275,54]],
       anchors: [
         point('配重塔左上角', 86, 54),
         point('伸出横梁的右上角', 275, 54),
@@ -72,6 +76,7 @@
     {
       id: 'legpress', name: '斜轨腿举机', view: '正侧面，靠背在左',
       instruction: '从侧面拍摄，让固定斜轨向画面右上方延伸。用固定底架和导轨端头对线，踏板的位置随行程变化。',
+      rails: [["底架下沿",63,242,331,242],["固定斜轨",126,234,303,61]],
       anchors: [
         point('底架左端下角', 63, 242),
         point('斜轨顶端上角', 303, 61),
@@ -88,6 +93,7 @@
     {
       id: 'mat', name: '训练垫', view: '从长边侧拍，略高于垫面',
       instruction: '让训练垫长边横向入镜。镜头略高于垫面，直到近边与远边清楚分开，再为头、手和脚留出空间。',
+      rails: [["垫子近边",49,226,350,226],["垫子远边",82,177,327,177]],
       anchors: [
         point('近边左角', 49, 226),
         point('远边右角', 327, 177),
@@ -115,6 +121,7 @@
       'style="display:block;pointer-events:none" fill="none" stroke-linecap="round" stroke-linejoin="round">' +
       '<g stroke="#10160b" stroke-width="4" stroke-dasharray="8 6">' + paths(template.outline) + '</g>' +
       '<g stroke="#d1ff6a" stroke-width="2" stroke-dasharray="8 6">' + paths(template.outline) + '</g>' +
+      (template.rails||[]).map(([,x,y,u,v],i)=>'<path data-rail="'+i+'" d="M'+x+' '+y+'L'+u+' '+v+'" />').join('')+
       '<g stroke="#e8f7d5" stroke-width="1.4" stroke-dasharray="3 5">' + paths(template.detail) + '</g></svg>';
   }
 
