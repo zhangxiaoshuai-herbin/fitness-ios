@@ -49,6 +49,10 @@ def check(browser, origin, android_camera=None):
                 page.evaluate('fixture.pause()')
             else:
                 page.wait_for_function('fixture.ended')
+        expect(q('#camera-status')).to_contain_text('等 1 秒')
+        # Follow the same finish cue as in the Android recording test.
+        # performSet keeps the stream live for 400 ms after the last lift.
+        page.wait_for_timeout(600 if android_camera else 1000)
         q('#camera-stop').click()
         page.wait_for_function('n=>FitnessClips.count(FitnessWorkout.id()).then(x=>x===n)',arg=index+1)
     expect(q('#camera-saved')).to_contain_text('本次已存 2 段')

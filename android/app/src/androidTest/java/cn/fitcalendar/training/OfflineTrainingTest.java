@@ -536,10 +536,12 @@ public class OfflineTrainingTest {
         extraReview("squat-opening","徒手深蹲","opening");
     }
     @Test public void terminalReplay() throws Exception {
+        openPage();
         extraReview("squat-terminal","徒手深蹲","terminal");
     }
 
     @Test public void oneTopReplay() throws Exception {
+        openPage();
         extraReview("squat-one-top","徒手深蹲","oneTop");
     }
 
