@@ -3,7 +3,8 @@ set -euo pipefail
 mkdir -p android/results
 case "${1:-all}" in
   capture) methods=(recordedReport) ;;
-  single) methods=(scopedOrigin offlineReport pushup) ;;
+  single) methods=(scopedOrigin offlineReport) ;;
+  pushup) methods=(pushup) ;;
   multi) methods=(parallelLanes crossing) ;;
   all) methods=(scopedOrigin offlineReport pushup parallelLanes crossing recordedReport) ;;
   *) exit 2 ;;
@@ -38,7 +39,7 @@ function collect_screens() {
 trap 'kill "$logger_pid" 2>/dev/null || true; tail -60 android/results/log.txt; collect_screens; adb exec-out screencap -p >android/results/end.png' EXIT
 # Give each recording a fresh WebView process and retain evidence even if
 # the emulator disconnects later. The save/reload test stays in one session.
-if [[ "${1:-all}" == capture || "${1:-all}" == all ]]; then : >android/results/tests.txt; fi
+: >android/results/tests.txt
 for method in "${methods[@]}"; do
   adb shell am instrument -w -e class "cn.fitcalendar.training.OfflineTrainingTest#$method" cn.fitcalendar.training.test/androidx.test.runner.AndroidJUnitRunner | tee "android/results/$method.txt"
   cat "android/results/$method.txt" >>android/results/tests.txt

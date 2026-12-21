@@ -47,12 +47,42 @@ jobs:
           path: android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Training-Android-Test
+          path: android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  offline:
+    needs: android
+    name: 断网验收 (${{ matrix.suite }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [capture, single, pushup, multi]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: android/run-emulator.sh
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Training-Android
+          path: android/app/build/outputs/apk/debug
+      - uses: actions/download-artifact@v4
+        with:
+          name: Training-Android-Test
+          path: android/app/build/outputs/apk/androidTest/debug
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: 模拟摄像头录制、核对与保存报告
+      - name: 启动独立模拟器验证同一构建
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -63,34 +93,11 @@ jobs:
           cores: 2
           emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -noaudio -no-boot-anim -camera-back emulated
           disable-animations: true
-          script: bash android/run-emulator.sh capture
-      - name: 单人断网测试与同机解码对照
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          ram-size: 3072M
-          cores: 2
-          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -noaudio -no-boot-anim -camera-back emulated
-          disable-animations: true
-          script: bash android/run-emulator.sh single
-      - name: 单独启动模拟器验证双人和遮挡
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          ram-size: 3072M
-          cores: 2
-          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -noaudio -no-boot-anim -camera-back emulated
-          disable-animations: true
-          script: bash android/run-emulator.sh multi
+          script: bash android/run-emulator.sh ${{ matrix.suite }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Android-checks
+          name: Android-checks-${{ matrix.suite }}
           path: android/results/
+          if-no-files-found: error
           retention-days: 14
