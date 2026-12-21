@@ -2,7 +2,7 @@ name: 安卓安装包与离线训练测试
 on:
   workflow_dispatch:
   push:
-    branches: [ci/android-v1, ci/android-speed-v75, ci/android-tracking-v76, ci/android-decode-v77, ci/android-capture-v78, ci/android-sets-v79]
+    branches: [ci/android-v1, ci/android-speed-v75, ci/android-tracking-v76, ci/android-decode-v77, ci/android-capture-v78, ci/android-sets-v79, ci/android-duplicate-v80]
     paths: ['android/**', '.github/workflows/android.yml', 'web/dist/**', 'web/worker/pose-assets.mjs']
 permissions:
   contents: read
@@ -62,7 +62,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [capture, single, pushup, multi, sets]
+        suite: [capture, single, pushup, multi, sets, pushup14]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -85,7 +85,7 @@ jobs:
       - name: 启动独立模拟器验证同一构建
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: ${{ matrix.suite == 'pushup14' && 34 || 35 }}
           target: google_apis
           arch: x86_64
           profile: pixel_6
@@ -94,6 +94,12 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -noaudio -no-boot-anim -camera-back emulated
           disable-animations: true
           script: bash android/run-emulator.sh ${{ matrix.suite }}
+      - name: 模拟器掉线时检查内存和进程异常
+        if: failure()
+        run: |
+          free -h
+          cat /sys/fs/cgroup/memory.events || true
+          sudo dmesg | grep -Ei "oom|killed process|segfault|qemu" | tail -20 || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -158,3 +158,91 @@ test('one alternating miss retains two recent sightings, never a stale companion
   t.next([p],.375);
   assert.equal(t.lane([q],.5,400),null);
 });
+
+// Replay the worker with controlled detections so each independent veto can
+// be tested, including handedness and frames that must not advance a count.
+function mirroredReplay(options={}) {
+  const vm=require('node:vm');
+  const scene=[], samples=[], transforms=[];
+  function pose(x=0) {
+    const p=Array.from({length:33},()=>({x:.4+x,y:.55,visibility:1}));
+    for(const side of [0,1])for(const [joint,dx,y] of [[11,0,.25],[23,0,.5],[25,-.12,.56],[27,-.1,.8]]){
+      p[joint+side]={x:.4+x+dx+.035*side,y,visibility:1};
+    }
+    return p;
+  }
+  function flip(p){
+    return p.map((_,i)=>{
+      if(i<11)return null;
+      const q=p[i%2?i+1:i-1];
+      return {...q,x:1-q.x};
+    });
+  }
+  class Canvas {
+    constructor(w,h){this.width=w;this.height=h;}
+    getContext(){return {drawImage(){},getImageData(){},setTransform(...args){transforms.push(args);}};}
+    transferToImageBitmap(){return {close(){}};}
+  }
+  const sandbox={importScripts(){},OffscreenCanvas:Canvas,ReviewTracking,
+    self:{},detector:{detect(){assert.ok(scene.length,'unexpected extra inference');return {landmarks:scene.shift()};}},
+    OutfitMatcher:{people(_,list){return list.map((p,i)=>torso(Math.round(p[11].x*400),100,p[11].shirt));}},
+    RepCycles:{create(){return {add(t,p){samples.push([t,p]);}};}}};
+  const worker=require('node:fs').readFileSync(require.resolve('../dist/review-worker.js'),'utf8');
+  vm.runInNewContext(worker,sandbox);
+  const image={width:400,height:300};
+  async function run(time,poses,retryLast=false){
+    scene.push(poses);
+    return sandbox.run({type:'sample',image,time,retryLast});
+  }
+  async function trial(){
+    scene.push([pose()]);
+    await sandbox.run({type:'preview',image,time:0});
+    await sandbox.run({type:'select',index:0,kind:options.kind||'squat'});
+    await run(.125,options.neighbour?[pose(),pose(.45)]:[pose()]);
+    await run(.25,[pose()]);
+    await run(.375,[pose()]);
+    const pair=()=>{
+      const second=pose(.002);
+      if(!options.clear)second[26].visibility=.2;
+      if(options.otherShirt)second[11].shirt=[0,0,230];
+      if(options.secondFoot)second[27].x+=.10;
+      if(options.straight)second[25].y=.72;
+      if(options.hidden)second[25].visibility=.2;
+      return [pose(),second];
+    };
+    for (const t of [.5,.5+1/24]){
+      const check=await run(t,pair());
+      if(!check.retry)return check;
+    }
+    const a=pose(), b=pose();
+    if(options.otherKnee)b[25].x-=.12;
+    if(options.swapSide)b[27].visibility=.25;
+    if(options.otherLook)a[11].shirt=[0,0,240];
+    const scaled=pair();
+    if(options.third)scaled.push(pose(.45));
+    scene.push(pair(),scaled,options.double?[flip(a),flip(b)]:[flip(a)],options.noBody?[]:[flip(b)]);
+    return sandbox.run({type:'sample',image,time:.5+2/24,retryLast:true});
+  }
+  return {trial,samples,transforms};
+}
+test('a persistent duplicate at squat depth needs two unique mirror views and counts only one sample',async()=>{
+  const replay=mirroredReplay();
+  assert.ok((await replay.trial()).ok);
+  assert.deepEqual(replay.transforms,[[-1,0,0,1,348,0],[-1,0,0,1,288,0]]);
+  assert.deepEqual(replay.samples.map(s=>s[0]),[0,.125,.25,.375,.5+2/24]);
+  const restored=replay.samples.at(-1)[1];
+  assert.equal(restored[0],null);
+  assert.ok(Math.abs(restored[27].x-.3)<1e-6);
+  assert.ok(Math.abs(restored[28].x-.335)<1e-6);
+});
+test('conflicting joints, two visible people, bystanders and pushups cannot use squat recovery',async()=>{
+  for (const option of ['clear','secondFoot','straight','hidden','third','double','noBody',
+                         'otherKnee','otherLook','otherShirt','swapSide','neighbour','kind']){
+    const replay=mirroredReplay({[option]:option==='kind'?'pushup':true});
+    const result=await replay.trial();
+    assert.ok(!result.ok && (result.stop||result.retry),option);
+    assert.equal(replay.samples.length,4,option);
+    if(['clear','otherShirt','third','neighbour','kind'].includes(option))
+      assert.equal(replay.transforms.length,0,option);
+  }
+});

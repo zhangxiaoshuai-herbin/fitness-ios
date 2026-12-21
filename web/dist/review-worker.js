@@ -1,7 +1,7 @@
 'use strict';
 importScripts('./pose-model.js','./rep-cycles.js','./review-tracking.js');
 
-let frame, ctx, preview, follow, reps;
+let frame, ctx, preview, follow, reps, squat, soloSamples;
 function observe(image,time) {
   const w=image.width,h=image.height;
   if (!frame) {
@@ -26,6 +26,27 @@ function recheck(image,observation){
   const sample=small.transferToImageBitmap();
   try {
     const found=detector.detect(sample).landmarks;
+    // Only recheck an isolated, persistent double detection. A third
+    // detection, a disagreement with a single detection, or a bystander
+    // in recent frames must never be resolved by mirroring.
+    if(found.length===2 && squat && soloSamples>=3) {
+      const pixels=ctx.getImageData(0,0,w,h);
+      const people=OutfitMatcher.people(pixels,found);
+      const views=bodies.map((body,i)=>({body,pose:poses[i]}));
+      for(const [i,pose] of found.entries()){
+        pose.fill(null,0,11);
+        views.push({body:ReviewTracking.body(pose,people[i],w,h),pose});
+      }
+      if(!ReviewTracking.sameSquat(views,w,h))return null;
+      const region={left:0,width:w};
+      const a=inspectLane(image,observation,region,.87,true);
+      if(!a)return null;
+      const b=inspectLane(image,observation,region,.72,true);
+      if(!b || !follow.corroborated(a.body,b.body) ||
+          !ReviewTracking.sameSide(a.pose,b.pose,w,h,a.body.span) ||
+          !ReviewTracking.sameSquat([...views,a,b],w,h))return null;
+      return {p:a.body,points:a.pose};
+    }
     if(found.length!==1)return null;
     c.drawImage(sample,0,0);
     const [person]=OutfitMatcher.people(c.getImageData(0,0,width,height),found);
@@ -37,17 +58,25 @@ function recheck(image,observation){
 }
 // Re-run the model on two views of this exact timestamp. Map each
 // landmark back to the original image before comparing it or counting.
-function inspectLane(image,raw,region,scale){
+function inspectLane(image,raw,region,scale,mirror=false){
   const {w,h}=raw;
   const width=Math.round(region.width*scale), height=Math.round(h*scale);
   const crop=new OffscreenCanvas(width,height);
   const c=crop.getContext('2d',{alpha:false,willReadFrequently:true});
+  if(mirror)c.setTransform(-1,0,0,1,width,0);
   c.drawImage(image,region.left,0,region.width,h,0,0,width,height);
   const sample=crop.transferToImageBitmap();
   try {
     const found=detector.detect(sample).landmarks;
     if(found.length!==1)return null;
-    const pose=found[0].map((p,i)=>i<11?null:{...p,x:(region.left+p.x*region.width)/w});
+    // Reflect the coordinates back and swap left/right anatomical labels
+    // before sampling clothing or feeding either leg's repetition state.
+    const pose=found[0].map((p,i)=>{
+      if(i<11)return null;
+      if(mirror)p=found[0][i%2?i+1:i-1];
+      const x=mirror?1-p.x:p.x;
+      return {...p,x:(region.left+x*region.width)/w};
+    });
     const [person]=OutfitMatcher.people(ctx.getImageData(0,0,w,h),[pose]);
     const body=ReviewTracking.body(pose,person,w,h);
     return body?{body,pose}:null;
@@ -75,6 +104,8 @@ async function run({type,image,time,index,kind,retryLast}) {
   if (type==='select') {
     const {bodies,time:at,poses,w,h}=preview;
     follow=ReviewTracking.create(bodies,index,at);
+    squat=kind==='squat';
+    soloSamples=bodies.length===1?1:0;
     reps=RepCycles.create(kind);
     reps.add(at,poses[index],w,h);
     preview=null;
@@ -94,10 +125,12 @@ async function run({type,image,time,index,kind,retryLast}) {
       if(!checked)return verdict;
       const single=follow.next([checked.p],time);
       if(single.index!==0)return single;
+      soloSamples=0;
       reps.add(time,checked.points,w,h);
       return {ok:true};
     }
     if (!Number.isInteger(verdict.index)) return verdict;
+    soloSamples=bodies.length===1?soloSamples+1:0;
     reps.add(time,poses[verdict.index],w,h);
     return {ok:true};
   }

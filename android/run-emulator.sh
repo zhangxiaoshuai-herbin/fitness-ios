@@ -5,7 +5,7 @@ case "${1:-all}" in
   sets) methods=(consecutiveSets) ;;
   capture) methods=(recordedReport) ;;
   single) methods=(scopedOrigin offlineReport) ;;
-  pushup) methods=(pushup) ;;
+  pushup|pushup14) methods=(pushup) ;;
   multi) methods=(parallelLanes crossing) ;;
   all) methods=(scopedOrigin offlineReport pushup parallelLanes crossing recordedReport consecutiveSets) ;;
   *) exit 2 ;;

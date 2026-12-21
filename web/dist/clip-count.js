@@ -233,7 +233,7 @@ const ClipCount=(()=>{
               verdict=await snapshot(t+dt,'sample',dt===2/24);
             }
             if(!verdict.ok){
-              stop=verdict.stop||'画面中有重叠的人，无法继续确认。';
+              stop=verdict.stop||'没能确认是同一个人，计数已停止。请回看中断处。';
               job.at=Math.round(t*1000);break;
             }
             progress.value=t-from;

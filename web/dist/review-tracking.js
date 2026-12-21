@@ -56,7 +56,7 @@ globalThis.ReviewTracking = (() => {
             overlap(a.box,b.box)>.45 && dot(a,b)>.65 &&
             length(a,b)<Math.max(a.span,b.span)*.52 &&
             !changed(a.shirt,b.shirt) && !near.some(p=>changed(shirt,p.shirt))) return {retry:true};
-        return stop('两个人的位置重叠了，无法分清。');
+        return stop('识别框重叠，没能确认是同一个人。请回看中断处。');
       }
       const p=near[0];
       if (!selectable(frame,frame.indexOf(p))) return stop('人物重叠了，已停止跟随。');
@@ -152,5 +152,36 @@ globalThis.ReviewTracking = (() => {
       return visible(p) && visible(q) && Math.hypot((p.x-q.x)*w,(p.y-q.y)*h)<.28*span;
     }));
   }
-  return {body,selectable,create,agrees,sameSide};
+  // At the bottom of a side-on squat the far leg can disappear. Require
+  // the same planted foot and complete near side in every view. A second
+  // visible leg may not contradict that match, even in just one pair.
+  function sameSquat(views,w,h) {
+    if (views.length<2 || views.some(v=>!v?.body?.shirt || v.pose?.length!==33)) return false;
+    const strong=p=>visible(p) && p.visibility>=.6 && (p.presence??1)>=.6;
+    if (![0,1].some(side=>{
+      // Restrict recovery to a bent leg in a side view with an uncertain
+      // far leg. Two fully observed skeletons remain ambiguous.
+      if (!views.slice(0,2).some(v=>!visible(v.pose[26-side]) || !visible(v.pose[28-side])))return false;
+      return views.every(({pose,body})=>{
+        if (![11,23,25,27].every(i=>strong(pose[i+side])))return false;
+        const hip=pose[23+side], knee=pose[25+side], ankle=pose[27+side];
+        return pose[11+side].y<hip.y && Math.abs(hip.y-knee.y)*h<.65*body.span &&
+          Math.abs(hip.x-knee.x)*w>.25*body.span && ankle.y>Math.max(hip.y,knee.y);
+      });
+    }))return false;
+    if (!views.every(v=>[11,12,23,24].every(i=>visible(v.pose[i]))))return false;
+    for (let i=0;i<views.length;i++) for (let j=0;j<i;j++) {
+      const a=views[i].body, b=views[j].body, span=Math.max(a.span,b.span);
+      if (!(Math.min(a.span,b.span)>=.75*span && dot(a,b)>.9 &&
+            length(a,b)<.22*span && overlap(a.box,b.box)>.83) || changed(a.shirt,b.shirt))return false;
+      for (const k of [11,12,23,24,25,26,27,28]) {
+        const p=views[i].pose[k], q=views[j].pose[k];
+        if (!visible(p) || !visible(q))continue;
+        const limit=k<=12 ? .42 : k<=24 ? .23 : k<=26 ? .36 : .19;
+        if (Math.hypot((p.x-q.x)*w,(p.y-q.y)*h)>limit*span)return false;
+      }
+    }
+    return true;
+  }
+  return {body,selectable,create,agrees,sameSide,sameSquat};
 })();
