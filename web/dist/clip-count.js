@@ -35,7 +35,7 @@ const ClipCount=(()=>{
     if(slow-fast>=Math.max(450,fast*.25))return '第 '+(duration.indexOf(slow)+1)+' 次用时 '+sec(slow)+'，比最快一次多 '+sec(slow-fast)+'。回看最低点，看看有没有额外停顿。';
     return '这组每次用时 '+sec(fast)+' 至 '+sec(slow)+'，节奏接近。下组可以沿用这个节奏，留意最后一次的动作幅度。';
   }
-  function summary(group,entry,play,url){
+  function summary(group,entry,play,url,blob){
     const r=entry.motionReview,range=entry.reviewRangeMs??null;
     const times=(entry.returnMarksMs||[]).filter(ms=>!range || (ms>=range[0] && ms<=range[1]));
     if(!valid(r,entry.name,times,entry.amount,range))return;
@@ -50,7 +50,7 @@ const ClipCount=(()=>{
     })));
     panel.append(buttons,element('small','','点一次看屈曲最深的画面。时间为录像估算。'));
     if(r.cycles.length>=2 && url){
-      const compare=button('','两次对照',()=>RepCompare.open(group,url,r));
+      const compare=button('','两次对照',()=>RepCompare.open(group,url,r,blob));
       compare.className='compare-open';
       panel.append(compare);
     }

@@ -19,7 +19,7 @@ const RepCompare=(()=>{
     return phase===0?'起始':phase===50?'最低点':phase===100?'回位':
       phase<50?'下放 '+(phase*2)+'%':(movement==='俯卧撑'?'撑起 ':'起身 ')+((phase-50)*2)+'%';
   }
-  function open(group,url,review){
+  function open(group,url,review,blob){
     const {cycles,movement}=review;
     if(!group.isConnected || !url || cycles.length<2 || dialog.open || document.hidden)return;
     const picked=pair(cycles);
@@ -94,15 +94,23 @@ const RepCompare=(()=>{
         try{action();}catch{fail();}
       });
     }
+    const direct=globalThis.trainingCompareReader?.(video,blob,signal);
     async function frame(ms){
       const t=ms/1000;
       if(!alive() || !Number.isFinite(t) || t<0 || t>video.duration)throw Error('range');
-      if(video.seeking || Math.abs(video.currentTime-t)>.0001)
-        await wait('seeked',()=>{video.currentTime=t;});
-      if(!alive() || video.readyState<2 || video.seeking || Math.abs(video.currentTime-t)>.03)throw Error('frame');
       const scale=Math.min(1,900/Math.max(video.videoWidth,video.videoHeight));
       const canvas=document.createElement('canvas');
       canvas.width=Math.round(video.videoWidth*scale);canvas.height=Math.round(video.videoHeight*scale);
+      if(direct){
+        await direct(canvas,t);
+        return canvas;
+      }
+      if(video.seeking || Math.abs(video.currentTime-t)>.0001){
+        await wait('seeked',()=>{video.currentTime=t;});
+        // Allow a compositor refresh before copying the seeked picture.
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      }
+      if(!alive() || video.readyState<2 || video.seeking || Math.abs(video.currentTime-t)>.03)throw Error('frame');
       const ctx=canvas.getContext('2d',{alpha:false});
       ctx.drawImage(video,0,0,canvas.width,canvas.height);
       return canvas;

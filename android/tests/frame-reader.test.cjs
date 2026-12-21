@@ -69,7 +69,7 @@ function setup(opts={}) {
   const ctx={level:opts.seen??60,getImageData(){return {data:new Uint8Array(512).fill(this.level)};}};
   const canvas={width:360,height:203,getContext:()=>ctx};
   const read=window.trainingSequence(video,canvas,10,controller.signal,asset,opts.from??0);
-  return {read,log,controller};
+  return {read,log,controller,compare:()=>window.trainingCompareReader(video,asset,controller.signal)};
 }
 
 test('decodes the chosen range in presentation order, closes samples and disposes once',async()=>{
@@ -213,5 +213,42 @@ test('abort or timeout releases a terminal probe even if the codec responds late
     assert.equal(log.freed,1);
     assert.equal(log.frames.length,0);
     controller.abort();
+  }
+});
+
+test('comparison paints the requested sample and records its actual presentation time',async()=>{
+  const {compare,controller,log}=setup({random:'good'});
+  const draw=compare(),canvas={width:360,height:203,dataset:{},getContext:()=>({})};
+  await draw(canvas,1.875);
+  assert.equal(canvas.dataset.pts,'1865');
+  await draw(canvas,8.25);
+  assert.equal(canvas.dataset.pts,'8240');
+  assert.deepEqual(log.random,[1.875,8.25]);
+  assert.equal(log.frames.length,2);
+  assert.equal(log.freed,2);
+  controller.abort();
+  assert.equal(log.closes,1);
+  await assert.rejects(draw(canvas,2));
+});
+
+test('comparison never paints an old, out-of-bounds or cancelled sample',async()=>{
+  for(const opts of [{random:'block'},{random:'fail'},{random:'good',start:.7},{prior:5}]){
+    let release;
+    const block=new Promise(resolve=>release=resolve);
+    const {compare,controller,log}=setup({...opts,block});
+    const draw=compare();
+    const canvas={width:360,height:203,dataset:{},getContext:()=>({})};
+    await assert.rejects(draw(canvas,-1));
+    await assert.rejects(draw(canvas,10.1));
+    const check=assert.rejects(draw(canvas,6));
+    if(opts.random==='block'){
+      await new Promise(resolve=>setImmediate(resolve));
+      controller.abort();release();
+    }
+    await check;
+    controller.abort();
+    assert.equal(log.opens,log.closes);
+    assert.equal(log.frames.length,0);
+    assert.equal(canvas.dataset.pts,undefined);
   }
 });

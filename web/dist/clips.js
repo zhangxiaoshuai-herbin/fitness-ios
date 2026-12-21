@@ -388,7 +388,7 @@ const FitnessClips=(()=>{
         if(requested && (request.continueReview ||
            (rows.length===1 && row.subjectHint && !row.imported)))directReview=analyze;
       }
-      if(linked?.motionReview)ClipCount.summary(group,linked,play,url);
+      if(linked?.motionReview)ClipCount.summary(group,linked,play,url,row.blob);
       const timing=intervalPanel(linked,url);
       if(timing)group.append(timing);
       group.append(actions);section.append(group);

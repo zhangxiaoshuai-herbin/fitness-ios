@@ -175,6 +175,48 @@
     return read;
   }
 
+  // A WebView seek can finish while drawImage still sees the old picture.
+  // Use a presentation-timestamped sample for each side of a comparison.
+  window.trainingCompareReader=(video,blob,signal)=>{
+    if(!(blob instanceof Blob) || !blob.size || typeof VideoDecoder!=='function')return;
+    let input,sink,closed=false;
+    const stop=()=>{
+      closed=true;
+      signal.removeEventListener('abort',stop);
+      input?.dispose();input=null;
+    };
+    if(signal.aborted)return;
+    signal.addEventListener('abort',stop,{once:true});
+    async function draw(canvas,time){
+      if(!sink){
+        const {Input,MP4,QTFF,WEBM,MATROSKA,BlobSource,VideoSampleSink}=await decoder();
+        if(closed)throw Error('cancelled');
+        input=new Input({formats:[MP4,QTFF,WEBM,MATROSKA],source:new BlobSource(blob)});
+        sink=new VideoSampleSink(await primary(input,video));
+      }
+      if(closed)throw Error('cancelled');
+      const sample=await sink.getSample(time);
+      if(!sample)throw Error('missing frame');
+      try {
+        const pts=sample.timestamp;
+        if(closed || !Number.isFinite(pts) || pts>time+.002 || time-pts>.21 ||
+            (sample.duration>0 && pts+sample.duration<time-.002))throw Error('timestamp');
+        const ctx=canvas.getContext('2d',{alpha:false});
+        sample.draw(ctx,0,0,canvas.width,canvas.height);
+        canvas.dataset.pts=String(Math.round(pts*1000));
+      } finally {sample.close();}
+    }
+    return async (canvas,time)=>{
+      if(closed || !Number.isFinite(time) || time<0 || time>video.duration)throw Error('range');
+      let timer;
+      const timeout=new Promise((_,reject)=>{
+        timer=setTimeout(()=>{stop();reject(Error('decoder timeout'));},6000);
+      });
+      try{await Promise.race([draw(canvas,time),timeout]);}
+      finally{clearTimeout(timer);}
+    };
+  };
+
   window.trainingSequence=(video,canvas,end,signal,blob,from)=>{
     if(!video.muted || signal.aborted)return;
     if(typeof VideoDecoder!=='function' || !(blob instanceof Blob) || !blob.size ||

@@ -537,11 +537,20 @@ public class OfflineTrainingTest {
         String verify="(key=>{const c=JSON.parse(localStorage.getItem(storageKey)).logs[0].entries[0].motionReview.cycles;"
             +"const rows=Array.from(document.querySelectorAll('.compare-card'));"
             +"return rows.length===2&&rows.every(row=>{const i=row.querySelector('select').selectedIndex;"
-            +"const v=row.querySelector('canvas');return v.width>0&&Number(v.dataset.ms)===c[i][key]})})";
+            +"const v=row.querySelector('canvas');const pts=Number(v.dataset.pts);return v.width>0&&Number(v.dataset.ms)===c[i][key]&&pts<=c[i][key]+2&&pts>=c[i][key]-210})})";
         waitFor(ready,18);
         assertEquals("true",js(verify+"('bottom')"));
         assertEquals("true",js("dialog.scrollWidth<=dialog.clientWidth"));
+        js("window.lowPixels=Array.from(document.querySelectorAll('.compare-card canvas'),v=>v.getContext('2d').getImageData(0,0,v.width,v.height).data)");
         if(!recorded)screenshot("compareLow");
+        js("document.querySelector('.compare-anchors [data-phase=\"100\"]').click()");
+        waitFor(ready,18);
+        assertEquals("true",js(verify+"('end')"));
+        // Both images, including the first decoded frame, must actually change.
+        assertEquals("true",js("Array.from(document.querySelectorAll('.compare-card canvas')).every((v,i)=>{"
+            +"const pixels=v.getContext('2d').getImageData(0,0,v.width,v.height).data;"
+            +"let n=0;for(let k=1;k<pixels.length;k+=4)if(Math.abs(pixels[k]-lowPixels[i][k])>25)n++;return n>v.width*v.height*.005})"));
+        js("delete window.lowPixels");
         js("document.querySelectorAll('.compare-card select').forEach((s,i)=>{s.selectedIndex=i?0:2;s.dispatchEvent(new Event('change'))});"
             +"const range=document.querySelector('.compare-track input');for(let n=0;n<=100;n++){range.value=n;range.dispatchEvent(new Event('input'))}");
         waitFor(ready,18);
