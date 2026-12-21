@@ -183,5 +183,37 @@ globalThis.ReviewTracking = (() => {
     }
     return true;
   }
-  return {body,selectable,create,agrees,sameSide,sameSquat};
+  // On some side views the detector puts a short second torso inside
+  // the lifter's waist. Never follow that extra torso. Require the same
+  // two feet, a stationary stance and a single matching full-size pose
+  // in each reflected image, in addition to the normal colour checks.
+  function nestedSquat(views,history,w,h){
+    if(views.length!==4 || history.length!==3 ||
+        views.some(v=>!v.body?.shirt || v.pose?.length!==33))return null;
+    const pair=(a,b)=>a.body.span>b.body.span?[a,b]:[b,a];
+    const [a,small]=pair(views[0],views[1]), [b,other]=pair(views[2],views[3]);
+    if(!sameSquat([a,b],w,h))return null;
+    const near=(p,q,r)=>visible(p) && visible(q) &&
+      Math.hypot((p.x-q.x)*w,(p.y-q.y)*h)<r;
+    for(const [full,inner] of [[a,small],[b,other]]){
+      const x=full.body,y=inner.body;
+      if(y.span<.45*x.span || y.span>.70*x.span || dot(x,y)<.65 ||
+          overlap(x.box,y.box)<.9 || y.box.width*y.box.height>.48*x.box.width*x.box.height ||
+          y.y-x.y<.15*x.span || changed(x.shirt,y.shirt))return null;
+      // Distinct feet, even with the same outfit, rule out this recovery.
+      if(![27,28].every(i=>near(full.pose[i],inner.pose[i],.27*x.span)) ||
+         ![25,26].some(i=>near(full.pose[i],inner.pose[i],.18*x.span)))return null;
+    }
+    if(changed(small.body.shirt,other.body.shirt) ||
+        ![11,12,23,24,27,28].every(i=>near(small.pose[i],other.pose[i],.17*a.body.span)))return null;
+    // Both feet must be distinct and match their own previously tracked
+    // positions. A foot concealed in the entire history is not evidence.
+    if(near(a.pose[27],a.pose[28],.34*a.body.span))return null;
+    for(const i of [27,28]){
+      const seen=history.map(p=>p[i]).filter(visible);
+      if(!seen.length || !seen.every(p=>near(a.pose[i],p,.26*a.body.span)))return null;
+    }
+    return [a,b];
+  }
+  return {body,selectable,create,agrees,sameSide,sameSquat,nestedSquat};
 })();

@@ -246,3 +246,68 @@ test('conflicting joints, two visible people, bystanders and pushups cannot use 
       assert.equal(replay.transforms.length,0,option);
   }
 });
+
+// Rounded coordinates from the 720 x 406 public squat-recorded.webm
+// regression. Two normal views and two horizontal reflections, in source
+// coordinates. These are test data, never part of the shipped application.
+function waistViews(){
+  const frame=[
+    [[115,114,79],[[395,216,100],[440,203,100],[428,295,100],[447,294,100],[376,315,99],[429,324,27],[402,374,99],[452,360,52]]],
+    [[87,69,52],[[406,254,100],[420,253,100],[390,305,100],[398,301,100],[369,324,97],[394,317,63],[392,355,98],[441,356,85]]],
+    [[117,117,79],[[400,218,100],[448,209,100],[425,298,100],[450,296,100],[372,314,98],[443,319,35],[403,375,97],[453,358,60]]],
+    [[77,66,47],[[413,249,100],[428,253,100],[395,302,100],[403,302,100],[368,326,98],[395,320,68],[392,360,97],[443,355,82]]],
+    [[105,105,75],[[397,220,100],[438,212,100],[428,299,100],[451,298,100],[374,314,100],[427,323,87],[405,379,98],[453,363,95]]],
+    [[109,108,77],[[397,217,100],[438,210,100],[427,296,100],[451,296,100],[381,326,100],[427,321,88],[403,376,99],[453,363,95]]]
+  ];
+  return frame.map(([shirt,joints])=>{
+    const pose=Array(33).fill(null);
+    [11,12,23,24,25,26,27,28].forEach((i,j)=>{
+      const [x,y,v]=joints[j];
+      pose[i]={x:x/720,y:y/406,visibility:v/100};
+    });
+    const torso=joints.slice(0,4), xs=torso.map(j=>j[0]/720),ys=torso.map(j=>j[1]/406);
+    const width=Math.max(...xs)-Math.min(...xs),height=Math.max(...ys)-Math.min(...ys);
+    const pad=Math.max(.015,Math.max(width,height)*.15);
+    const box={x:Math.min(...xs)-pad,y:Math.min(...ys)-pad,width:width+pad*2,height:height+pad*2};
+    return {pose,body:body(pose,{shirt,box},720,406)};
+  });
+}
+test('a nested waist box requires two matching detections of planted feet and independent reflection agreement',()=>{
+  const [a,x,b,y,u,v]=waistViews();
+  const prior=[a.pose,b.pose,u.pose];
+  assert.equal(ReviewTracking.sameSquat([a,x,b,y],720,406),false);
+  for(const views of [[a,x,b,y],[x,a,b,y],[a,x,y,b],[x,a,y,b]]){
+    const strong=ReviewTracking.nestedSquat(views,prior,720,406);
+    assert.deepEqual(strong,[a,b]);
+    assert.ok(ReviewTracking.sameSquat([...strong,u,v],720,406));
+  }
+  v.pose[28].x+=.15;
+  assert.equal(ReviewTracking.sameSquat([a,b,u,v],720,406),false);
+});
+test('unseen feet, shifted stance, extra people and conflicting clothing veto nested recovery',()=>{
+  const reject=(views,prior)=>assert.equal(ReviewTracking.nestedSquat(views,prior,720,406),null);
+  const base=waistViews().slice(0,4), stance=base[0].pose;
+  reject(base,[]);
+  reject(base,[stance,stance]);
+  reject([...base,base[0]],[stance,stance,stance]);
+  for(const change of [
+    v=>v[1].pose[27].x-=.065,
+    v=>v[3].pose[28].visibility=.2,
+    v=>v[1].body.shirt=[240,20,20],
+    v=>v[3].body.box.x-=.09,
+    v=>v[3].pose[11].y-=.1,
+    v=>v[0].body.shirt=null,
+    v=>v[1].body.span=87,
+    v=>v[1].body=null
+  ]){
+    const views=waistViews().slice(0,4);
+    change(views);
+    reject(views,[stance,stance,stance]);
+  }
+  const old=waistViews()[0].pose;
+  old[27].x-=.1;
+  reject(base,[old,stance,stance]);
+  old[28]=null;
+  old[27]=stance[27];
+  reject(base,[old,old,old]);
+});

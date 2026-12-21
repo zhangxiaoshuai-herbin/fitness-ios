@@ -1,7 +1,7 @@
 'use strict';
 importScripts('./pose-model.js','./rep-cycles.js','./review-tracking.js');
 
-let frame, ctx, preview, follow, reps, squat, soloSamples;
+let frame, ctx, preview, follow, reps, squat, soloSamples, stance;
 function observe(image,time) {
   const w=image.width,h=image.height;
   if (!frame) {
@@ -37,14 +37,16 @@ function recheck(image,observation){
         pose.fill(null,0,11);
         views.push({body:ReviewTracking.body(pose,people[i],w,h),pose});
       }
-      if(!ReviewTracking.sameSquat(views,w,h))return null;
+      const primary=ReviewTracking.sameSquat(views,w,h)?views:
+        stance && ReviewTracking.nestedSquat(views,stance,w,h);
+      if(!primary)return null;
       const region={left:0,width:w};
       const a=inspectLane(image,observation,region,.87,true);
       if(!a)return null;
       const b=inspectLane(image,observation,region,.72,true);
       if(!b || !follow.corroborated(a.body,b.body) ||
           !ReviewTracking.sameSide(a.pose,b.pose,w,h,a.body.span) ||
-          !ReviewTracking.sameSquat([...views,a,b],w,h))return null;
+          !ReviewTracking.sameSquat([...primary,a,b],w,h))return null;
       return {p:a.body,points:a.pose};
     }
     if(found.length!==1)return null;
@@ -106,6 +108,7 @@ async function run({type,image,time,index,kind,retryLast}) {
     follow=ReviewTracking.create(bodies,index,at);
     squat=kind==='squat';
     soloSamples=bodies.length===1?1:0;
+    stance=squat && bodies.length===1?[poses[index]]:null;
     reps=RepCycles.create(kind);
     reps.add(at,poses[index],w,h);
     preview=null;
@@ -114,6 +117,9 @@ async function run({type,image,time,index,kind,retryLast}) {
   if (type==='sample') {
     const raw=observe(image,time);
     const {bodies,poses,w,h}=raw;
+    // A bystander at any accepted observation disables the waist-box
+    // exception for the remainder of the clip.
+    if(bodies.length>2 || bodies.some(p=>!p))stance=null;
     const region=follow.lane(bodies,time,w);
     if(region && !recoverLane(image,raw,region) && !retryLast)return {retry:true};
     // A lone detector miss can be re-sampled within the existing 210 ms
@@ -126,11 +132,17 @@ async function run({type,image,time,index,kind,retryLast}) {
       const single=follow.next([checked.p],time);
       if(single.index!==0)return single;
       soloSamples=0;
+      if(stance)stance.length=0;
       reps.add(time,checked.points,w,h);
       return {ok:true};
     }
     if (!Number.isInteger(verdict.index)) return verdict;
     soloSamples=bodies.length===1?soloSamples+1:0;
+    if(bodies.length!==1)stance=null;
+    if(stance){
+      stance.push(poses[verdict.index]);
+      if(stance.length>3)stance.shift();
+    }
     reps.add(time,poses[verdict.index],w,h);
     return {ok:true};
   }
