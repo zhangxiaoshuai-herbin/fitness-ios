@@ -114,6 +114,45 @@ def run(page, origin):
     print("PASS one opening hint, raw coordinates at", first["subjectHintMs"], "ms, reload and unrelated recordings")
 
 
+def slow_opening(browser, origin, crowded):
+    # Force the live observations to arrive too late for the 370 ms gate.
+    # Timing of the independent review must not turn a bystander into a hint.
+    page=browser.new_page(viewport={'width':402,'height':874})
+    page.add_init_script('''const BaseWorker=window.Worker;
+        window.checks=0;
+        window.Worker=class extends BaseWorker{
+          set onmessage(fn){
+            super.onmessage=!fn?null:event=>{
+              if('match' in event.data)setTimeout(()=>fn(event),480);else fn(event);
+            };
+          }
+          postMessage(data,ports){
+            if(data.opening)window.checks++;
+            return super.postMessage(data,ports);
+          }
+        };''')
+    open_camera(page, origin, workout=True)
+    q=page.locator
+    q('#photo-action').click()
+    expect(q('#training-photo')).to_have_attribute('data-mode','confirm',timeout=35000)
+    q('#photo-action').click()
+    expect(q('#training-photo')).to_have_attribute('data-matched','yes',timeout=10000)
+    q('#camera-confirm').check()
+    q('#camera-record').click()
+    if crowded:
+        page.evaluate("setScene('squat-two-lanes')")
+    page.wait_for_function('window.checks===1', timeout=4000)
+    page.wait_for_timeout(1600)
+    q('#camera-stop').click()
+    expect(q('#camera-saved')).to_contain_text('已保存到本次训练')
+    saved,=page.evaluate(ROWS)
+    assert ('subjectHint' in saved)==(not crowded),saved
+    if not crowded:
+        assert 0<saved['subjectHintMs']<1000
+    page.close()
+    print('PASS delayed opening with', 'two people' if crowded else 'one person')
+
+
 if __name__ == "__main__":
     Files.models = model_files()
     with ThreadingHTTPServer(("127.0.0.1", 0), partial(Files, directory=str(ROOT / "dist"))) as server:
@@ -124,6 +163,8 @@ if __name__ == "__main__":
                     args=["--autoplay-policy=no-user-gesture-required", "--enable-unsafe-swiftshader"])
                 run(browser.new_page(locale="zh-CN", viewport={"width": 402, "height": 874}),
                     f"http://127.0.0.1:{server.server_port}/")
+                for crowded in (False,True):
+                    slow_opening(browser, f"http://127.0.0.1:{server.server_port}/", crowded)
                 browser.close()
         finally:
             server.shutdown()
