@@ -40,7 +40,7 @@ jobs:
       - name: 启动独立模拟器验证同一构建
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 34
           target: google_apis
           arch: x86_64
           profile: pixel_6
@@ -49,6 +49,12 @@ jobs:
           emulator-options: -no-window -gpu swiftshader -feature -Vulkan -noaudio -no-boot-anim -no-snapshot -camera-back none -camera-front none
           disable-animations: true
           script: bash android/run-emulator.sh pushup
+      - name: Collect guest and runner diagnostics on disconnect
+        if: failure()
+        run: |
+          free -h
+          cat /sys/fs/cgroup/memory.events || true
+          sudo dmesg | grep -Ei "oom|killed process|segfault|qemu" | tail -20 || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
