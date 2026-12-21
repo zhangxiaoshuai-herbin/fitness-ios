@@ -7,7 +7,7 @@
   const legacy = window.trainingSequence;
 
   function reader(video, canvas, end, signal, blob, from) {
-    let input, iterator, stopped=false, next=1, pending, slow;
+    let input, iterator, sink, stopped=false, next=1, pending, slow;
     const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
     function stop() {
       if(stopped)return;
@@ -35,12 +35,17 @@
       // to the player that supplied the confirmation picture.
       if(width!==video.videoWidth || height!==video.videoHeight ||
           !Number.isFinite(start) || Math.abs(start)>.05)throw Error('timeline');
-      if(!stopped)iterator=new VideoSampleSink(track).samplesAtTimestamps(targets());
+      if(!stopped){
+        sink=new VideoSampleSink(track);
+        iterator=sink.samplesAtTimestamps(targets());
+      }
     }
-    async function take(t){
+    async function take(t,retry){
       if(!iterator)await open();
       if(stopped)return null;
-      const {value:sample}=await iterator.next();
+      // The next grid point may already have been read ahead. Re-decode
+      // the requested timestamp from this same blob without consuming it.
+      const sample=retry?await sink.getSample(Math.min(t+1/96,end-.0002)):(await iterator.next()).value;
       if(!sample)throw Error('frame');
       try {
         if(stopped)return null;
@@ -56,29 +61,30 @@
     }
     return async t=>{
       if(signal.aborted)return null;
-      if(!stopped){
-        // Retries use the original seek path. A frame prefetched before
-        // a retry can be discarded, so the same grid time may recur.
-        if(t<from+next/8-.0001)return null;
-        if(Math.abs(t-from-next/8)>.0001)stop();
-      }
+      const delta=from+next/8-t;
+      const retry=delta>.0001;
+      if(!stopped && retry && (!sink || !sink.getSample || t<from || delta>.2501))return null;
+      if(!stopped && delta<-.0001)stop();
       if(!stopped){
         let timer;
         const timeout=new Promise(resolve=>{
           pending=resolve;
           timer=setTimeout(stop,iterator?1800:4200);
         });
-        const image=await Promise.race([take(t).catch(error=>{
+        const image=await Promise.race([take(t,retry).catch(error=>{
           if(!stopped)console.warn('Video decoder fallback',error?.name || 'unavailable');
           return null;
         }),timeout]);
         clearTimeout(timer);
         pending=null;
         if(image && !signal.aborted && !stopped){
-          next++;
+          if(!retry)next++;
           return image;
         }
         image?.close();
+        // Failed random access falls back to an exact player seek. Do not
+        // let a queued playback frame for another time satisfy this retry.
+        if(retry)return null;
         stop();
       }
       if(signal.aborted)return null;

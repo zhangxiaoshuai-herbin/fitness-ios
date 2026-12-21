@@ -7,24 +7,35 @@ from playwright.sync_api import sync_playwright, expect
 import os
 
 
-def start_locked(browser,origin):
-    page=browser.new_page(viewport={'width':402,'height':874}, is_mobile=True)
+def start_locked(browser,origin,android_camera=None):
+    options={"user_agent":"Mozilla/5.0 (Linux; Android 15) Chrome/124.0 Mobile"} if android_camera else {}
+    page=browser.new_page(viewport={'width':402,'height':874}, is_mobile=True,**options)
     page.set_default_timeout(12000)
     q=page.locator
     errors=[]
     page.on("pageerror",lambda e:errors.append(str(e)))
     page.on("request",lambda r:errors.append(r.method) if r.method!='GET' or not r.url.startswith((origin,'blob:','data:')) else None)
     page.goto(origin+'#train')
-    page.evaluate("""async()=>{
-      const c=document.createElement('canvas');c.width=720;c.height=406;
-      const ctx=c.getContext('2d',{alpha:false});
-      const v=window.fixture=document.createElement('video');v.muted=true;v.playsInline=true;
-      await new Promise((ok,no)=>{v.onloadeddata=ok;v.onerror=no;v.src='/samples/squat-observed.mp4';});
-      function draw(){ctx.drawImage(v,0,0,c.width,c.height);}
-      setInterval(draw,1000/30);draw();
-      navigator.mediaDevices.getUserMedia=async()=>c.captureStream(24);
-      FitnessWorkout.start('自由训练','徒手深蹲');
-    }""")
+    if android_camera:
+        page.evaluate("""async()=>{
+          window.movie=await (await fetch('/samples/squat-observed.mp4')).blob();
+          FitnessWorkout.start('自由训练','徒手深蹲');
+        }""")
+        page.evaluate(android_camera.read_text(encoding="utf8"))
+        # Passing the function itself to Playwright would start playback.
+        page.wait_for_function("Boolean(window.performSet)")
+        assert not page.evaluate('window.delivery || window.finishedSet || window.testError')
+    else:
+        page.evaluate("""async()=>{
+          const c=document.createElement('canvas');c.width=720;c.height=406;
+          const ctx=c.getContext('2d',{alpha:false});
+          const v=window.fixture=document.createElement('video');v.muted=true;v.playsInline=true;
+          await new Promise((ok,no)=>{v.onloadeddata=ok;v.onerror=no;v.src='/samples/squat-observed.mp4';});
+          function draw(){ctx.drawImage(v,0,0,c.width,c.height);}
+          setInterval(draw,1000/30);draw();
+          navigator.mediaDevices.getUserMedia=async()=>c.captureStream(24);
+          FitnessWorkout.start('自由训练','徒手深蹲');
+        }""")
     q('#workout-camera').click()
     q('#camera-start').click()
     q('#photo-action').click()

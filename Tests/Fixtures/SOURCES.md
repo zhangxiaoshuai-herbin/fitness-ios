@@ -5,6 +5,7 @@
 | 样本 | 原片与制作方 | 取段和编辑 | 本项目人工复核 |
 | --- | --- | --- | --- |
 | pushup-observed.mp4 | [Pushups，DVIDS 638236](https://www.dvidshub.net/video/638236/pushups)，CPT Matthew Holfinger | 取原片 4.00–15.47 秒，裁取上方侧机位，静音并转为 24 fps H.264。 | 完整下放后撑回 3 次，原片回位约为 7.40、11.12、14.50 秒。 |
+| squat-recorded.webm | 同下方 DVIDS 517475，Cpl. Amber Jennings 摄制 | 用深蹲原片模拟摄像头，保留 Android 15 在[连续录制测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/50778001532)中写出的第二段 VP8 文件。仅测试包使用，无音频。 | 原测试在 3.69 秒中断。以 66 毫秒为近似起点，电脑回看约 4.7、7.7、10.7 秒站起，共 3 次。 |
 | squat-observed.mp4 | [Barbell Back Squat，DVIDS 517475](https://www.dvidshub.net/video/517475/barbell-back-squat)，Cpl. Amber Jennings 摄制，Capt. Joshua Pena 发布 | 取原片 26.00 至 36.00 秒，保留原构图，缩小、静音、转为 24 fps H.264 | 完整下蹲后站起 3 次。站起约在原片 29.25、32.25、35.25 秒。 |
 | squat-crossing.mp4 | 本表的 DVIDS 深蹲和俯卧撑片段（均为 Public Domain） | 取深蹲片段前 8 秒，3.625 秒起让俯卧撑画面从左边移入，遮住深蹲者躯干，6.375 秒后移除遮挡。 | 遮挡前约 3.25 秒完成 1 次深蹲。要求跟踪在遮挡时中止，原训练者重新出现后也须重新选择。 |
 | bench-observed.mp4 | [Barbell Bench Press，DVIDS 639911](https://www.dvidshub.net/video/639911/barbell-bench-press)，Capt. Matthew Holfinger | 取 9.05 至 16.05 秒，裁出分屏上方的斜侧机位，静音并转为 24 fps H.264 | 逐帧复核仓库中的 167 帧短片（24 fps），共 3 次完整下放后推起。三次低位约在片内 1.50、3.38、5.25 秒，回位约在 2.38、4.25、6.12 秒。 |

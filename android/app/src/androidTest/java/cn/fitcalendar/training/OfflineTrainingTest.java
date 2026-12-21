@@ -76,7 +76,8 @@ public class OfflineTrainingTest {
     }
 
     void loadMovie(String name) throws Exception {
-        try (InputStream in = test.getContext().getAssets().open(name + ".mp4")) {
+        String ext="squat-recorded".equals(name)?"webm":"mp4";
+        try (InputStream in = test.getContext().getAssets().open(name + "."+ext)) {
             js("window.sample=''");
             byte[] block = new byte[24576];
             ByteArrayOutputStream all = new ByteArrayOutputStream();
@@ -85,19 +86,22 @@ public class OfflineTrainingTest {
             for (int i=0;i<data.length();i+=32000)
                 js("void(window.sample+='" + data.substring(i,Math.min(i+32000, data.length())) + "')");
         }
-        js("window.movie=new Blob([Uint8Array.from(atob(sample),c=>c.charCodeAt(0))],{type:'video/mp4'})");
+        js("window.movie=new Blob([Uint8Array.from(atob(sample),c=>c.charCodeAt(0))],{type:'video/"+ext+"'})");
     }
 
     void extraReview(String file, String movement, String tag) throws Exception {
         js("FitnessWorkout.start('自由训练','" + movement + "')");
         waitFor("document.querySelector('#workout-camera')", 12);
         loadMovie(file);
-        js("FitnessClips.save(movie,FitnessWorkout.id(),'" + movement + "','mp4',true)"
+        String params="replay".equals(tag)
+            ? "'webm',false,{owner:FitnessWorkout.id(),subjectHintMs:66,subjectHint:{x:.52,y:.3,width:.18,height:.3}}"
+            : "'mp4',true";
+        js("FitnessClips.save(movie,FitnessWorkout.id(),'" + movement + "',"+params+")"
             + ".then(()=>window.dispatchEvent(new Event('fitness-clip-ready'))).catch(e=>window.testError=e.message)");
         tap("#workout-video-only");
         String analyze = "Array.from(document.querySelectorAll('#workout-clip button')).find(e=>e.textContent.trim()==='分析动作')";
         waitFor(analyze,20);
-        js(analyze + ".click()");
+        js("if(!document.querySelector('dialog[open]')) "+analyze+".click()");
         waitFor("document.querySelector('#count-confirm')",45);
         if ("lanes".equals(tag)) {
             assertEquals("true",js("document.querySelector('#count-confirm').disabled"));
@@ -119,6 +123,7 @@ public class OfflineTrainingTest {
                 assertEquals(lane == 0 ? "true" : "false", js("!!document.querySelector('#count-apply')"));
             }
         } else {
+            if("replay".equals(tag))assertEquals("true",js("document.querySelector('.count-note').innerText.includes('0:00.06')"));
             tap("#count-confirm");
             waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",225);
             js("document.querySelector('.clip-count').scrollIntoView({block:'center'})");
@@ -445,6 +450,10 @@ public class OfflineTrainingTest {
     @Test public void crossing() throws Exception {
         openPage();
         extraReview("squat-crossing","杠铃背蹲","crossing");
+    }
+    @Test public void recordedReplay() throws Exception {
+        openPage();
+        extraReview("squat-recorded","徒手深蹲","replay");
     }
     @Test public void pushup() throws Exception {
         openPage();

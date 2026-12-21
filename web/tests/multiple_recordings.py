@@ -4,6 +4,7 @@ from http.server import ThreadingHTTPServer
 from threading import Thread
 from pathlib import Path
 import os
+import argparse
 
 from playwright.sync_api import sync_playwright, expect
 from training_photo import Files, ROOT, model_files
@@ -11,8 +12,8 @@ from photo_to_report import start_locked
 from recording_subject import ROWS
 
 
-def check(browser, origin):
-    page,errors=start_locked(browser,origin)
+def check(browser, origin, android_camera=None):
+    page,errors=start_locked(browser,origin,android_camera)
     q=page.locator
     def click(label):
         page.get_by_role('button',name=label,exact=True).click()
@@ -24,7 +25,7 @@ def check(browser, origin):
     owner=page.evaluate("FitnessWorkout.id()")
     for index in range(2):
         if index:
-            page.evaluate("fixture.currentTime=0")
+            page.evaluate("rewindSet()" if android_camera else "fixture.currentTime=0")
             expect(q('#camera-record')).to_have_text('录下一组')
             page.wait_for_function("['yes','check'].includes(document.querySelector('#training-photo').dataset.matched)")
             if q('#photo-verify').is_visible():
@@ -33,18 +34,28 @@ def check(browser, origin):
         q('#camera-confirm').check()
         q('#camera-record').click()
         q('#camera-stop').wait_for()
-        page.wait_for_timeout(650)
-        page.evaluate("fixture.play()")
-        if not index:
-            page.wait_for_function("fixture.currentTime >= 6.72")
-            page.evaluate('fixture.pause()')
+        if android_camera:
+            page.wait_for_timeout(1600)
+            page.evaluate('performSet()' if index else 'performSet(6.72)')
+            delivery=page.evaluate('window.delivery')
+            print('Camera delivery',delivery,flush=True)
+            assert delivery['frames']==(150 if index else 101),delivery
+            assert page.evaluate("window.encodedType.includes('vp8') && !window.testError")
         else:
-            page.wait_for_function('fixture.ended')
+            page.wait_for_timeout(650)
+            page.evaluate("fixture.play()")
+            if not index:
+                page.wait_for_function("fixture.currentTime >= 6.72")
+                page.evaluate('fixture.pause()')
+            else:
+                page.wait_for_function('fixture.ended')
         q('#camera-stop').click()
         page.wait_for_function('n=>FitnessClips.count(FitnessWorkout.id()).then(x=>x===n)',arg=index+1)
     expect(q('#camera-saved')).to_contain_text('本次已存 2 段')
     clips=page.evaluate(ROWS)
     assert len(clips)==2 and all(c['owner']==owner and c.get('subjectHint') and c['size']>0 for c in clips),clips
+    if android_camera:
+        page.evaluate("endCamera()")
     q('#camera-back').click()
     expect(q('.workout-actions button:visible')).to_have_count(2)
     q('#workout-video-only').click()
@@ -99,14 +110,23 @@ def check(browser, origin):
 
 
 if __name__=='__main__':
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--android-fixture',action='store_true',
+        help='Run the emulator camera input in Chromium after python android/prepare_assets.py')
+    android=parser.parse_args().android_fixture
+    app=ROOT.parent/'android/app'
+    camera=app/'src/androidTest/assets/record-camera.js' if android else None
+    root=app/'build/generated/fitness' if android else ROOT/'dist'
+    if android and not (root/'media-decode.mjs').is_file():
+        parser.error("Run python android/prepare_assets.py before this test")
     Files.models=model_files()
-    with ThreadingHTTPServer(('127.0.0.1',0),partial(Files,directory=str(ROOT/'dist'))) as server:
+    with ThreadingHTTPServer(('127.0.0.1',0),partial(Files,directory=str(root))) as server:
         Thread(target=server.serve_forever,daemon=True).start()
         try:
             with sync_playwright() as pw:
                 browser=pw.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_CHROMIUM_EXECUTABLE'),
                     args=['--autoplay-policy=no-user-gesture-required','--enable-unsafe-swiftshader'])
-                check(browser,f'http://127.0.0.1:{server.server_port}/')
+                check(browser,f'http://127.0.0.1:{server.server_port}/',camera)
                 browser.close()
         finally:
             server.shutdown()

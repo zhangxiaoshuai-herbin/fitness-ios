@@ -24,6 +24,17 @@ function setup(opts={}) {
       dispose(){log.closes++;}
     },
     VideoSampleSink:class {
+      constructor(){
+        if(opts.random)this.getSample=async target=>{
+          log.random??=[];
+          log.random.push(target);
+          if(opts.random==='fail')throw Error('unsupported seek');
+          if(opts.random==='block')await opts.block;
+          return {timestamp:target-(opts.random==='stale' ? .2 : .01),
+              draw(ctx,x,y,w,h){log.frames.push([target,x,y,w,h]);},
+              close(){log.freed++;}};
+        };
+      }
       samplesAtTimestamps(points) {
         return {
           async next(){
@@ -76,6 +87,45 @@ test('an earlier identity retry and discarded prefetch do not advance the direct
   assert.equal(log.targets.length,3);
   assert.deepEqual(log.seeks,[]);
   controller.abort();
+});
+
+test('identity retries and a discarded prefetch use exact timestamps without consuming the next grid frame',async()=>{
+  const {read,log,controller}=setup({random:true,from:3});
+  await read(3.125);
+  await read(3.25);
+  for(const t of [3.125+1/24,3.125+2/24,3.25])assert.ok(await read(t));
+  assert.equal(await read(2.96),null);
+  assert.equal((await read(3.375)).n,6);
+  assert.deepEqual(log.random,[3.125+1/24+1/96,3.125+2/24+1/96,3.25+1/96]);
+  assert.deepEqual(log.targets,[3.125+1/96,3.25+1/96,3.375+1/96]);
+  assert.equal(log.freed,6);
+  assert.equal(log.opens,1);
+  controller.abort();
+});
+test('an inaccessible or stale retry requests a player seek and never replaces the subsequent frame',async()=>{
+  for(const random of ['fail','stale']){
+    const {read,log,controller}=setup({random});
+    await read(.125);
+    assert.equal(await read(.125+1/24),null);
+    assert.equal((await read(.25)).n,2);
+    assert.equal(log.freed,random==='fail'?2:3);
+    assert.deepEqual(log.seeks,[]);
+    controller.abort();
+  }
+});
+test('cancel during a second look releases the late sample without drawing it',async()=>{
+  let done;
+  const block=new Promise(resolve=>done=resolve);
+  const {read,log,controller}=setup({random:'block',block});
+  await read(.125);
+  const retry=read(.125+1/24);
+  controller.abort();
+  assert.equal(await retry,null);
+  done();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(log.frames.length,1);
+  assert.equal(log.freed,2);
+  assert.equal(log.closes,1);
 });
 
 test('unsupported decoders, edited tracks and missing or stale samples retry the same timestamp once',async()=>{

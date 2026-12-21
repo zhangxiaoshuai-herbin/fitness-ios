@@ -62,7 +62,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [capture, single, pushup, multi, sets, pushup14]
+        suite: [capture, single, pushup, multi, sets, pushup14, replay]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -86,7 +86,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.suite == 'pushup14' && 34 || 35 }}
-          target: google_apis
+          target: ${{ matrix.suite == 'pushup' && 'google_apis_ps16k' || 'google_apis' }}
           arch: x86_64
           profile: pixel_6
           ram-size: 3072M

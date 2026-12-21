@@ -27,7 +27,7 @@ tasks.register('prepareTraining', Exec) {
     commandLine System.getenv('PYTHON') ?: 'python3', 'prepare_assets.py'
 }
 tasks.register('prepareTestVideo', Sync) {
-    from(rootProject.file('../Tests/Fixtures')) { include 'squat-observed.mp4', 'pushup-observed.mp4', 'squat-crossing.mp4', 'squat-two-lanes.mp4' }
+    from(rootProject.file('../Tests/Fixtures')) { include 'squat-observed.mp4', 'pushup-observed.mp4', 'squat-crossing.mp4', 'squat-two-lanes.mp4', 'squat-recorded.webm' }
     into layout.buildDirectory.dir('generated/test-fixture')
 }
 tasks.named('preBuild').configure { dependsOn 'prepareTraining', 'prepareTestVideo' }
