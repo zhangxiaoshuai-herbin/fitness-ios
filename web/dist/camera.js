@@ -6,7 +6,7 @@ const FitnessCamera = (() => {
   let stream = null, recorder = null, pending = false, request = 0;
   let gate, taps = [], timer, limit, lastVideo, hint = '', dimensions = '', interruption = '';
   let verdict = {ready:false, progress:0};
-  let previewTimer, previewEnd=0;
+  let previewTimer, previewEnd=0, failedInput=null;
   const stationPreviewMs=90000;
   const finishStation='工位已断开。';
   function clearPreviewLimit(){
@@ -172,8 +172,9 @@ const FitnessCamera = (() => {
     // Keep the save receipt visible without hiding live framing instructions.
     const receipt = el('camera-saved');
     const separate = relevant && !recording && (!!stream || lost) && !!lastVideo.message;
-    receipt.hidden = !separate;
-    const savedText = separate ? lastVideo.message : '';
+    const failed=stream && failedInput===stream && !recording;
+    receipt.hidden = !separate && !failed;
+    const savedText = failed?'这次没有录到视频。请重新试录，或用系统相机拍好后从相册导入。':separate ? lastVideo.message : '';
     if (receipt.textContent !== savedText) receipt.textContent = savedText;
     if (relevant && !recording && !stream && lastVideo.message && !hint) message = lastVideo.message;
     if (recording) message = '正在录像，完成这组训练后点击结束录像。';
@@ -182,7 +183,7 @@ const FitnessCamera = (() => {
     const status=el('camera-status');
     if (status.textContent!==message) status.textContent=message;
     const download=el('camera-download');
-    download.hidden = !relevant || recording;
+    download.hidden = !relevant || recording || !!failed;
     if (!download.hidden) {
       download.href=lastVideo.url;
       download.download='训练录像.'+lastVideo.ext;
@@ -325,7 +326,7 @@ const FitnessCamera = (() => {
     }
     FitnessStation.closeViewer();
     if (stream) stream.getTracks().forEach(t=>{t.onended=null;t.onmute=null;t.stop();});
-    stream=null; dimensions='';
+    stream=null; failedInput=null; dimensions='';
     const video=el('live');
     if (video) video.srcObject=null;
     reset(message);
@@ -349,20 +350,35 @@ const FitnessCamera = (() => {
     }
   }
 
+  // Some Android WebViews advertise H.264 but stop with a zero-byte file
+  // as soon as encoding starts. Prefer an explicit WebM encoder there.
+  function createRecorder(input){
+    if(/Android/i.test(navigator.userAgent) && typeof MediaRecorder.isTypeSupported==='function'){
+      for(const mimeType of ['video/webm;codecs=vp8','video/webm;codecs=vp9']){
+        try {
+          if(MediaRecorder.isTypeSupported(mimeType))return new MediaRecorder(input,{mimeType});
+        } catch { /* A capability probe is not a guarantee. */ }
+      }
+    }
+    return new MediaRecorder(input);
+  }
+
   function record() {
     if(previewEnd && performance.now()>=previewEnd){expirePreview();return;}
     if (!openPage() || recorder || !usable() || TrainingPhoto.busy() || !window.MediaRecorder) return;
     evaluate();
     if (!verdict.ready || !confirmed() || lostWorkout() || taps.length!==template.anchors.length) return;
     try {
-      const input=stream, active=new MediaRecorder(input), chunks=[], recordingOwner=owner(), label=exercise?.name||template.name;
+      const input=stream, active=createRecorder(input), chunks=[], recordingOwner=owner(), label=exercise?.name||template.name;
       const source=history.state?.fitnessStationLink??null;
+      let encoderFailed=false;
+      active.onerror=()=>{encoderFailed=true;};
       active.ondataavailable=e=>{if(e.data.size) chunks.push(e.data);};
       active.onstop=()=>{
         clearTimeout(limit);
         // A browser may stop a recorder on its own (e.g. encoder failure).
         if(source && stream===input && FitnessStation.connected())close(finishStation);
-        const stopped=interruption || (source?finishStation:'');
+        const stopped=(encoderFailed?'录制中断，原片可能不完整。':'')+(interruption || (source?finishStation:''));
         interruption='';
         const type=active.mimeType||chunks[0]?.type||'video/webm';
         const clip=new Blob(chunks,{type});
@@ -388,12 +404,14 @@ const FitnessCamera = (() => {
             alertText('录像未能写入本机录像库，请下载保存。');
           });
         }
+        if(!clip.size && stream===input)failedInput=input;
         recorder=null;
         reset(clip.size?'':lostWorkout()?'没收到录像画面，这一段未保存。':
           (stopped?stopped+' ':'')+'未收到录像数据，请重新校准后再试。');
         if (openPage()) { paintPoints();controls(); }
       };
       active.start(1000);
+      failedInput=null;
       TrainingPhoto.beginRecording?.(active,recordingOwner);
       clearPreviewLimit();
       recorder=active;hint='';interruption='';
@@ -403,7 +421,7 @@ const FitnessCamera = (() => {
         }
       },180000);
       controls();
-    } catch {hint='当前设备无法开始录像，请检查摄像头后重试。';controls();}
+    } catch {failedInput=stream;hint='当前设备无法开始录像，请检查摄像头后重试。';controls();}
   }
 
   document.addEventListener('visibilitychange',()=>{

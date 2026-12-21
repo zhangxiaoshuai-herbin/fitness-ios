@@ -42,7 +42,7 @@
   const startRecorder=MediaRecorder.prototype.start;
   MediaRecorder.prototype.start=function(...args){
     this.addEventListener('error',e=>console.error('Recorder error',e.error.name,e.error.message));
-    this.addEventListener('start',()=>console.info('Recorder started',this.mimeType));
+    this.addEventListener('start',()=>{window.encodedType=this.mimeType;console.info('Recorder started',this.mimeType);});
     this.addEventListener('stop',()=>console.info('Recorder stopped',this.mimeType));
     return startRecorder.apply(this,args);
   };

@@ -301,6 +301,7 @@ public class OfflineTrainingTest {
             waitFor("window.probed", 20);
             fail("Recorder stopped before the exercise");
         }
+        assertEquals("true",js("window.encodedType?.includes('vp8')"));
         js("performSet().catch(e=>window.testError=e.message)");
         waitFor("window.finishedSet", 30);
         tap("#camera-stop");
