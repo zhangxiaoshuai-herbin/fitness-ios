@@ -1,5 +1,5 @@
 """Real local camera pipeline, from training photo through MediaRecorder into report."""
-from training_photo import Files, model_files, ROOT
+from training_photo import Files, model_files, ROOT, MOVIES
 from functools import partial
 from http.server import ThreadingHTTPServer
 from threading import Thread
@@ -42,6 +42,18 @@ def run(browser,origin):
     q('#camera-back').click()
     expect(q('#workout-video-only')).to_have_text('完成训练并分析')
     expect(q('.workout-actions button:visible')).to_have_count(2)
+    # A second clip must require manual choice. Removing that clip should
+    # restore the direct path without a reload or losing the opening cue.
+    with page.expect_file_chooser() as chooser:
+        q('#import-clip').click()
+    chooser.value.set_files(MOVIES/'squat-observed.mp4')
+    page.get_by_role('button',name='保存到本次训练',exact=True).click()
+    expect(q('#workout-video-only')).to_have_text('仅用录像完成')
+    expect(q('#workout-clip strong')).to_have_count(2)
+    q('#workout-clip').get_by_role('button',name='删除',exact=True).first.click()
+    page.get_by_role('button',name='删除录像',exact=True).click()
+    expect(q('#workout-clip strong')).to_have_count(1)
+    expect(q('#workout-video-only')).to_have_text('完成训练并分析')
     q('#workout-video-only').click()
     q('.result-page').wait_for()
     q('#count-confirm').wait_for(timeout=35000)

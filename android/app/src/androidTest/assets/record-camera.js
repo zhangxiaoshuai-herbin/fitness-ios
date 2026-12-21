@@ -8,21 +8,58 @@
   const first=(await iterator.next()).value;
   let picture=first.toVideoFrame();
   first.close();
+  // Present fresh buffers, even while the subject waits. Supply the same
+  // YUV pixel layout a camera would send when the decoder exposes it.
   const camera=new MediaStreamTrackGenerator({kind:'video'});
   const writer=camera.writable.getWriter();
-  navigator.mediaDevices.getUserMedia=async()=>new MediaStream([camera]);
   const start=performance.now();
-  // Produce a new buffer per frame even while the subject waits. Reusing
-  // one VideoFrame can be counted as dropped frames by the compositor.
   const canvas=new OffscreenCanvas(picture.displayWidth,picture.displayHeight);
   const ctx=canvas.getContext('2d',{alpha:false});
-  const tick=setInterval(()=>{
-    if(writer.desiredSize>0){
-      ctx.drawImage(picture,0,0);
-      const copy=new VideoFrame(canvas,{timestamp:Math.round((performance.now()-start)*1000)});
-      writer.write(copy).catch(e=>window.testError=e.message);
-    }
+  console.info('Fixture format',picture.format,picture.displayWidth,picture.displayHeight);
+  let busy=false;
+  const tick=setInterval(async()=>{
+    if(busy || writer.desiredSize<=0)return;
+    busy=true;
+    const frame=picture.clone();
+    const timestamp=Math.round((performance.now()-start)*1000);
+    try {
+      let copy;
+      if(['I420','NV12'].includes(frame.format)){
+        const raw=new Uint8Array(frame.allocationSize());
+        const layout=await frame.copyTo(raw);
+        copy=new VideoFrame(raw,{format:frame.format,layout,codedWidth:frame.visibleRect.width,
+          codedHeight:frame.visibleRect.height,timestamp});
+      }else{
+        ctx.drawImage(frame,0,0);
+        copy=new VideoFrame(canvas,{timestamp});
+      }
+      await writer.write(copy);
+    }catch(e){window.testError=e.message;}
+    finally{busy=false;frame.close();}
   },40);
+  navigator.mediaDevices.getUserMedia=async()=>new MediaStream([camera]);
+  // Log the production encoder result without intercepting its output.
+  const startRecorder=MediaRecorder.prototype.start;
+  MediaRecorder.prototype.start=function(...args){
+    this.addEventListener('error',e=>console.error('Recorder error',e.error.name,e.error.message));
+    this.addEventListener('start',()=>console.info('Recorder started',this.mimeType));
+    this.addEventListener('stop',()=>console.info('Recorder stopped',this.mimeType));
+    return startRecorder.apply(this,args);
+  };
+  window.probeFormats=async()=>{
+    const stream=document.querySelector('#live').srcObject;
+    for(const mimeType of ['video/webm;codecs=vp8','video/webm;codecs=vp9','video/mp4;codecs=avc1.42E01E','video/webm;codecs=h264']){
+      if(!MediaRecorder.isTypeSupported(mimeType)){ console.info('Unsupported',mimeType);continue; }
+      await new Promise(done=>{
+        const recorder=new MediaRecorder(stream,{mimeType});
+        recorder.ondataavailable=e=>console.info('Probe',mimeType,e.data.size);
+        recorder.onstop=done;
+        recorder.start();
+        setTimeout(()=>{if(recorder.state==='recording')recorder.stop();},1400);
+      });
+    }
+    window.probed=true;
+  };
   window.performSet=async()=>{
     const began=performance.now();
     for await(const sample of iterator){

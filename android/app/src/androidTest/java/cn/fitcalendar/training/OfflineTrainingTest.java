@@ -294,7 +294,13 @@ public class OfflineTrainingTest {
         tap("#camera-confirm");
         tap("#camera-record");
         waitFor("!document.querySelector('#camera-stop').hidden", 8);
+        SystemClock.sleep(1200);
         screenshot("recording");
+        if ("true".equals(js("document.querySelector('#camera-stop').hidden"))) {
+            js("probeFormats().catch(e=>window.testError=e.message)");
+            waitFor("window.probed", 20);
+            fail("Recorder stopped before the exercise");
+        }
         js("performSet().catch(e=>window.testError=e.message)");
         waitFor("window.finishedSet", 30);
         tap("#camera-stop");
