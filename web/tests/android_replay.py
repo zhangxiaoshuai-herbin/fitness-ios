@@ -72,6 +72,50 @@ def review(p, name, start, expected):
         assert abs(float(mark.rsplit(":", 1)[-1]) - target) <= 0.3, mark
 
 
+def compare_two(p):
+    """Read the stored VP8 clip, including an extension at its final frame."""
+    p.locator("#count-apply").click()
+    p.get_by_role("button", name="保存并计入训练", exact=True).click()
+    p.locator(".compare-open").wait_for(timeout=12000)
+    p.reload()
+    p.locator(".compare-open").click(timeout=12000)
+    p.wait_for_selector('.rep-compare[data-state="ready"]', timeout=15000)
+    assert p.locator(".compare-card select:disabled").count() == 2
+    for phase in (50, 100, 0):
+        p.locator(f'[data-phase="{phase}"]').click()
+        p.wait_for_selector('.rep-compare[data-state="ready"]', timeout=15000)
+        frames = p.evaluate(
+            """async()=>{
+             const {Input,WEBM,BlobSource,VideoSampleSink}=await import('/media-decode.mjs');
+             const blob=await(await fetch('/terminal.webm')).blob();
+             const input=new Input({formats:[WEBM],source:new BlobSource(blob)});
+             const sink=new VideoSampleSink(await input.getPrimaryVideoTrack());
+             const out=[];
+             for(const canvas of document.querySelectorAll('.compare-card canvas')){
+               const ms=Number(canvas.dataset.ms);
+               const frame=await sink.getSample(ms/1000);
+               try{
+                 const check=document.createElement('canvas');
+                 check.width=canvas.width;check.height=canvas.height;
+                 const ctx=check.getContext('2d',{alpha:false});
+                 frame.draw(ctx,0,0,check.width,check.height);
+                 const a=ctx.getImageData(0,0,check.width,check.height).data;
+                 const b=canvas.getContext('2d').getImageData(0,0,check.width,check.height).data;
+                 const mismatch=a.reduce((n,c,i)=>n+Number(Math.abs(c-b[i])>2),0);
+                 out.push([ms,Math.round(frame.timestamp*1000),Number(canvas.dataset.pts),mismatch]);
+               }finally{frame.close();}
+             }
+             input.dispose();return out;
+            }"""
+        )
+        assert len(frames) == 2
+        assert all(pts == shown and 0 <= requested - pts <= 210 and diff == 0
+                   for requested, pts, shown, diff in frames), frames
+        print('VP8 pair', phase, frames, flush=True)
+    p.evaluate("dialog.close()")
+    p.wait_for_function("!document.querySelector('.rep-compare canvas')")
+
+
 def check():
     site = ROOT / "android/app/build/generated/fitness"
     with ThreadingHTTPServer(("127.0.0.1", 0), partial(Files, directory=str(site))) as srv:
@@ -141,6 +185,8 @@ def check():
                     p.close()
                     p = new_page()
                     review(p, name, start, expected)
+                    if name == 'terminal':
+                        compare_two(p)
                 b.close()
         finally:
             srv.shutdown()
