@@ -2,7 +2,7 @@ name: 安卓安装包与离线训练测试
 on:
   workflow_dispatch:
   push:
-    branches: [ci/android-v1, ci/android-speed-v75, ci/android-tracking-v76, ci/android-decode-v77, ci/android-capture-v78, ci/android-sets-v79, ci/android-duplicate-v80, ci/android-replay-v81, ci/android-stance-v82, ci/android-guides-v83, ci/android-ending-v84, ci/android-compare-v85]
+    branches: [ci/android-v1, ci/android-speed-v75, ci/android-tracking-v76, ci/android-decode-v77, ci/android-capture-v78, ci/android-sets-v79, ci/android-duplicate-v80, ci/android-replay-v81, ci/android-stance-v82, ci/android-guides-v83, ci/android-ending-v84, ci/android-compare-v85, ci/android-samples-v86]
     paths: ['android/**', '.github/workflows/android.yml', 'web/dist/**', 'web/worker/pose-assets.mjs']
 permissions:
   contents: read
@@ -26,7 +26,7 @@ jobs:
           gradle-version: '8.13'
           cache-read-only: false
       - name: 检查取帧、取消与多人复核
-        run: node --test android/tests/*.test.cjs web/tests/review_tracking.js
+        run: node --test android/tests/*.test.cjs web/tests/review_tracking.js web/tests/rep_cycles.js web/tests/coaching.js
       - name: 构建 Android 安装包
         run: |
           gradle -p android --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:bundleRelease
@@ -62,7 +62,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [capture, single, pushup, multi, sets, pushup14, replay, saved, endings]
+        suite: [capture, single, pushup, multi, sets, pushup14, replay, saved, endings, rack, timing]
     steps:
       - uses: actions/checkout@v4
         with:

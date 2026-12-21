@@ -22,6 +22,11 @@
   function reader(video, canvas, end, signal, blob, from) {
     let input, iterator, sink, stopped=false, next=1, pending, slow;
     const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
+    const webm=/^video\/webm(?:;|$)/i.test(blob.type);
+    const stamps=new WeakMap();
+    function remember(image,sample){
+      if(webm)stamps.set(image,{pts:sample.timestamp,duration:sample.duration});
+    }
     function stop() {
       if(stopped)return;
       stopped=true;
@@ -56,10 +61,15 @@
         if(stopped)return null;
         const target=Math.min(t+1/96,end-.0002);
         if(!Number.isFinite(sample.timestamp) || sample.timestamp>target+.002 ||
-            target-sample.timestamp>.085)throw Error('timestamp');
+            sample.timestamp<0)throw Error('timestamp');
+        // A variable-rate recording can display one frame at several grid
+        // points. Keep decoding in presentation order when that is verified
+        // by the container. The worker consumes this sample only once.
+        if(target-sample.timestamp>.085 && !(webm && Number.isFinite(sample.duration) &&
+            sample.duration>0 && target<sample.timestamp+sample.duration+.002))throw Error('timestamp');
         sample.draw(ctx,0,0,canvas.width,canvas.height);
         const image=await createImageBitmap(canvas);
-        if(!stopped)return image;
+        if(!stopped){remember(image,sample);return image;}
         image.close();
         return null;
       } finally { sample.close(); }
@@ -134,6 +144,7 @@
           if(changed<Math.max(32,w*h*.0005))return null;
           after=await createImageBitmap(canvas);
           if(expired)return null;
+          remember(before,prior);remember(after,final);
           const result={before,after,time:final.timestamp};
           before=after=null;
           return result;
@@ -166,6 +177,7 @@
       }
       return regular(t);
     };
+    read.stamp=image=>stamps.get(image);
     read.terminal=last=>{
       if(!terminal || terminal.last!==last || signal.aborted)return null;
       const {time,image}=terminal;

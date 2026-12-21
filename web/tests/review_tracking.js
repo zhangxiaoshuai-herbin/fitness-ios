@@ -423,3 +423,22 @@ for(const [clip,rows] of Object.entries(interruptedSquats)){
     }
   });
 }
+
+test('a held video sample never clears a neighbour or substitutes a new person',()=>{
+  const a=torso(),b=torso(290);
+  const two=create([a,b],0,0);
+  assert.equal(two.hold(.125),false);
+  assert.equal(two.next([a],.125).index,0);
+  assert.equal(two.hold(.25),false);
+  for(const other of [torso(100,100,[220,20,42]),torso(230),{...a,dy:-60}]){
+    const solo=create([a],0,0);
+    assert.equal(solo.hold(.125),true);
+    assert.ok(solo.next([other],.25).stop);
+    assert.equal(solo.hold(.375),false);
+  }
+  const solo=create([a],0,1);
+  assert.equal(solo.hold(1),false);
+  assert.equal(solo.hold(1.25),false);
+  assert.ok(solo.next([a],1.375).stop);
+  assert.equal(create([torso(100,100,null)],0,0).hold(.125),false);
+});

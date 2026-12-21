@@ -1059,6 +1059,8 @@ const FitnessWorkout = (() => {
       (row.prior?'<p class="muted">上次（'+escape(row.prior.date)+'） · '+escape(doseLabel(row.prior.dose,row.unit))+'</p>':'')+
       (row.prior&&row.actual?'<p class="comparison">'+escape(compareDose(row))+'</p>':'')+
       (example || (log.id && data.logs.includes(log))?resultSets(row,example):'')+
+      (row.actual&&!example&&ClipCount.check(row.name)&&!entries.some(e=>e.name===row.name&&e.motionReview)?
+        '<details class="coach-details"><summary>下次练这个动作怎么自查</summary><p>'+escape(ClipCount.check(row.name))+'</p></details>':'')+
       (row.actual&&!example?button('动作历史','history-from-report','quiet compact','data-history-name="'+escape(row.name)+
         '" data-history-unit="'+escape(row.unit)+'" aria-label="查看'+escape(row.name)+'动作历史"'):'')+'</div>').join('');
     const measured=entries.filter(e=>e?.unit==='次'&&Number(e.kg)>0);

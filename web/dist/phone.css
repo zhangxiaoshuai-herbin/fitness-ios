@@ -606,3 +606,17 @@ body[data-screen=camera] .page-head .muted,.camera-grid h3{overflow-wrap:anywher
   :root:not([data-device-preview]) .compare-picture{height:clamp(160px,32dvh,330px)}
 }
 @media(max-height:685px){.compare-picture{height:18dvh}.compare-pair{gap:4px}}
+
+/* Let the training cue and the save action fit on the same screen. */
+.coach-details>summary{font-size:.86rem;color:#c3c6bc;padding:12px 0;cursor:pointer;line-height:1.4}
+.clip-count .coach-found,.motion-summary .coach-found{font-size:1rem;color:#fafbf6;margin:10px 0;line-height:1.55}
+.clip-count .coach-tip,.motion-summary .coach-tip{margin:10px 0 12px;padding-left:12px;border-left:2px solid var(--lime);text-align:left}
+.coach-tip b{display:block;color:var(--lime);font-size:.8rem;margin-bottom:3px}
+.clip-count #count-save{background:var(--lime);color:#15180e;width:100%;min-height:48px;font-size:1rem;margin-top:6px}
+.clip-count.quick-review :is(#count-apply,#count-only){margin:4px 0 0;color:#e3e6da;font-weight:500;background:none;width:auto}
+.quick-review .count-area{text-align:center}
+.quick-review .count-area :is(.coach-found,.coach-details){text-align:left}
+.quick-review .count-area .cue-jump{display:block}
+dialog .clip-count:is(.quick-review,[data-state=pick],[data-state=count])~:is(.return-markers,.clip-verification){display:none}
+dialog:has(.quick-review) :is(.clip-tools,.opening-jump){display:none}
+dialog:has(.quick-review) video{max-height:24vh!important}

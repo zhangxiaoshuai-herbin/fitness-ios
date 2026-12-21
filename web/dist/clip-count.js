@@ -23,32 +23,69 @@ const ClipCount=(()=>{
         r.end===times[i] && (!i || r.start>=c[i-1].end) &&
         (!bounds || (r.start>=bounds[0] && r.end<=bounds[1])));
   }
-  function advice(review){
-    const c=review.cycles;
-    const joint=kinds.get(review.movement)==='pushup'?'肘':'膝';
-    const bends=c.map(r=>r.angle), min=Math.min(...bends),max=Math.max(...bends);
-    const duration=c.map(r=>r.end-r.start);
-    const fast=Math.min(...duration),slow=Math.max(...duration);
-    const sec=t=>(t/1000).toFixed(1)+' 秒';
-    if(c.length===1)return '这次用时 '+sec(fast)+'。点开最低点，核对'+joint+'部和髋部是否都在画面里。';
-    if(max-min>=15)return '第 '+(bends.indexOf(max)+1)+' 次的'+joint+'部弯曲较少。和第 '+(bends.indexOf(min)+1)+' 次对照，先排除拍摄角度变化，再看动作幅度是否一致。';
-    if(slow-fast>=Math.max(450,fast*.25))return '第 '+(duration.indexOf(slow)+1)+' 次用时 '+sec(slow)+'，比最快一次多 '+sec(slow-fast)+'。回看最低点，看看有没有额外停顿。';
-    return '这组每次用时 '+sec(fast)+' 至 '+sec(slow)+'，节奏接近。下组可以沿用这个节奏，留意最后一次的动作幅度。';
+  const checks=new Map([
+    ['徒手深蹲','脚掌踩稳，起身时让胸口和臀部一起往上走。'],
+    ['杠铃背蹲','稳住躯干，脚踩住地面，让肩上的杠和臀部一起升起。'],
+    ['俯卧撑','收紧腹部和臀部，胸口和髋部一起下、一起起。'],
+    ['杠铃卧推','推起时看看臀部有没有离凳。双脚踩稳，让臀部一直贴凳。'],
+    ['传统硬拉','从侧面看杠有没有绕开小腿。起拉前让杠在脚中部上方，沿着腿拉起。'],
+    ['杠铃俯身划船','看看拉到最后有没有突然抬胸借力。稳住上身，把杠拉向腹部。'],
+    ['高位下拉','留意有没有大幅后仰。坐稳后让肩膀远离耳朵，把杆拉向上胸。'],
+    ['坐姿哑铃推举','看看推到头顶时腰有没有明显拱起。双脚踩稳，收紧腹部再推。']
+  ]);
+  function feedback(review){
+    const c=review.cycles,name=review.movement,push=name==='俯卧撑';
+    const cue=checks.get(name);
+    for(const [i,r] of c.entries()){
+      if(!Number.isSafeInteger(r.at)||r.at<=r.start||r.at>=r.end)continue;
+      const rep='第 '+(i+1)+' 次';
+      if(push && (r.issue==='hipsLow'||r.issue==='hipsHigh')){
+        const low=r.issue==='hipsLow';
+        return {i,at:r.at,what:rep+(low?'，髋部低于肩和脚踝的连线。':'，臀部抬得比肩踝连线高。'),
+          tip:low?'先收紧腹部和臀部，再把地面推开，让髋跟着胸口一起升起。':'臀部稍微放低，肩、髋和脚踝排成一条线，再一起下放。'};
+      }
+      if(!push && r.issue==='hipsFirst' && r.at>r.bottom)
+        return {i,at:r.at,what:rep+'起身时，臀部先抬了，肩膀没跟上。',tip:cue};
+    }
+    const angles=c.map(r=>r.angle), min=Math.min(...angles),max=Math.max(...angles);
+    if(max-min>=15){
+      const i=angles.indexOf(max),j=angles.indexOf(min);
+      return {i,at:c[i].bottom,what:'第 '+(i+1)+' 次比第 '+(j+1)+' 次'+(push?'屈肘':'屈膝')+'少，画面里相差约 '+(max-min)+'°。',
+        tip:push?'保持身体成一条线，每次让胸口下放到相近的高度。':'脚掌踩稳，在能控制的范围里，每次蹲到相近的高度。'};
+    }
+    const times=c.map(r=>r.end-r.start), fast=Math.min(...times),slow=Math.max(...times);
+    if(slow-fast>=Math.max(450,fast*.25)){
+      const i=times.indexOf(slow);
+      return {i,at:c[i].bottom,what:'第 '+(i+1)+' 次比第 '+(times.indexOf(fast)+1)+' 次慢了 '+((slow-fast)/1000).toFixed(1)+' 秒。刻意停顿可以保留。',tip:cue};
+    }
+    return {i:c.length-1,at:c.at(-1).bottom,
+      what:c.length===1?'只录到一次完整动作，还不能比较前后变化。':'这组'+(push?'屈肘':'屈膝')+'幅度和节奏都比较接近。',tip:cue};
+  }
+  function coaching(host,review,seek){
+    const info=feedback(review);
+    const tip=element('p','coach-tip');
+    tip.append(element('b','','下一组'),document.createTextNode(info.tip));
+    const jump=button('','回看第 '+(info.i+1)+' 次',()=>seek(info.at));
+    jump.className='cue-jump';
+    host.append(element('p','coach-found',info.what),tip,jump);
   }
   function summary(group,entry,play,url,blob){
     const r=entry.motionReview,range=entry.reviewRangeMs??null;
     const times=(entry.returnMarksMs||[]).filter(ms=>!range || (ms>=range[0] && ms<=range[1]));
     if(!valid(r,entry.name,times,entry.amount,range))return;
     const panel=element('section','motion-summary');
-    panel.append(element('b','','动作回顾 · '+entry.amount+' 次'),element('p','',advice(r)));
-    const buttons=element('div','count-times');
-    r.cycles.forEach((c,i)=>buttons.append(button('', '第 '+(i+1)+' 次 · '+((c.end-c.start)/1000).toFixed(1)+' 秒',()=>{
+    panel.append(element('b','','动作回顾 · '+entry.amount+' 次'));
+    const seek=ms=>{
       play.click();
       const video=dialog.querySelector('video');
-      const go=()=>{video.pause();video.currentTime=c.bottom/1000;};
+      const go=()=>{video.pause();video.currentTime=ms/1000;};
       if(video.readyState)go();else video.addEventListener('loadedmetadata',go,{once:true});
-    })));
-    panel.append(buttons,element('small','','点一次看屈曲最深的画面。时间为录像估算。'));
+    };
+    coaching(panel,r,seek);
+    const more=element('details','coach-details'),buttons=element('div','count-times');
+    r.cycles.forEach((c,i)=>buttons.append(button('', '第 '+(i+1)+' 次 · '+((c.end-c.start)/1000).toFixed(1)+' 秒',()=>seek(c.bottom))));
+    more.append(element('summary','','每次用时和最低点'),buttons,element('small','','点一次看屈曲最深的画面。时间和角度为录像估算。'));
+    panel.append(more);
     if(r.cycles.length>=2 && url){
       const compare=button('','两次对照',()=>RepCompare.open(group,url,r,blob));
       compare.className='compare-open';
@@ -70,7 +107,7 @@ const ClipCount=(()=>{
     const tools=[player,...dialog.querySelectorAll('.clip-tools,.opening-jump')];
     let active=null;
     function state(value){
-      panel.dataset.state=value;
+      panel.dataset.state=value;panel.classList.remove('quick-review');
       const picking=value==='pick', idle=value==='idle'||value==='done';
       start.hidden=!idle;cancel.hidden=idle;
       for(const item of tools)item.hidden=picking;
@@ -114,10 +151,16 @@ const ClipCount=(()=>{
       release();area.replaceChildren();state('done');
       title.textContent=trusted?'完整回位 '+n+' 次':'需要核对';
       start.textContent='重新分析';
-      note.textContent=trusted?advice(review):(stop||data.reason||'未确认完整动作。')+
+      note.textContent=trusted?'':(stop||data.reason||'未确认完整动作。')+
         (n?' 有 '+n+' 个回位可核对。':'')+' 请手动核对次数。';
       const times=element('div','count-times');
       const seek=t=>{range.stop();video.pause();video.currentTime=t/1000;video.scrollIntoView({block:'nearest'});};
+      if(trusted)coaching(area,review,seek);
+      const detail=trusted?element('details','coach-details'):area;
+      if(trusted){
+        detail.append(element('summary','','回位时间和角度'));
+        area.append(detail);
+      }
       data.cycles.forEach((c,i)=>{
         const b=button('',(i+1)+' · '+clock(c.end),()=>seek(c.end));
         b.setAttribute('aria-label','第 '+(i+1)+' 次回位 '+clock(c.end));
@@ -128,7 +171,7 @@ const ClipCount=(()=>{
         const left=element('div'),right=element('div');
         left.append(element('small','','回位时间'),times);
         right.append(element('small','',kinds.get(job.name)==='squat'?'最低点 · 膝角':'最低点 · 肘角'));
-        grid.append(left,right);area.append(grid);
+        grid.append(left,right);detail.append(grid);
       }
       const bends=element('div','count-bottom');
       for(const [i,c] of data.cycles.entries()){
@@ -138,7 +181,7 @@ const ClipCount=(()=>{
       }
       if(n){
         area.querySelector('.motion-columns').lastChild.append(bends);
-        area.append(element('small','','点数字回看。角度受机位影响。分析用时 '+duration+' 秒。'));
+        detail.append(element('small','','点数字回看。角度受机位影响。分析用时 '+duration+' 秒。'));
         if(job.from>(review.range?.[0]??0)+30)area.append(element('small','','分析起点 '+clock(job.from)+'，此前的画面未计入。'));
       }
       if(job.at!=null)area.append(button('count-break','查看中断处 '+clock(job.at),()=>seek(job.at)));
@@ -148,7 +191,14 @@ const ClipCount=(()=>{
       }
       if(!trusted)return;
       if(hasMarks()){area.append(element('small','','已有手动标记，已保留原记录。'));return;}
-      const adopt=button('count-apply','采用 '+n+' 次',()=>{
+      const {target,reps,kg}=form.elements;
+      const quick=()=>row.subjectHint && !row.imported && row.label===movement.value &&
+        !movement.disabled && target.options.length===1 && target.value==='new' &&
+        !reps.value && !kg.value && !hasMarks() && !form.querySelector('[type=submit]').disabled;
+      const simple=quick();
+      const adopt=button('count-apply',simple?'改次数或填重量':'采用 '+n+' 次',()=>save(false));
+      function save(now){
+        if(now && !quick()){reset('这组已有改动，请核对后保存。');return;}
         if(movement.value!==job.name || !apply(review)){
           adopt.disabled=true;note.textContent='已保留原标记，请手动核对。';return;
         }
@@ -156,8 +206,21 @@ const ClipCount=(()=>{
         title.textContent='已采用 '+n+' 次';
         start.textContent='重新分析';
         form.scrollIntoView({block:'nearest'});
-      });
+        if(now)form.requestSubmit();
+        else reps.focus({preventScroll:true});
+      }
+      if(simple){
+        panel.classList.add('quick-review');
+        const onward=form.querySelector('#review-next');
+        const action=button('count-save',onward?'保存这组，继续下一段':'保存这组 · '+n+' 次',()=>{
+          if(onward)onward.checked=true;
+          save(true);
+        });
+        area.append(action);
+        if(onward)area.append(button('count-only','只保存这组',()=>{onward.checked=false;save(true);}));
+      }
       area.append(adopt);
+      panel.scrollIntoView({block:'nearest'});
     }
     async function begin(){
       if(active || !supports(movement.value))return;
@@ -188,7 +251,8 @@ const ClipCount=(()=>{
       const send=(type,options={})=>wait((ok,no)=>{
         job.worker.onmessage=({data})=>data.failed?no():ok(data);
         job.worker.onerror=e=>{e.preventDefault();no();};
-        job.worker.postMessage({type,...options},options.image?[options.image]:[]);
+        const stamp=type==='sample'?job.readFrame?.stamp?.(options.image):undefined;
+        job.worker.postMessage({type,...options,stamp},options.image?[options.image]:[]);
         return ()=>{job.worker.onmessage=null;job.worker.onerror=null;};
       },type==='init'?45000:9000);
       let end;
@@ -335,5 +399,5 @@ const ClipCount=(()=>{
     }
     return {reset};
   }
-  return {supports,valid,mount,summary};
+  return {supports,valid,mount,summary,feedback,check:name=>checks.get(name)};
 })();

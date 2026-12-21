@@ -384,13 +384,18 @@ const FitnessClips=(()=>{
       if(review && ClipCount.supports(linked?.name||row.label) && !linked?.motionReview){
         const analyze=element('button','分析动作','button quiet compact');
         analyze.type='button';analyze.onclick=()=>{play.click();dialog.querySelector('#count-start')?.click();};
-        actions.insertBefore(analyze,download);
+        play.className='button quiet compact';
+        analyze.className='button primary compact';
+        actions.prepend(analyze);
         if(requested && (request.continueReview ||
            (rows.length===1 && row.subjectHint && !row.imported)))directReview=analyze;
       }
       if(linked?.motionReview)ClipCount.summary(group,linked,play,url,row.blob);
       const timing=intervalPanel(linked,url);
-      if(timing)group.append(timing);
+      if(timing && linked?.motionReview && !timing.classList.contains('timing-warning')){
+        const more=element('details',null,'coach-details');
+        more.append(element('summary','查看回位间隔'),timing);group.append(more);
+      }else if(timing)group.append(timing);
       group.append(actions);section.append(group);
     }
     region.append(section);

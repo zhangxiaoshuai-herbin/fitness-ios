@@ -82,7 +82,9 @@ public class OfflineTrainingTest {
             case "squat-session": return 107;
             case "squat-opening": return 30;
             case "squat-unfinished": case "squat-one-top": return 110;
-            case "squat-terminal": return 120;
+            case "squat-terminal": case "squat-held": return 120;
+            case "squat-sparse": return 115;
+            case "squat-regular": return 107;
             default: return 0;
         }
     }
@@ -105,12 +107,19 @@ public class OfflineTrainingTest {
         js("FitnessWorkout.start('自由训练','" + movement + "')");
         waitFor("document.querySelector('#workout-camera')", 12);
         loadMovie(file);
+        boolean timing="held".equals(tag) || "sparse".equals(tag) || "regular".equals(tag);
+        if(timing){
+            js("window.repeated=0;window.samples=0;window.originalWorker=window.Worker;"
+                +"window.Worker=class extends originalWorker{constructor(path,...args){super(path,...args);"
+                +"if(String(path).includes('review-worker'))this.addEventListener('message',({data})=>{"
+                +"if(data.held)repeated++;if(data.ok)samples++})}}");
+        }
         if ("terminal".equals(tag) || "oneTop".equals(tag)) {
             js("window.tailTrace=[];const originalReader=window.trainingSequence;"
                 +"window.trainingSequence=(...args)=>{let read=originalReader(...args);"
                 +"tailTrace.push([args[2],args[4].type,args[5],!!read?.terminal]);if(!read?.terminal)return read;"
                 +"const wrap=async t=>{let f=await read(t);if(t>args[2]-.3)tailTrace.push([t,args[0].duration,!!f]);return f};"
-                +"wrap.terminal=async t=>{let f=await read.terminal(t);tailTrace.push([t,f?.time]);return f};return wrap}");
+                +"wrap.stamp=read.stamp;wrap.terminal=async t=>{let f=await read.terminal(t);tailTrace.push([t,f?.time]);return f};return wrap}");
         }
         int start=recordingStart(file);
         String params=start>0
@@ -135,7 +144,7 @@ public class OfflineTrainingTest {
                 android.util.Log.i("TestRunner","lane "+lane+" "+js("document.querySelector('.clip-count').innerText"));
                 js("document.querySelector('.clip-count').scrollIntoView({block:'center'})");
                 screenshot(lane == 0 ? "left" : "right");
-                String marks = "Array.from(document.querySelectorAll('.count-times button'),b=>Number(b.innerText.split(':').pop()))";
+                String marks = "Array.from(document.querySelectorAll('.count-times button'),b=>Number(b.textContent.split(':').pop()))";
                 String expected = lane == 0 ? "[3.25,6.25]" : "[5.25]";
                 assertEquals("Lane "+lane+" must finish and find all annotated returns", "true",
                     js("!document.querySelector('#count-break') && "+marks+".length==="+expected+".length"));
@@ -157,8 +166,16 @@ public class OfflineTrainingTest {
                      + " && document.querySelectorAll('.count-times button').length<=1"));
             } else if (start>0) {
                 android.util.Log.i("TestRunner","sample timing "+js("window.tailTrace"));
-                String marks="Array.from(document.querySelectorAll('.count-times button'),b=>Number(b.innerText.split(':').pop()))";
+                String marks="Array.from(document.querySelectorAll('.count-times button'),b=>Number(b.textContent.split(':').pop()))";
+                if(timing){
+                    android.util.Log.i("TestRunner",tag+" samples and holds "+js("[samples,repeated]"));
+                    assertTrue(Integer.parseInt(js("samples"))>50);
+                    if(!"regular".equals(tag))assertTrue(Integer.parseInt(js("repeated"))>0);
+                }
                 String expected=switch (tag) {
+                    case "held" -> "[5,7.87]";
+                    case "sparse" -> "[5.24,8.36,11.36]";
+                    case "regular" -> "[4.98,7.98,11.1]";
                     case "session" -> "[5,8,11]";
                     case "opening" -> "[4.65,7.65]";
                     case "unfinished" -> "[4.75]";
@@ -175,7 +192,7 @@ public class OfflineTrainingTest {
                     String target="oneTop".equals(tag)?"7.98":"6.71";
                     waitFor("Array.from(document.querySelectorAll('video')).some(v=>v.paused && Math.abs(v.currentTime-"+target+")<.71)",5);
                 } else {
-                    assertEquals(("opening".equals(tag) || "terminal".equals(tag))?"\"采用 2 次\"":"\"采用 3 次\"", js("document.querySelector('#count-apply')?.textContent"));
+                    assertEquals(("opening".equals(tag) || "terminal".equals(tag) || "held".equals(tag))?"\"保存这组 · 2 次\"":"\"保存这组 · 3 次\"", js("document.querySelector('#count-save')?.textContent"));
                 }
             } else {
                 assertEquals("\"采用 3 次\"", js("document.querySelector('#count-apply')?.textContent"));
@@ -287,7 +304,7 @@ public class OfflineTrainingTest {
         assertTrue("Only preview and occasional identity retries may seek", Integer.parseInt(js("window.frameTimes.length"))<20);
         // Reopening a saved report also shows per-rep durations outside the analysis panel.
         String markButtons = "document.querySelectorAll('.clip-count .motion-columns .count-times button')";
-        String readMarks = "Array.from(" + markButtons + ",b=>b.innerText).join('|')";
+        String readMarks = "Array.from(" + markButtons + ",b=>b.textContent).join('|')";
         assertEquals("3", js(markButtons + ".length"));
         String beforeMarks = js(readMarks);
         assertEquals(js("document.querySelector('.clip-count').innerText"), "\"采用 3 次\"",
@@ -347,8 +364,9 @@ public class OfflineTrainingTest {
     // this helper. Retain the failing VP8 sample, never a real camera stream.
     void expectCameraCount(int count) throws Exception {
         android.util.Log.i("TestRunner","Fixture delivery "+js("window.delivery"));
-        String actual=js("document.querySelector('#count-apply')?.textContent");
-        String expected="\"采用 "+count+" 次\"";
+        String actual=js("document.querySelector('#count-save') && document.querySelector('.clip-count .coach-tip')"
+            + " ? document.querySelector('.clip-count .count-head b').textContent : null");
+        String expected="\"完整回位 "+count+" 次\"";
         if (!expected.equals(actual)) {
             try {
                 js("window.failedClip=null; (async()=>{const u=document.querySelector('dialog video').currentSrc;"
@@ -514,10 +532,8 @@ public class OfflineTrainingTest {
         screenshot("recordCount");
         expectCameraCount(3);
         assertEquals("0",js("JSON.parse(localStorage.getItem(storageKey)).logs[0].sets"));
-        tap("#count-apply");
-        String commit="Array.from(document.querySelectorAll('button')).find(e=>e.textContent.trim()==='保存并计入训练')";
-        waitFor(commit, 10);
-        js(commit+".click()");
+        assertEquals("true",js("!!document.querySelector('.coach-tip') && !document.querySelector('.clip-verification').offsetHeight"));
+        tap("#count-save");
         waitFor("document.querySelector('.motion-summary')", 15);
         js("location.reload()");
         SystemClock.sleep(1500);
@@ -569,6 +585,18 @@ public class OfflineTrainingTest {
     @Test public void crossing() throws Exception {
         openPage();
         extraReview("squat-crossing","杠铃背蹲","crossing");
+    }
+    @Test public void heldReplay() throws Exception {
+        openPage();
+        extraReview("squat-held","徒手深蹲","held");
+    }
+    @Test public void sparseReplay() throws Exception {
+        openPage();
+        extraReview("squat-sparse","徒手深蹲","sparse");
+    }
+    @Test public void regularReplay() throws Exception {
+        openPage();
+        extraReview("squat-regular","徒手深蹲","regular");
     }
     @Test public void sessionReplay() throws Exception {
         openPage();

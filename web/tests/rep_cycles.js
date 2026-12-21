@@ -209,3 +209,79 @@ test('the measured near-side angle sequences keep all three observed returns', (
     result.marks.forEach((mark,i) => assert.ok(Math.abs(mark-expected[i]) <= 250));
   }
 });
+
+test('a frame held over later grid points cannot confirm either end of a movement',()=>{
+  for(const kind of ['squat','pushup']){
+    function run(angles){
+      const cycle=create(kind);
+      angles.forEach((angle,i)=>{
+        if(angle===null)assert.equal(cycle.hold(i/8),true);
+        else cycle.add(i/8,pose(kind,angle),720,406);
+      });
+      return cycle.finish(true);
+    }
+    const top=run([170,170,135,100,82,100,130,165,null,null]);
+    assert.deepEqual(top.marks,[]);
+    assert.equal(top.partial,true);
+    assert.equal(top.pendingBottom,500);
+    const bottom=run([170,170,135,82,null,null,130,165,170]);
+    assert.deepEqual(bottom.marks,[]);
+    assert.equal(bottom.partial,true);
+    const real=run([170,170,135,100,82,100,130,165,null,170]);
+    assert.deepEqual(real.marks,[875]);
+    assert.equal(real.partial,false);
+  }
+  const t=create('squat');
+  assert.equal(t.hold(.125),false);
+  t.add(0,pose('squat',170),720,406);
+  for(const bad of [0,-1,.25,NaN,Infinity])assert.equal(t.hold(bad),false);
+});
+
+function observed(kind,alter,mirror=false){
+  const track=create(kind);
+  rep.forEach((a,i)=>{
+    const p=pose(kind,a);
+    alter(p,i);
+    if(mirror)for(const point of p)if(point)point.x=1-point.x;
+    track.add(i/8,p,720,406);
+  });
+  return track.finish(true);
+}
+test('push-up cue requires a persistent, clear bilateral shoulder-ankle offset',()=>{
+  for(const sign of [-1,1]){
+    const shift=(p,i)=>{if(i>=3&&i<=5)for(const k of [23,24])p[k].y+=sign*.105;};
+    for(const mirror of [false,true]){
+      const r=observed('pushup',shift,mirror);
+      assert.equal(r.partial,false);
+      assert.equal(r.cycles[0].issue,sign>0?'hipsLow':'hipsHigh');
+      assert.equal(r.cycles[0].at,500);
+      assert.equal(JSON.stringify(r).includes('shoulder'),false);
+    }
+    for(const change of [
+      (p,i)=>{if(i===4)shift(p,i);},
+      (p,i)=>{shift(p,i);p[24].visibility=.74;},
+      (p,i)=>{shift(p,i);p[24].x+=.15;},
+      (p,i)=>{shift(p,i);if(i===4)p[24].y-=sign*.105;}
+    ]) assert.equal(observed('pushup',change).cycles[0].issue,undefined);
+  }
+});
+test('squat cue compares shoulder rise to hip rise only on the ascent',()=>{
+  const lean=(p,i)=>{
+    if(i===5||i===6)for(const k of [11,12]){
+      p[k].y+=17/406;p[k].x-=36/720;
+    }
+  };
+  // Extend the upward phase so that we observe two different rising frames.
+  const squat=(edit)=>{
+    const track=create('squat');
+    [170,170,135,100,82,112,125,165,170].forEach((a,i)=>{
+      const p=pose('squat',a);edit(p,i);track.add(i/8,p,720,406);
+    });
+    return track.finish(true);
+  };
+  const c=squat(lean).cycles[0];
+  assert.equal(c.issue,'hipsFirst');
+  assert.equal(c.at,750);
+  for(const edit of [()=>{},(p,i)=>lean(p,i+3),(p,i)=>{lean(p,i);p[12].visibility=.68;}])
+    assert.equal(squat(edit).cycles[0].issue,undefined);
+});

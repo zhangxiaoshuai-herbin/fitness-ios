@@ -20,7 +20,8 @@ class Files(SimpleHTTPRequestHandler):
     def translate_path(self, path):
         if path == "/sample.webm":
             return str(ROOT / "Tests/Fixtures/squat-recorded.webm")
-        if path in ("/session.webm", "/opening.webm", "/unfinished.webm", "/terminal.webm", "/one-top.webm"):
+        if path in ("/session.webm", "/opening.webm", "/unfinished.webm", "/terminal.webm", "/one-top.webm",
+                    "/held.webm", "/sparse.webm", "/regular.webm"):
             return str(ROOT / "android/app/src/androidTest/assets" / ("squat-" + path[1:]))
         return super().translate_path(path)
 
@@ -65,8 +66,8 @@ def review(p, name, start, expected):
         )
     else:
         assert not p.locator("#count-pending").count()
-        assert p.locator("#count-apply").inner_text(timeout=1000) == f"采用 {len(expected)} 次"
-    marks = p.locator(".count-times button").all_inner_texts()
+        assert p.locator("#count-save").inner_text(timeout=1000) == f"保存这组 · {len(expected)} 次"
+    marks = p.locator(".count-times button").all_text_contents()
     assert len(marks) == len(expected)
     for mark, target in zip(marks, expected):
         assert abs(float(mark.rsplit(":", 1)[-1]) - target) <= 0.3, mark
@@ -74,8 +75,7 @@ def review(p, name, start, expected):
 
 def compare_two(p):
     """Read the stored VP8 clip, including an extension at its final frame."""
-    p.locator("#count-apply").click()
-    p.get_by_role("button", name="保存并计入训练", exact=True).click()
+    p.locator("#count-save").click()
     p.locator(".compare-open").wait_for(timeout=12000)
     p.reload()
     p.locator(".compare-open").click(timeout=12000)
@@ -176,6 +176,9 @@ def check():
                 assert len(out) == 7 and all(v[2] == 0 for v in out)
                 review(p, "sample", 66, (4.7, 7.7, 10.7))
                 for name, start, expected in (
+                    ("held", 120, (5, 7.87)),
+                    ("sparse", 115, (5.24, 8.36, 11.36)),
+                    ("regular", 107, (4.98, 7.98, 11.1)),
                     ("session", 107, (5, 8, 11)),
                     ("opening", 30, (4.65, 7.65)),
                     ("unfinished", 110, (4.75,)),

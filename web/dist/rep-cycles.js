@@ -41,7 +41,7 @@ globalThis.RepCycles = (() => {
     const cosine = (ax*cx + ay*cy) / (upper*lower);
     const degrees = Math.acos(Math.max(-1, Math.min(1, cosine))) * 180 / Math.PI;
     return {
-      time, angle: Math.round(degrees * 100) / 100,
+      s:shoulder,h:hip,a:ankle, time, angle: Math.round(degrees * 100) / 100,
       reach: c.y-a.y, length: upper+lower,
       score: Math.min(shoulder.score, hip.score, ankle.score, b.score, c.score)
     };
@@ -126,9 +126,52 @@ globalThis.RepCycles = (() => {
     return j === other.cycles.length;
   }
 
+  // Side-view cues are independent of the counter. Use only paired,
+  // high-visibility measurements. Keep no landmarks in the saved review.
+  function profile(left,right,squat){
+    if(!left || !right || Math.min(left.score,right.score)<.8)return null;
+    const span=p=>Math.hypot(p.s.x-p.h.x,p.s.y-p.h.y);
+    const length=(span(left)+span(right))/2;
+    if(length<16 || Math.abs(span(left)-span(right))>.18*length)return null;
+    if(['s','h','a'].some(k=>Math.hypot(left[k].x-right[k].x,left[k].y-right[k].y)>.38*length))return null;
+    if(squat)return {time:left.time,length,hip:(left.h.y+right.h.y)/2,
+      shoulder:(left.s.y+right.s.y)/2,foot:(left.a.y+right.a.y)/2};
+    const offset=({s,h,a})=>{
+      const dx=a.x-s.x,dy=a.y-s.y;
+      return Math.sign(dx)*(dx*(h.y-s.y)-dy*(h.x-s.x))/(dx*dx+dy*dy);
+    };
+    const l=offset(left),r=offset(right);
+    if(Math.abs(l-r)>.03 || Math.sign(l)!==Math.sign(r))return null;
+    return {time:left.time,offset:Math.abs(l)<Math.abs(r)?l:r};
+  }
+
+  function cue(samples,c,squat){
+    const base=samples.get(c.bent);
+    if(squat && !base)return;
+    let last=null;
+    for(const [time,p] of samples){
+      if(time<(squat?c.bent:c.start) || time>=c.end)continue;
+      let issue;
+      if(p && squat){
+        const up=base.hip-p.hip, rise=base.shoulder-p.shoulder;
+        if(time-c.bent<=.85 && Math.abs(base.foot-p.foot)<.06*base.length &&
+          Math.abs(p.length-base.length)<.12*base.length && up>.17*base.length &&
+          up-rise>.14*base.length && rise<up*.55)issue='hipsFirst';
+      }else if(p){
+        if(p.offset>.075)issue='hipsLow';
+        if(p.offset<-.075)issue='hipsHigh';
+      }
+      // Two consecutive, distinct observations. These are conservative
+      // review triggers, not biomechanical norms or injury thresholds.
+      if(issue && last?.issue===issue && time-last.time<=.21 && time-last.time>=.08)
+        return {issue,at:Math.round(time*1000)};
+      last=issue?{issue,time}:null;
+    }
+  }
+
   function create(kind) {
     if (kind !== 'squat' && kind !== 'pushup') throw new RangeError('不支持这个动作的自动回位识别');
-    const sides = [limb(), limb()];
+    const sides = [limb(), limb()], samples=new Map();
     let last = null, count = 0, gap = false;
     function add(time, landmarks, width, height) {
       if (!Number.isFinite(time) || time < 0 || !Number.isSafeInteger(Math.round(time*1000)) ||
@@ -148,8 +191,9 @@ globalThis.RepCycles = (() => {
       const observed = sides.map((side, i) => {
         const value = validSize ? sample(kind, time, landmarks, width, height, i) : null;
         side.add(time, value);
-        return !!value;
+        return value;
       });
+      samples.set(time,profile(observed[0],observed[1],kind==='squat'));
       if (!observed.some(Boolean)) gap = true;
     }
     function finish(details=false) {
@@ -173,11 +217,19 @@ globalThis.RepCycles = (() => {
       }
       if(details)result.cycles=conflict?[]:main.cycles.map(c=>({
         start:Math.round(c.start*1000), bottom:Math.round(c.bent*1000),
-        end:Math.round(c.end*1000), angle:Math.round(c.angle)
+        end:Math.round(c.end*1000), angle:Math.round(c.angle),
+        ...(!reason && cue(samples,c,kind==='squat'))
       }));
       return result;
     }
-    return {add, finish};
+    // A validated display hold advances the scheduler, not the limb
+    // history. It cannot supply the second observation of a dip or return.
+    function hold(time){
+      if(last===null || !(time>last && time-last<=.21))return false;
+      last=time;
+      return true;
+    }
+    return {add, finish, hold};
   }
   return {create};
 })();

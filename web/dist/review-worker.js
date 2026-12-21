@@ -2,6 +2,16 @@
 importScripts('./pose-model.js','./rep-cycles.js','./review-tracking.js');
 
 let frame, ctx, preview, follow, reps, squat, soloSamples, stance;
+let accepted,held=false;
+function remember(stamp,pose){
+  accepted=stamp?{...stamp,pose}:null;
+  held=false;
+}
+function planted(a,b,w,h){
+  const strong=p=>p && p.visibility>=.6 && (p.presence??1)>=.6;
+  return [27,28].some(i=>strong(a[i]) && strong(b[i]) &&
+    Math.hypot((a[i].x-b[i].x)*w,(a[i].y-b[i].y)*h)<.055*Math.min(w,h));
+}
 function observe(image,time) {
   const w=image.width,h=image.height;
   if (!frame) {
@@ -96,7 +106,7 @@ function recoverLane(image,raw,region){
   raw.poses.push(a.pose);
   return true;
 }
-async function run({type,image,time,index,kind,retryLast}) {
+async function run({type,image,time,index,kind,retryLast,stamp}) {
   // Re-encoded video can produce a second low-confidence torso at the
   // bottom of a squat. Keep the live preview's separate sensitivity.
   if (type==='init') {await prepare(0.5);return {ready:true};}
@@ -111,14 +121,34 @@ async function run({type,image,time,index,kind,retryLast}) {
     squat=kind==='squat';
     soloSamples=bodies.length===1?1:0;
     stance=squat && bodies.length===1?[poses[index]]:null;
+    remember(null);
     reps=RepCycles.create(kind);
     reps.add(at,poses[index],w,h);
     preview=null;
     return {ok:true};
   }
   if (type==='sample') {
+    const gap={stop:'这段录像有停顿，无法确认还是同一个人。请回看中断处。'};
+    if(stamp){
+      if(!Number.isFinite(stamp.pts) || stamp.pts<0 || stamp.pts>time+.013 ||
+          time-stamp.pts>.70 || (accepted && stamp.pts<accepted.pts))return gap;
+      if(accepted && stamp.pts===accepted.pts){
+        if(!Number.isFinite(accepted.duration) || accepted.duration<=0 ||
+            accepted.duration>.70 || time>accepted.pts+accepted.duration+.002 ||
+            !follow.hold(time) || !reps.hold(time))return gap;
+        held=true;
+        return {ok:true,held:true};
+      }
+    }
     const raw=observe(image,time);
     const {bodies,poses,w,h}=raw;
+    if(held){
+      // Never bridge a cut, a crossing or an unverified player seek. A
+      // longer held frame needs the same planted foot in the next picture.
+      if(!stamp || stamp.pts-accepted.pts>.70 || bodies.length!==1 || !bodies[0]?.shirt ||
+          stamp.pts<accepted.pts+accepted.duration-.002 ||
+          (stamp.pts-accepted.pts>.21 && !planted(accepted.pose,poses[0],w,h)))return gap;
+    }
     // A bystander at any accepted observation disables the waist-box
     // exception for the remainder of the clip.
     if(bodies.length>2 || bodies.some(p=>!p))stance=null;
@@ -135,6 +165,7 @@ async function run({type,image,time,index,kind,retryLast}) {
       if(single.index!==0)return single;
       soloSamples=0;
       if(stance)stance.length=0;
+      remember(stamp,checked.points);
       reps.add(time,checked.points,w,h);
       return {ok:true};
     }
@@ -145,6 +176,7 @@ async function run({type,image,time,index,kind,retryLast}) {
       stance.push(poses[verdict.index]);
       if(stance.length>3)stance.shift();
     }
+    remember(stamp,poses[verdict.index]);
     reps.add(time,poses[verdict.index],w,h);
     return {ok:true};
   }

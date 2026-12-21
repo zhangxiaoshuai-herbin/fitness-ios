@@ -58,7 +58,7 @@ def check(browser, origin, fixture, movement, width, setup=None):
             sorted(people,key=lambda b:b.bounding_box()['x'])[lane].click()
             q('#count-confirm').click()
             expect(q('.clip-count')).to_have_attribute('data-state','done',timeout=65000)
-            times=[float(value.split(':')[-1]) for value in q('.count-times button').all_inner_texts()]
+            times=[float(value.split(':')[-1]) for value in q('.count-times button').all_text_contents()]
             print('lane',lane,times,flush=True)
             assert len(times)==len(expected) and all(abs(a-b)<=.32 for a,b in zip(times,expected))
             assert not q('#count-break').count() and log()['sets']==0
@@ -79,6 +79,9 @@ def check(browser, origin, fixture, movement, width, setup=None):
         assert q('.count-times button').count()<=1
     else:
         expect(q('.count-times button')).to_have_count(3)
+        expect(q('.coach-tip')).to_be_visible()
+        expect(q('#count-save')).to_have_count(0)
+        q('.count-area .coach-details summary').click()
         q('.count-bottom button').first.click()
         page.wait_for_function("!document.querySelector('dialog video').seeking")
         assert 1<q('dialog video').evaluate("v=>v.currentTime")<3.5

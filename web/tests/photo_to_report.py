@@ -81,9 +81,10 @@ def run(browser,origin):
     print(q('.clip-count').inner_text())
     assert not errors,errors
     assert page.evaluate('JSON.parse(localStorage.getItem(storageKey)).logs[0].sets')==0
-    expect(q('#count-apply')).to_have_text('采用 3 次',timeout=1500)
-    q('#count-apply').click()
-    page.get_by_role('button',name='保存并计入训练').click()
+    expect(q('#count-save')).to_have_text('保存这组 · 3 次',timeout=1500)
+    expect(q('.clip-verification')).not_to_be_visible()
+    expect(q('.coach-tip')).to_contain_text('下一组')
+    q('#count-save').click()
     expect(q('.motion-summary')).to_be_visible()
     page.reload()
     expect(q('.motion-summary')).to_be_visible()

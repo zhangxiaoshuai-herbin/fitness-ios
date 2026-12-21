@@ -78,7 +78,9 @@ def check(browser, origin, android_camera=None):
         q('#count-confirm').click()
         page.wait_for_function("['idle','done'].includes(document.querySelector('.clip-count').dataset.state)",timeout=55000)
         print('clip',i+1,q('.clip-count').inner_text(),flush=True)
-        expect(q('#count-apply')).to_have_text(f'采用 {i+2} 次')
+        expect(q('#count-apply')).to_have_text('改次数或填重量')
+        expect(q('#count-save')).to_be_visible()
+        expect(q('#count-only')).to_have_count(i)
         q('#count-apply').click()
         q('dialog [name=kg]').fill(str(10+i*5))
         assert log()['sets']==1-i

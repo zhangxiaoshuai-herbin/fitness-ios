@@ -130,7 +130,15 @@ globalThis.ReviewTracking = (() => {
       return !stopped && !!consistent(a) && !!consistent(b) && !changed(a.shirt,b.shirt) &&
         length(a,b)<.18*last.span && dot(a,b)>.89;
     }
-    return {next,missed,lane,corroborated};
+    // The same displayed image is not another sighting and cannot age
+    // out a bystander. Preserve geometry and require a solo continuation.
+    function hold(now){
+      if(stopped || !(now>time && now-time<=.211) || !shirt || !last.shirt ||
+          others.length || previous.length || earlier.length)return false;
+      time=now;
+      return true;
+    }
+    return {next,missed,lane,corroborated,hold};
   }
   // Two estimates of the same torso can occur after browser transcoding.
   // Require a unique independent observation at a second image scale,

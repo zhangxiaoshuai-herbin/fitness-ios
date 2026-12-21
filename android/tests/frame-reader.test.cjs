@@ -52,7 +52,7 @@ function setup(opts={}) {
             if(opts.hang)await opts.hang;
             if(opts.fail)throw Error('bad sample');
             if(opts.empty)return {value:null};
-            return {value:{timestamp:target+(opts.offset??-.01),
+            return {value:{timestamp:target+(opts.offset??-.01),duration:opts.durationAtTarget,
               draw(ctx,x,y,w,h){log.frames.push([target,x,y,w,h]);},
               close(){log.freed++;}
             }};
@@ -251,4 +251,24 @@ test('comparison never paints an old, out-of-bounds or cancelled sample',async()
     assert.equal(log.frames.length,0);
     assert.equal(canvas.dataset.pts,undefined);
   }
+});
+
+test('WebM keeps the actual presentation stamp through a verified display hold',async()=>{
+  for(const type of ['video/webm;codecs=vp8','video/mp4']){
+    const {read,controller,log}=setup({type,offset:-.12,durationAtTarget:.24});
+    const image=await read(.125);
+    if(type==='video/mp4')assert.equal(image,'legacy');
+    else {
+      assert.equal(read.stamp(image).pts,.125+1/96-.12);
+      assert.equal(read.stamp(image).duration,.24);
+      assert.equal(read.stamp({}),undefined);
+      assert.equal(log.seeks.length,0);
+      image.close();
+    }
+    controller.abort();
+    assert.equal(log.freed,1);
+  }
+  const {read,controller}=setup({offset:-.12,durationAtTarget:.09});
+  assert.equal(await read(.125),'legacy');
+  controller.abort();
 });
