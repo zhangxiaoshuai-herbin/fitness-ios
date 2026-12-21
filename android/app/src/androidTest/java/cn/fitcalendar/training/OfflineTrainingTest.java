@@ -235,7 +235,11 @@ public class OfflineTrainingTest {
         android.util.Log.i("TestRunner",js("document.querySelector('.clip-count').innerText"));
         assertTrue("MP4 must use direct decode throughout the clip", Integer.parseInt(js("window.decoded"))>=200);
         assertTrue("Only preview and occasional identity retries may seek", Integer.parseInt(js("window.frameTimes.length"))<20);
-        String beforeMarks = js("Array.from(document.querySelectorAll('.count-times button'),b=>b.innerText).join('|')");
+        // Reopening a saved report also shows per-rep durations outside the analysis panel.
+        String markButtons = "document.querySelectorAll('.clip-count .motion-columns .count-times button')";
+        String readMarks = "Array.from(" + markButtons + ",b=>b.innerText).join('|')";
+        assertEquals("3", js(markButtons + ".length"));
+        String beforeMarks = js(readMarks);
         assertEquals(js("document.querySelector('.clip-count').innerText"), "\"采用 3 次\"",
             js("document.querySelector('#count-apply')?.textContent"));
         assertEquals("0", js("JSON.parse(localStorage.getItem(storageKey)).logs[0].sets"));
@@ -262,7 +266,7 @@ public class OfflineTrainingTest {
         js("document.querySelector('.clip-count').scrollIntoView({block:'center'});window.trainingSequence=window.savedRead");
         screenshot("fallback");
         assertEquals("Return times changed between decoders", beforeMarks,
-            js("Array.from(document.querySelectorAll('.count-times button'),b=>b.innerText).join('|')"));
+            js(readMarks));
         assertEquals("true",js("document.querySelector('.clip-count').innerText.includes('完整回位 3 次')"
             + " && !document.querySelector('#count-apply') && document.querySelector('[name=reps]').value==='3'"));
         js("document.querySelector('dialog[open]').close()");
