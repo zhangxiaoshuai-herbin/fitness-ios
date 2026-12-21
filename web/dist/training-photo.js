@@ -33,7 +33,7 @@ const TrainingPhoto = (() => {
     const alive=()=>!document.hidden && video.isConnected && video.srcObject===input &&
       input.getVideoTracks()[0]?.readyState==='live' && !input.getVideoTracks()[0]?.muted;
     const verify=el('photo-verify');
-    let followed=false, confirmAgain=false;
+    let followed=false, confirmAgain=false, pendingStamp=-Infinity;
     let retry=null,lastSample=-Infinity,lastCount=0,opening=null;
     const busy=()=>['loading','counting','reading','confirm'].includes(mode);
     const status=text=>{if(hint.textContent!==text) hint.textContent=text;};
@@ -150,8 +150,14 @@ const TrainingPhoto = (() => {
       opening=null;
       if(recording || recorder.state!=='recording' || !alive() || mode!=='tracking' ||
          !followed || confirmAgain || retry || row.dataset.matched!=='yes' || !previous ||
-         video.paused || video.readyState<2 || start-lastSample>370)return;
+         video.paused || video.readyState<2)return;
+      // A preview may already have been sampled when recording starts.
+      // If the last result expired, require that exact outstanding preview
+      // to pass every check before accepting a separate, post-start frame.
+      const refresh=start-lastSample>370;
+      if(refresh && (!requesting || pendingStamp<=lastSample || start-pendingStamp>370))return;
       opening={recorder,start,box:previous,count:lastCount,time:video.currentTime,
+        refresh:refresh?pendingStamp:null,
         width:video.videoWidth,height:video.videoHeight};
       // Recheck a fresh camera frame just after the recorder starts. When a
       // preview is in flight its reply will schedule this check instead.
@@ -165,6 +171,12 @@ const TrainingPhoto = (() => {
          count!==opening.count || video.videoWidth!==width || video.videoHeight!==height ||
          !continuous(box,match)){
         opening=null;return;
+      }
+      if(opening.refresh!==null){
+        if(stamp!==opening.refresh || stamp>start){opening=null;return;}
+        opening.refresh=null;
+        opening.box=match;
+        return;
       }
       // An in-flight preview from before start is never an opening frame.
       if(stamp<=start || previousTime<=time)return;
@@ -220,7 +232,10 @@ const TrainingPhoto = (() => {
         if(followed)confirmAgain=true;
         status('画面不清楚，已暂停跟随。');
       },defer?420:1050);
-      next(defer?48:opening?65:205);
+      // Keep a slow inference from adding another full pause before the
+      // next preview. Only one worker request may be in flight.
+      const gap=Math.min(205,Math.max(65,315-(now-stamp)));
+      next(defer?48:opening?65:gap);
     }
     async function sample(freeze){
       if(!alive()){reset('画面中断，请重新拍照。');return;}
@@ -231,7 +246,7 @@ const TrainingPhoto = (() => {
         return;
       }
       const token=generation,stamp=performance.now();
-      previousTime=video.currentTime;requesting=true;
+      previousTime=video.currentTime;requesting=true;pendingStamp=stamp;
       const scale=Math.min(1,720/Math.max(video.videoWidth,video.videoHeight));
       const snapshot=document.createElement('canvas');
       snapshot.width=Math.round(video.videoWidth*scale);snapshot.height=Math.round(video.videoHeight*scale);

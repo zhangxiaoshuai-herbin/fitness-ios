@@ -212,3 +212,23 @@ test('a stale owner, stream, source resolution or unconfirmed opening never crea
     assert.equal(ui.takeHint(actual,'one'),null,scenario);
   }
 });
+
+test('a slow preview spanning start requires both that exact match and a separate recorded match', async () => {
+  for (const scenario of ['both','preview only','late','crowd','wrong person','moved after','missing after']) {
+    const {record,frame,ui} = await camera();
+    let current;
+    const preview = scenario==='crowd'?{...clear,count:2}:
+      scenario==='wrong person'?{match:person(.7).box,count:1}:clear;
+    // Previous completed sample is over 370 ms old when the button is pressed.
+    await frame(preview,scenario==='late'?400:180,0,()=>{current=record();});
+    if(scenario!=='preview only') {
+      const match = scenario==='missing after'?null:person(scenario==='moved after'?.57:.507).box;
+      await frame({count:1,match});
+    }
+    const hint=ui.takeHint(current,'one');
+    if(scenario==='both'){
+      assert.deepEqual({...hint.subjectHint},person(.507).box);
+      assert.ok(hint.subjectHintMs>0);
+    }else assert.equal(hint,null,scenario);
+  }
+});
