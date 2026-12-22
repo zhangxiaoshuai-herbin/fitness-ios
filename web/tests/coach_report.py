@@ -50,7 +50,24 @@ def check(browser, origin, movement, issue, text, width):
     expect(q(".count-note")).to_contain_text("已停在第 2 次动作提示处")
     assert q("dialog video").evaluate("v=>v.paused && !v.seeking && Math.abs(v.currentTime-5.52)<.025")
     assert p.evaluate("JSON.parse(localStorage.getItem(storageKey)).logs[0].sets")==0
-    q("dialog video").evaluate("v=>{v.currentTime=1.5}")
+    strip=q(".cue-transport")
+    expect(strip).to_have_count(1)
+    expect(q(".cue-jump")).not_to_be_visible()
+    assert q("dialog video").evaluate("v=>!v.controls && v.readyState>=2")
+    assert strip.locator("input").input_value()=="5520"
+    assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    if width==320:
+        q("dialog video").click()
+    else:
+        strip.locator("button").click()
+    p.wait_for_function("()=>{const v=document.querySelector('dialog video');return v.controls && !v.paused && v.currentTime>5.53}")
+    expect(strip).to_have_count(0)
+    q("dialog video").evaluate("v=>v.pause()")
+    q(".cue-jump").click()
+    expect(strip).to_have_count(1)
+    strip.locator("input").fill("1500")
+    expect(strip).to_have_count(0)
+    assert q("dialog video").evaluate("v=>v.controls && v.paused && Math.abs(v.currentTime-1.5)<.025")
     expect(q(".count-note")).to_have_text("")
     q("#count-start").click()
     q("#count-confirm").click()

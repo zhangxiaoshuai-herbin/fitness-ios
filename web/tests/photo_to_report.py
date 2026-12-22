@@ -84,6 +84,8 @@ def run(browser,origin):
     expect(q('#count-save')).to_have_text('保存这组 · 3 次',timeout=1500)
     expect(q('.clip-verification')).not_to_be_visible()
     expect(q('.coach-tip')).to_contain_text('下一组')
+    expect(q('.cue-transport')).to_be_visible()
+    assert q('dialog video').evaluate('v=>v.readyState>=2 && !v.controls && v.paused && !v.seeking && v.currentTime>0')
     q('#count-save').click()
     expect(q('.motion-summary')).to_be_visible()
     page.reload()

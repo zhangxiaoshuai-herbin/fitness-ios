@@ -109,17 +109,69 @@ const ClipCount=(()=>{
     // back to zero. Only a fresh, untouched player can be positioned.
     // Some MP4 tracks begin a frame past 0 (e.g. 41 ms).
     let active=null,touched=video.currentTime>.1 || !video.paused || video.seeking,focus=null;
+    // The Android player's paused overlay covers the lifter. Show a small
+    // transport below the decoded picture until the user plays or seeks.
+    function leaveFocus(){
+      if(!focus)return;
+      clearTimeout(focus.timer);
+      focus.strip?.remove();
+      video.controls=focus.controls;
+      video.classList.remove('cue-loading');
+      panel.classList.remove('cue-ready');
+      note.textContent='';
+      focus=null;
+    }
     function moved(){
       touched=true;
-      if(focus && (!video.paused || Math.abs(video.currentTime-focus.at/1000)>.03)){
-        note.textContent='';focus=null;
-      }
+      if(focus && (!video.paused || Math.abs(video.currentTime-focus.at/1000)>.03))leaveFocus();
+    }
+    function playHere(event){
+      if(!focus?.strip)return;
+      event.preventDefault();leaveFocus();
+      video.play().catch(()=>{}); // Native controls remain available if playback is blocked.
     }
     function positioned(){
-      if(!focus || !video.paused || video.seeking || !panel.isConnected ||
-          panel.dataset.state!=='done' || Math.abs(video.currentTime-focus.at/1000)>.03)return;
-      note.textContent='已停在第 '+(focus.i+1)+' 次'+(focus.bottom?'最低点':'动作提示处')+'　'+clock(focus.at);
+      if(!focus || focus.strip || !video.paused || video.seeking || video.readyState<2 ||
+          !panel.isConnected || panel.dataset.state!=='done' ||
+          Math.abs(video.currentTime-focus.at/1000)>.03)return;
+      clearTimeout(focus.timer);
+      const strip=element('div','cue-transport'),play=button('','▶ 播放',playHere);
+      const scrub=element('input'),label=element('span','',clock(focus.at));
+      scrub.type='range';scrub.min='0';scrub.step='1';
+      scrub.max=String(focus.limit);scrub.value=String(focus.at);
+      scrub.setAttribute('aria-label','调整回看位置');
+      scrub.setAttribute('aria-valuetext',label.textContent);
+      scrub.oninput=()=>{
+        label.textContent=clock(Number(scrub.value));
+        scrub.setAttribute('aria-valuetext',label.textContent);
+      };
+      scrub.onchange=()=>{
+        const at=Number(scrub.value);
+        if(focus?.strip!==strip)return;
+        leaveFocus();video.currentTime=at/1000;
+        video.focus({preventScroll:true});
+      };
+      strip.append(play,scrub,label);
+      (video.closest('.opening-review')||video).after(strip);
+      focus.strip=strip;
+      video.controls=false;
+      video.classList.remove('cue-loading');
+      panel.classList.add('cue-ready');
+      note.textContent='已停在第 '+(focus.i+1)+' 次'+(focus.bottom?'最低点':'动作提示处');
     }
+    function showFocus(review,limit){
+      const {i,at}=feedback(review);
+      if(!(at>0 && at<limit && Number.isFinite(limit)))return false;
+      leaveFocus();
+      focus={i,at,limit,bottom:at===review.cycles[i].bottom,controls:video.controls};
+      note.textContent='正在定位第 '+(i+1)+' 次动作…';
+      video.classList.add('cue-loading');
+      focus.timer=setTimeout(leaveFocus,2500);
+      try{video.currentTime=at/1000;}catch{leaveFocus();return false;}
+      return true;
+    }
+    video.addEventListener('click',playHere);
+    video.addEventListener('error',leaveFocus);
     video.addEventListener('play',moved);
     video.addEventListener('seeking',moved);
     video.addEventListener('seeked',positioned);
@@ -140,7 +192,7 @@ const ClipCount=(()=>{
       job.canvas.width=job.canvas.height=0;
     }
     function reset(message){
-      focus=null;release();area.replaceChildren();state('idle');panel.hidden=!supports(movement.value);
+      leaveFocus();release();area.replaceChildren();state('idle');panel.hidden=!supports(movement.value);
       title.textContent='动作分析';start.textContent='分析这组';
       note.textContent=message||'核对本人后在本机数次数，录像不上传。';
     }
@@ -149,7 +201,9 @@ const ClipCount=(()=>{
     const observer=new MutationObserver(()=>{if(!panel.isConnected)dispose();});
     observer.observe(dialog,{childList:true});
     function dispose(){
-      focus=null;
+      leaveFocus();
+      video.removeEventListener('click',playHere);
+      video.removeEventListener('error',leaveFocus);
       video.removeEventListener('play',moved);
       video.removeEventListener('seeking',moved);
       video.removeEventListener('seeked',positioned);
@@ -168,6 +222,7 @@ const ClipCount=(()=>{
       const partial=!!(stop||data.partial);
       const n=data.marks.length;
       const trusted=!partial && valid(review,job.name,data.marks,n,review.range);
+      const limit=Math.round(job.source.duration*1000);
       const duration=((performance.now()-job.began)/1000).toFixed(1);
       release();area.replaceChildren();state('done');
       title.textContent=trusted?'完整回位 '+n+' 次':'需要核对';
@@ -177,16 +232,17 @@ const ClipCount=(()=>{
       const times=element('div','count-times');
       const seek=t=>{range.stop();video.pause();video.currentTime=t/1000;video.scrollIntoView({block:'nearest'});};
       if(trusted){
-        coaching(area,review,seek);
+        coaching(area,review,t=>{
+          if(review.range){seek(t);return;}
+          range.stop();video.pause();
+          if(!showFocus(review,limit))seek(t);
+          video.scrollIntoView({block:'nearest'});
+        });
         // Seek only after a complete analysis. No autoplay, audio,
         // adoption or thumbnail files. Partial reviews stay manual.
         if(!touched && !review.range && video.paused && !video.seeking &&
             video.readyState>=1 && video.currentTime<=.1 && !video.error && !document.hidden){
-          const {i,at}=feedback(review);
-          if(at>0 && at<video.duration*1000){
-            focus={i,at,bottom:at===review.cycles[i].bottom};
-            try{video.currentTime=at/1000;}catch{focus=null;}
-          }
+          showFocus(review,limit);
         }
       }
       const detail=trusted?element('details','coach-details'):area;

@@ -617,6 +617,11 @@ body[data-screen=camera] .page-head .muted,.camera-grid h3{overflow-wrap:anywher
 .quick-review .count-area{text-align:center}
 .quick-review .count-area :is(.coach-found,.coach-details){text-align:left}
 .quick-review .count-area .cue-jump{display:block}
+dialog .clip-count.cue-ready .count-area .cue-jump{display:none}
+dialog video.cue-loading{opacity:0}
+dialog .cue-transport{display:flex;gap:10px;align-items:center;min-height:44px;margin:2px 0;color:#e3e6da;font-size:13px;font-variant-numeric:tabular-nums}
+dialog .cue-transport button{min-height:42px;flex:none;padding:0 4px;background:transparent;color:var(--lime);border:0;font-size:14px}
+dialog .cue-transport input[type=range]{flex:1;min-width:0;height:40px;accent-color:var(--lime);margin:0;padding:0;border:0;background:none}
 dialog .clip-count:is(.quick-review,[data-state=pick],[data-state=count])~:is(.return-markers,.clip-verification){display:none}
 dialog:has(.quick-review) :is(.clip-tools,.opening-jump){display:none}
 dialog:has(.quick-review) video{max-height:24vh!important}

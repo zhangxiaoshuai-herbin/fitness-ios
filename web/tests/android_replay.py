@@ -31,7 +31,8 @@ class Files(SimpleHTTPRequestHandler):
 def check_focus(p):
     p.wait_for_function("""()=>{
         const v=document.querySelector('dialog video');
-        return v.paused && !v.seeking && v.currentTime>0 &&
+        return !v.controls && v.paused && v.readyState>=2 && !v.seeking && v.currentTime>0 &&
+            Math.abs(Number(document.querySelector('.cue-transport input')?.value)/1000-v.currentTime)<.03 &&
             document.querySelector('.count-note').innerText.startsWith('已停在第 ');
     }""", timeout=5000)
 

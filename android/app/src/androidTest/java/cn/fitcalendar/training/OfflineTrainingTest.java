@@ -103,6 +103,27 @@ public class OfflineTrainingTest {
         js("window.movie=new Blob([Uint8Array.from(atob(sample),c=>c.charCodeAt(0))],{type:'video/"+ext+"'})");
     }
 
+    void awaitCueFrame(String tag) throws Exception {
+        String state="((v,s)=>[v.currentTime,v.duration,v.readyState,v.seeking,v.paused,v.controls,s?.value,"
+            + "document.querySelector('.count-note').innerText])(document.querySelector('dialog video'),"
+            + "document.querySelector('.cue-transport input'))";
+        try {
+            waitFor("((v,s)=>s && !v.controls && v.paused && !v.seeking && v.readyState>=2 "
+                + "&& v.currentTime>0 && Math.abs(v.currentTime-Number(s.value)/1000)<.031 "
+                + "&& document.querySelector('.count-note').innerText.startsWith('已停在第 '))"
+                + "(document.querySelector('dialog video'),document.querySelector('.cue-transport input'))", 8);
+            // Only these coloured gym fixtures are checked. A gray WebView
+            // poster or an empty canvas must not pass as a decoded frame.
+            assertEquals("Decoded frame missing: "+tag,"true",js("(()=>{const c=document.createElement('canvas');"
+                +"c.width=48;c.height=27;const ctx=c.getContext('2d');"
+                +"ctx.drawImage(document.querySelector('dialog video'),0,0,48,27);"
+                +"const rgb=ctx.getImageData(0,0,48,27).data;let color=0;"
+                +"for(let i=0;i<rgb.length;i+=4)if(Math.abs(rgb[i]-rgb[i+2])>12)color++;return color>40})()"));
+        } finally {
+            android.util.Log.i("TestRunner","focus "+tag+" "+js(state));
+        }
+    }
+
     void extraReview(String file, String movement, String tag) throws Exception {
         js("FitnessWorkout.start('自由训练','" + movement + "')");
         waitFor("document.querySelector('#workout-camera')", 12);
@@ -159,8 +180,7 @@ public class OfflineTrainingTest {
             tap("#count-confirm");
             waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",225);
             if ("true".equals(js("!!document.querySelector('.clip-count .coach-found')"))) {
-                waitFor("document.querySelector('.count-note').innerText.startsWith('已停在第 ')"
-                    + " && Array.from(document.querySelectorAll('dialog video')).some(v=>v.paused && !v.seeking && v.currentTime>0)", 12);
+                awaitCueFrame(tag);
             }
             js("document.querySelector('.clip-count').scrollIntoView({block:'center'})");
             screenshot(tag);
@@ -312,6 +332,8 @@ public class OfflineTrainingTest {
         tap("#count-confirm");
         waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",225);
         js("document.querySelector('.clip-count').scrollIntoView({block:'center'})");
+        awaitCueFrame("count");
+        js("document.querySelector('dialog video').scrollIntoView({block:'nearest'})");
         screenshot("count");
         android.util.Log.i("TestRunner","Review decoding "+js("[typeof window.VideoDecoder,window.decoded,window.frameTimes.length]"));
         android.util.Log.i("TestRunner", "Review seek ms "+js("Math.round(window.seekMs)"));
@@ -449,6 +471,9 @@ public class OfflineTrainingTest {
             waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",150);
             android.util.Log.i("TestRunner","set "+i+" "+js("document.querySelector('.clip-count').innerText"));
             expectCameraCount(i+1);
+            awaitCueFrame("set"+i);
+            js("document.querySelector('dialog video').scrollIntoView({block:'nearest'})");
+            screenshot("setCue"+i);
             assertEquals(Integer.toString(2-i),js(saved+".sets"));
             tap("#count-apply");
             if(i==2){
@@ -551,8 +576,10 @@ public class OfflineTrainingTest {
         waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)", 225);
         js("document.querySelector('.clip-count').scrollIntoView({block:'center'})");
         android.util.Log.i("TestRunner","recorded "+js("document.querySelector('.clip-count').innerText"));
-        screenshot("recordCount");
         expectCameraCount(3);
+        awaitCueFrame("recordCount");
+        js("document.querySelector('dialog video').scrollIntoView({block:'nearest'})");
+        screenshot("recordCount");
         assertEquals("0",js("JSON.parse(localStorage.getItem(storageKey)).logs[0].sets"));
         assertEquals("true",js("!!document.querySelector('.coach-tip') && !document.querySelector('.clip-verification').offsetHeight"));
         tap("#count-save");
