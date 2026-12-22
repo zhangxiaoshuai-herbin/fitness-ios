@@ -6,7 +6,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 function setup() {
-  const window = {};
+  const listeners = {};
+  const window = {addEventListener(type,handler){listeners[type]=handler;}};
   const frames = [];
   const controller = new AbortController();
   const canvas = {getContext:()=>({drawImage(v){canvas.pts = v.currentTime;}})};
@@ -29,7 +30,7 @@ function setup() {
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../android.js'),'utf8'),
     {window,createImageBitmap,setTimeout,clearTimeout});
-  return {video,frames,controller,open:(end=10)=>window.trainingSequence(video,canvas,end,controller.signal)};
+  return {video,frames,controller,listeners,headset:window.trainingHeadset,open:(end=10)=>window.trainingSequence(video,canvas,end,controller.signal)};
 }
 
 test('holds at most three prefetched samples, in chronological order',async()=>{
@@ -97,4 +98,23 @@ test('no playback for unmuted or unsupported sources, blocked play falls back',a
   assert.ok(video.paused && !video.cb);
   video.requestVideoFrameCallback=undefined;
   assert.equal(open(),undefined);
+});
+
+test('only accept the native headset channel and forward its status',()=>{
+  const {headset,listeners}=setup();
+  const log=[];
+  const port={start(){log.push('start');},postMessage(id){log.push(id);},close(){log.push('close');}};
+  headset.listen(id=>log.push(id));
+  const msg={data:'training-headset',source:null,ports:[port]};
+  listeners.message({...msg,source:{}});
+  listeners.message({...msg,data:'bad'});
+  listeners.message({...msg,ports:[]});
+  assert.equal(headset.available(),false);
+  headset.send('on');
+  listeners.message(msg);
+  assert.equal(headset.available(),true);
+  headset.send('on');
+  port.onmessage({data:'disconnected'});
+  listeners.message(msg);
+  assert.deepEqual(log,['error','start','on','disconnected','close','start']);
 });
