@@ -2,7 +2,7 @@ name: 安卓内测版覆盖安装
 on:
   workflow_dispatch:
   push:
-    branches: [ci/android-trial-v94]
+    branches: [ci/android-trial-v94, ci/android-focus-v100]
     paths: ['android/**', '.github/workflows/trial-upgrade.yml']
 permissions:
   contents: read
@@ -17,6 +17,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 0f265f7cb48fd997ee1e6651fc5e751616fe999a
+          path: baseline-v94
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -25,7 +30,7 @@ jobs:
         with:
           gradle-version: '8.13'
           cache-read-only: false
-      - name: 构建隔离的内测版和低版本号测试包
+      - name: 构建 v94 原版与本次内测包
         shell: bash
         run: |
           set -euo pipefail
@@ -33,12 +38,13 @@ jobs:
           mkdir -p artifacts/check artifacts/trial
           gradle -p android :app:assembleDebug :app:assembleDebugAndroidTest
           cp android/app/build/outputs/apk/debug/app-debug.apk artifacts/check/legacy.apk
-          gradle -p android -PtrialChannel=true -PupgradeFixture=true :app:assembleRelease
-          cp android/app/build/outputs/apk/release/app-release-unsigned.apk artifacts/check/baseline.apk
+          gradle -p baseline-v94/android -PtrialChannel=true :app:assembleRelease
+          cp baseline-v94/android/app/build/outputs/apk/release/app-release-unsigned.apk artifacts/check/baseline.apk
+          python3 baseline-v94/android/verify_package.py artifacts/check/baseline.apk
           gradle -p android -PtrialChannel=true :app:assembleRelease :app:assembleReleaseAndroidTest
           cp android/app/build/outputs/apk/release/app-release-unsigned.apk artifacts/trial/app-trial-unsigned.apk
           cp android/app/build/outputs/apk/androidTest/release/*.apk artifacts/check/test.apk
-          python3 android/verify_package.py artifacts/{trial/app-trial-unsigned,check/baseline,check/legacy}.apk
+          python3 android/verify_package.py artifacts/{trial/app-trial-unsigned,check/legacy}.apk
           SDK="$ANDROID_HOME/build-tools/36.0.0"
           for file in artifacts/{trial,check}/*.apk; do
             "$SDK/aapt" dump badging "$file" | sed -n '1p'

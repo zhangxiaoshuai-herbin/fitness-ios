@@ -5,6 +5,7 @@
 const ClipCount=(()=>{
   const kinds=new Map([['徒手深蹲','squat'],['杠铃背蹲','squat'],['俯卧撑','pushup']]);
   const supports=name=>kinds.has(name);
+  const replayFor=new WeakMap();
   const element=(tag,name,text)=>{
     const node=document.createElement(tag);
     if(name)node.className=name;
@@ -16,7 +17,10 @@ const ClipCount=(()=>{
   }
   function valid(review,name,times,amount,bounds){
     const c=review?.cycles;
-    return supports(name) && review?.movement===name && Array.isArray(c) && c.length>0 &&
+    return supports(name) && review?.movement===name && !review.partial && !review.stopReason &&
+      Array.isArray(c) && c.length>0 && Array.isArray(times) &&
+      (!bounds || (Array.isArray(bounds) && bounds.length===2 && bounds.every(Number.isSafeInteger) &&
+        bounds[0]>=0 && bounds[0]<bounds[1])) &&
       c.length===amount && c.length===times.length && JSON.stringify(review.range)===JSON.stringify(bounds) &&
       c.every((r,i)=>r && [r.start,r.bottom,r.end,r.angle].every(Number.isSafeInteger) &&
         r.start>=0 && r.start<r.bottom && r.bottom<r.end && r.angle>0 && r.angle<=115 &&
@@ -41,11 +45,14 @@ const ClipCount=(()=>{
       const rep='第 '+(i+1)+' 次';
       if(push && (r.issue==='hipsLow'||r.issue==='hipsHigh')){
         const low=r.issue==='hipsLow';
-        return {i,at:r.at,what:rep+(low?'，髋部低于肩和脚踝的连线。':'，臀部抬得比肩踝连线高。'),
+        const finding=low?'髋部低于肩和脚踝的连线。':'臀部抬得比肩踝连线高。';
+        return {i,at:r.at,issue:r.issue,finding,what:rep+'，'+finding,
           tip:low?'先收紧腹部和臀部，再把地面推开，让髋跟着胸口一起升起。':'臀部稍微放低，肩、髋和脚踝排成一条线，再一起下放。'};
       }
-      if(!push && r.issue==='hipsFirst' && r.at>r.bottom)
-        return {i,at:r.at,what:rep+'起身时，臀部先抬了，肩膀没跟上。',tip:cue};
+      if(!push && r.issue==='hipsFirst' && r.at>r.bottom){
+        const finding='起身时，臀部先抬了，肩膀没跟上。';
+        return {i,at:r.at,issue:r.issue,finding,what:rep+finding,tip:cue};
+      }
     }
     const angles=c.map(r=>r.angle), min=Math.min(...angles),max=Math.max(...angles);
     if(max-min>=15){
@@ -61,6 +68,99 @@ const ClipCount=(()=>{
     return {i:c.length-1,at:c.at(-1).bottom,
       what:c.length===1?'只录到一次完整动作，还不能比较前后变化。':'这组'+(push?'屈肘':'屈膝')+'幅度和节奏都比较接近。',tip:cue};
   }
+  // A reminder is private to this device. Never copy it into a log or the voice bridge.
+  function reminder(name,idea=''){
+    if(!supports(name))return;
+    const key='fitness-movement-note-v1/'+name;
+    let saved;
+    try{saved=localStorage.getItem(key)||'';}catch{if(!idea)return;saved='';}
+    if(!saved && !idea)return;
+    const box=element('section','move-note');
+    const head=element('b','',name+' · 下次提醒');
+    const body=element('p'),status=element('small');
+    status.setAttribute('role','status');
+    const edit=button('','',()=>{
+      const field=element('textarea');
+      field.rows=3;field.maxLength=120;field.value=saved||idea;
+      field.setAttribute('aria-label',name+'的练前提醒');
+      const save=button('','保存提醒',()=>write(field.value.trim()));
+      save.className='note-save';
+      field.oninput=()=>{save.disabled=!field.value.trim() || field.value.trim()===saved;};
+      field.oninput();
+      const back=button('','取消',()=>{show();edit.focus();});
+      const actions=element('div','note-actions');
+      actions.append(save,back);
+      if(saved){
+        const clear=button('','移除提醒',()=>{
+          if(clear.dataset.confirm)write('');
+          else{clear.dataset.confirm='yes';clear.textContent='确认移除';}
+        });
+        actions.append(clear);
+      }
+      status.textContent='最多 120 字，只在本机记组前显示。';
+      box.replaceChildren(head,field,actions,status);
+      field.focus();
+    });
+    function write(value){
+      try{
+        if((localStorage.getItem(key)||'')!==saved){
+          status.textContent='提醒已在其他页面改动，请重新打开后再编辑。';return;
+        }
+        if(value)localStorage.setItem(key,value);
+        else localStorage.removeItem(key);
+      }catch{status.textContent='本机暂时无法保存，请稍后再试。';return;}
+      saved=value;
+      if(!value && !idea){box.remove();return;}
+      show();
+      status.textContent=value?'已保存，下次练这个动作时显示。':'已移除提醒。';
+    }
+    function show(){
+      body.textContent=saved||idea;
+      edit.textContent=saved?'编辑提醒':'留给下次练';
+      status.textContent='';
+      box.replaceChildren(head,body,edit,status);
+    }
+    show();
+    return box;
+  }
+
+  function focusFor(moments){
+    const latest=new Map();
+    for(const m of moments){
+      if(!m.info.issue)continue;
+      const last=latest.get(m.name);
+      if(!last || last.number<m.number)latest.set(m.name,m);
+    }
+    let best;
+    for(const last of latest.values()){
+      const same=moments.filter(m=>m.name===last.name && m.info.issue===last.info.issue);
+      if(best && (best.count>same.length || (best.count===same.length && best.last.number>last.number)))continue;
+      const first=same.reduce((a,b)=>a.number<b.number?a:b);
+      best={last,count:same.length,first:first===last?null:first};
+    }
+    return best;
+  }
+  function highlight(index,moments){
+    const best=focusFor(moments);
+    if(!best)return;
+    const {first,last,count}=best;
+    const panel=element('section','report-focus');
+    const head=element('div','focus-title');
+    head.append(element('b','','先看这处 · '+last.name));
+    if(count>1)head.append(element('small','',count+' 段有相同提示'));
+    const links=element('div','focus-links');
+    for(const moment of [first,last].filter(Boolean)){
+      const label='第 '+moment.number+' 段 · 第 '+(moment.info.i+1)+' 次';
+      const jump=button('',label,()=>moment.replay());
+      jump.setAttribute('aria-label','回看'+label);
+      links.append(jump);
+      // Leave comparison and timing controls in the row, without a second copy of the same cue.
+      for(const child of moment.panel.querySelectorAll('.coach-found,.coach-tip,.cue-jump'))child.remove();
+    }
+    panel.append(head,element('p','',last.info.finding),element('p','focus-tip','下次试试　'+last.info.tip),links);
+    index.before(panel);
+  }
+
   function coaching(host,review,seek){
     const info=feedback(review);
     const tip=element('p','coach-tip');
@@ -68,20 +168,27 @@ const ClipCount=(()=>{
     const jump=button('','回看第 '+(info.i+1)+' 次',()=>seek(info.at));
     jump.className='cue-jump';
     host.append(element('p','coach-found',info.what),tip,jump);
+    return info;
   }
   function summary(group,entry,play,url,blob){
     const r=entry.motionReview,range=entry.reviewRangeMs??null;
-    const times=(entry.returnMarksMs||[]).filter(ms=>!range || (ms>=range[0] && ms<=range[1]));
+    if(!Array.isArray(entry.returnMarksMs))return;
+    const times=entry.returnMarksMs.filter(ms=>!range || (ms>=range[0] && ms<=range[1]));
     if(!valid(r,entry.name,times,entry.amount,range))return;
     const panel=element('section','motion-summary');
     panel.append(element('b','','动作回顾 · '+entry.amount+' 次'));
-    const seek=ms=>{
+    const seek=(ms,showTip=false)=>{
       play.click();
       const video=dialog.querySelector('video');
-      const go=()=>{video.pause();video.currentTime=ms/1000;};
+      const go=()=>{
+        if(!dialog.open || !dialog.contains(video))return;
+        video.pause();
+        if(showTip && info.issue && replayFor.get(video)?.(r,info))return;
+        video.currentTime=ms/1000;
+      };
       if(video.readyState)go();else video.addEventListener('loadedmetadata',go,{once:true});
     };
-    coaching(panel,r,seek);
+    const info=coaching(panel,r,t=>seek(t,true));
     const more=element('details','coach-details'),buttons=element('div','count-times');
     r.cycles.forEach((c,i)=>buttons.append(button('', '第 '+(i+1)+' 次 · '+((c.end-c.start)/1000).toFixed(1)+' 秒',()=>seek(c.bottom))));
     more.append(element('summary','','每次用时和最低点'),buttons,element('small','','点一次看屈曲最深的画面。时间和角度为录像估算。'));
@@ -92,6 +199,8 @@ const ClipCount=(()=>{
       panel.append(compare);
     }
     group.append(panel);
+    if(info.issue && !range && entry.sets===1 && entry.unit==='次')
+      return {name:entry.name,info,panel,replay:()=>seek(info.at,true)};
   }
 
   function mount({video,form,bar,range,clock,row,hasMarks,apply}){
@@ -132,7 +241,7 @@ const ClipCount=(()=>{
     }
     function positioned(){
       if(!focus || focus.strip || !video.paused || video.seeking || video.readyState<2 ||
-          !panel.isConnected || panel.dataset.state!=='done' ||
+          !panel.isConnected || (!focus.saved && panel.dataset.state!=='done') ||
           Math.abs(video.currentTime-focus.at/1000)>.03)return;
       clearTimeout(focus.timer);
       const strip=element('div','cue-transport'),play=button('','▶ 播放',playHere);
@@ -159,17 +268,26 @@ const ClipCount=(()=>{
       panel.classList.add('cue-ready');
       note.textContent='已停在第 '+(focus.i+1)+' 次'+(focus.bottom?'最低点':'动作提示处');
     }
-    function showFocus(review,limit){
+    function showFocus(review,limit,saved=false){
       const {i,at}=feedback(review);
       if(!(at>0 && at<limit && Number.isFinite(limit)))return false;
       leaveFocus();
-      focus={i,at,limit,bottom:at===review.cycles[i].bottom,controls:video.controls};
+      focus={i,at,limit,saved,bottom:at===review.cycles[i].bottom,controls:video.controls};
       note.textContent='正在定位第 '+(i+1)+' 次动作…';
       video.classList.add('cue-loading');
       focus.timer=setTimeout(leaveFocus,2500);
       try{video.currentTime=at/1000;}catch{leaveFocus();return false;}
       return true;
     }
+    let savedNote;
+    replayFor.set(video,(review,info)=>{
+      if(active || movement.value!==review.movement)return false;
+      const limit=Number.isFinite(video.duration)?Math.round(video.duration*1000):review.cycles.at(-1).end;
+      if(!showFocus(review,limit,true))return false;
+      savedNote=reminder(review.movement,info.tip);
+      if(savedNote)(video.closest('.opening-review')||video).after(savedNote);
+      return true;
+    });
     video.addEventListener('click',playHere);
     video.addEventListener('error',leaveFocus);
     video.addEventListener('play',moved);
@@ -192,6 +310,7 @@ const ClipCount=(()=>{
       job.canvas.width=job.canvas.height=0;
     }
     function reset(message){
+      savedNote?.remove();savedNote=null;
       leaveFocus();release();area.replaceChildren();state('idle');panel.hidden=!supports(movement.value);
       title.textContent='动作分析';start.textContent='分析这组';
       note.textContent=message||'核对本人后在本机数次数，录像不上传。';
@@ -201,6 +320,7 @@ const ClipCount=(()=>{
     const observer=new MutationObserver(()=>{if(!panel.isConnected)dispose();});
     observer.observe(dialog,{childList:true});
     function dispose(){
+      replayFor.delete(video);
       leaveFocus();
       video.removeEventListener('click',playHere);
       video.removeEventListener('error',leaveFocus);
@@ -488,5 +608,5 @@ const ClipCount=(()=>{
     }
     return {reset};
   }
-  return {supports,valid,mount,summary,feedback,check:name=>checks.get(name)};
+  return {supports,valid,mount,summary,feedback,reminder,highlight,focusFor,check:name=>checks.get(name)};
 })();

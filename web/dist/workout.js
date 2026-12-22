@@ -382,6 +382,8 @@ const FitnessWorkout = (() => {
     if (!form || !current()) return;
     const row=draft.entries[draft.selected];
     const fields=form.elements;
+    const note=ClipCount.reminder(row.name);
+    if(note)form.querySelector('.workout-move').after(note);
     mountRest(form);
     const tab=form.querySelector('.exercise-tabs [aria-current=true]');
     if(tab)tab.parentElement.scrollLeft=tab.offsetLeft-tab.parentElement.offsetLeft-12;
@@ -1503,7 +1505,8 @@ const FitnessWorkout = (() => {
         render();
       },{once:true});
     }
-    return {linked,open,captured:log.capturedClips};
+    const unique=id=>entries.filter(e=>e.videoClipID===id).length===1;
+    return {linked,unique,open,captured:log.capturedClips};
   }
 
   function mountClips() {

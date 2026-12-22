@@ -48,6 +48,7 @@ function report_digest() {
 legacy_path="$(adb shell pm path "$legacy")"
 [[ "$legacy_path" == package:* ]]
 before="$(version_code "$pkg")"
+[[ "$before" == 94 ]]
 run_test saveBeforeUpgrade
 adb shell am force-stop "$pkg"
 adb install -r check/current.apk
@@ -57,4 +58,5 @@ run_test readAfterUpgrade
 first="$(report_digest Before)"
 last="$(report_digest After)"
 [[ -n "$first" && "$first" == "$last" ]]
+run_test repeatedCueReplay
 echo "Trial $before -> $after preserved full report $last; legacy still installed" | tee upgrade-results/verified.txt

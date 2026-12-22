@@ -275,7 +275,7 @@ public class OfflineTrainingTest {
         assertEquals("健身日历内测",context.getApplicationInfo().loadLabel(context.getPackageManager()).toString());
         assertEquals(0,context.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE);
         android.content.pm.PackageInfo info=context.getPackageManager().getPackageInfo(pkg,0);
-        assertEquals(fixture,"upgrade-fixture".equals(info.versionName));
+        assertEquals(fixture,"0.94.0".equals(info.versionName));
         android.util.Log.i("TestRunner","Upgrade check "+pkg+" "+info.versionName);
     }
 
@@ -341,6 +341,43 @@ public class OfflineTrainingTest {
         waitFor("((v)=>v.readyState>=2 && !v.seeking && Math.abs(v.currentTime-3.5)<.05 && v.videoWidth>0)(document.querySelector('dialog video'))",15);
         screenshot("afterUpgrade");
         android.util.Log.i("TestRunner","Upgrade preserved plan, meal, linked report, video bytes and playback");
+    }
+
+    @Test public void repeatedCueReplay() throws Exception {
+        checkTrialVersion(false);
+        openPage();
+        loadMovie("squat-observed");
+        try (InputStream in=test.getContext().getAssets().open("focus-fixture.js");
+             BufferedReader reader=new BufferedReader(new InputStreamReader(in,"UTF-8"))) {
+            StringBuilder code=new StringBuilder();
+            for(String line;(line=reader.readLine())!=null;)code.append(line).append((char)10);
+            js(code.toString());
+        }
+        waitFor("document.querySelector('.focus-title')?.innerText.includes('2 段有相同提示')",20);
+        String original=js("JSON.stringify(data.logs[0])");
+        for(int i=0;i<2;i++){
+            String button=".focus-links button:"+(i==0?"first":"last")+"-child";
+            String label=i==0?"第 1 段 · 第 1 次":"第 3 段 · 第 2 次";
+            String time=i==0?"2.5":"5.5";
+            waitFor("document.querySelector('"+button+"')?.textContent==='"+label+"'",20);
+            js("document.querySelector('.report-focus').scrollIntoView({block:'center'})");
+            tap(button);
+            waitFor("((v)=>v && v.readyState>=2 && !v.seeking && v.paused && Math.abs(v.currentTime-"+time+")<.04)(document.querySelector('dialog video'))",30);
+            waitFor("document.querySelector('dialog .cue-transport') && !document.querySelector('dialog video').controls",10);
+            if(i==1){
+                tap("dialog .move-note button");
+                waitFor("document.querySelector('dialog textarea')?.value.includes('肩上的杠')",8);
+                tap("dialog .note-save");
+                waitFor("document.querySelector('dialog .move-note small')?.innerText.includes('已保存')",8);
+            }
+            js("document.querySelector('dialog').close()");
+            waitFor("!document.querySelector('dialog[open]') && document.querySelector('.focus-links')",15);
+        }
+        assertEquals(original,js("JSON.stringify(data.logs[0])"));
+        js("FitnessWorkout.start('自由训练','杠铃背蹲')");
+        waitFor("document.querySelector('#workout-entry .move-note')?.innerText.includes('肩上的杠')",15);
+        js("document.querySelector('#workout-entry .move-note').scrollIntoView({block:'center'})");
+        android.util.Log.i("TestRunner","Scripted replay verified 2.50s and 5.50s, reminder restored before logging");
     }
 
     @Test public void offlineReport() throws Exception {

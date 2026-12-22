@@ -324,6 +324,7 @@ const FitnessClips=(()=>{
     }
     const request=review?.request;
     if(review)delete review.request;
+    const moments=[];
     let directReview;
     for(const [i,row] of rows.entries()) {
       const group=element('div',null,review?'vspace clip-detail':'vspace');
@@ -390,7 +391,11 @@ const FitnessClips=(()=>{
         if(requested && (request.continueReview ||
            (rows.length===1 && row.subjectHint && !row.imported)))directReview=analyze;
       }
-      if(linked?.motionReview)ClipCount.summary(group,linked,play,url,row.blob);
+      if(linked?.motionReview){
+        const moment=ClipCount.summary(group,linked,play,url,row.blob);
+        if(moment && index && row.owner===owner && review.unique(row.id))
+          moments.push({...moment,number:i+1});
+      }
       const timing=intervalPanel(linked,url);
       if(timing && linked?.motionReview && !timing.classList.contains('timing-warning')){
         const more=element('details',null,'coach-details');
@@ -398,6 +403,7 @@ const FitnessClips=(()=>{
       }else if(timing)group.append(timing);
       group.append(actions);section.append(group);
     }
+    if(index && moments.length)ClipCount.highlight(index,moments);
     region.append(section);
     if(directReview && !dialog.open && !document.hidden)directReview.click();
   }

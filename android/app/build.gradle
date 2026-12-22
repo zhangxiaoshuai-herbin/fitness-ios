@@ -6,7 +6,7 @@ plugins {
 def trialChannel = providers.gradleProperty("trialChannel").orNull == "true"
 def upgradeFixture = providers.gradleProperty("upgradeFixture").orNull == "true"
 if (upgradeFixture && !trialChannel) throw new GradleException("Upgrade fixtures require the trial channel")
-def currentCode = 94
+def currentCode = 100
 
 android {
     namespace 'cn.fitcalendar.training'
@@ -35,6 +35,7 @@ tasks.register('prepareTraining', Exec) {
     commandLine System.getenv('PYTHON') ?: 'python3', 'prepare_assets.py'
 }
 tasks.register('prepareTestVideo', Sync) {
+    from(rootProject.file('tests')) { include 'focus-fixture.js' }
     from(rootProject.file('../Tests/Fixtures')) { include 'squat-observed.mp4', 'pushup-observed.mp4', 'squat-crossing.mp4', 'squat-two-lanes.mp4', 'squat-recorded.webm' }
     into layout.buildDirectory.dir('generated/test-fixture')
 }
