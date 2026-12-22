@@ -147,8 +147,7 @@ jobs:
           if [[ -d iPhone.xcresult ]]; then
             # Print only bounded numeric stage markers from simulator fixtures.
             # An upload outage should not erase the observations from the job log.
-            if ! xcrun xcresulttool get log --path iPhone.xcresult --type console |
-                grep -Eo 'FITNESS_PICKER (verified|saved|opening|duration|firstFrame|selectionReady) elapsed_ms=[0-9]{1,10}'; then
+            if ! python3 scripts/picker_times.py iPhone.xcresult; then
               echo "::warning::没有取到连拍计时，请检查 xcresult 附件"
             fi
           fi
