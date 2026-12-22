@@ -47,6 +47,16 @@ def check(browser, origin, movement, issue, text, width):
     q("#count-confirm").click()
     expect(q(".coach-found")).to_contain_text(text, timeout=16000)
     expect(q(".cue-jump")).to_have_text("回看第 2 次")
+    expect(q(".count-note")).to_contain_text("已停在第 2 次动作提示处")
+    assert q("dialog video").evaluate("v=>v.paused && !v.seeking && Math.abs(v.currentTime-5.52)<.025")
+    assert p.evaluate("JSON.parse(localStorage.getItem(storageKey)).logs[0].sets")==0
+    q("dialog video").evaluate("v=>{v.currentTime=1.5}")
+    expect(q(".count-note")).to_have_text("")
+    q("#count-start").click()
+    q("#count-confirm").click()
+    expect(q(".coach-found")).to_contain_text(text,timeout=16000)
+    assert q("dialog video").evaluate("v=>v.paused && Math.abs(v.currentTime-1.5)<.025")
+    expect(q(".count-note")).to_have_text("")
     def jump():
         q(".cue-jump").click()
         p.wait_for_function("""()=>{

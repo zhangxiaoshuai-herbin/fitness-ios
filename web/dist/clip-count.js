@@ -105,7 +105,24 @@ const ClipCount=(()=>{
     head.append(title,start,cancel);panel.append(head,note,area);bar.before(panel);
     const player=video;
     const tools=[player,...dialog.querySelectorAll('.clip-tools,.opening-jump')];
-    let active=null;
+    // Keep a manual position across analysis, even if the user seeks
+    // back to zero. Only a fresh, untouched player can be positioned.
+    // Some MP4 tracks begin a frame past 0 (e.g. 41 ms).
+    let active=null,touched=video.currentTime>.1 || !video.paused || video.seeking,focus=null;
+    function moved(){
+      touched=true;
+      if(focus && (!video.paused || Math.abs(video.currentTime-focus.at/1000)>.03)){
+        note.textContent='';focus=null;
+      }
+    }
+    function positioned(){
+      if(!focus || !video.paused || video.seeking || !panel.isConnected ||
+          panel.dataset.state!=='done' || Math.abs(video.currentTime-focus.at/1000)>.03)return;
+      note.textContent='已停在第 '+(focus.i+1)+' 次'+(focus.bottom?'最低点':'动作提示处')+'　'+clock(focus.at);
+    }
+    video.addEventListener('play',moved);
+    video.addEventListener('seeking',moved);
+    video.addEventListener('seeked',positioned);
     function state(value){
       panel.dataset.state=value;panel.classList.remove('quick-review');
       const picking=value==='pick', idle=value==='idle'||value==='done';
@@ -123,7 +140,7 @@ const ClipCount=(()=>{
       job.canvas.width=job.canvas.height=0;
     }
     function reset(message){
-      release();area.replaceChildren();state('idle');panel.hidden=!supports(movement.value);
+      focus=null;release();area.replaceChildren();state('idle');panel.hidden=!supports(movement.value);
       title.textContent='动作分析';start.textContent='分析这组';
       note.textContent=message||'核对本人后在本机数次数，录像不上传。';
     }
@@ -132,6 +149,10 @@ const ClipCount=(()=>{
     const observer=new MutationObserver(()=>{if(!panel.isConnected)dispose();});
     observer.observe(dialog,{childList:true});
     function dispose(){
+      focus=null;
+      video.removeEventListener('play',moved);
+      video.removeEventListener('seeking',moved);
+      video.removeEventListener('seeked',positioned);
       observer.disconnect();release();movement.removeEventListener('change',change);
       document.removeEventListener('visibilitychange',hide);
       dialog.removeEventListener('close',dispose);
@@ -155,7 +176,19 @@ const ClipCount=(()=>{
         (n?' 有 '+n+' 个回位可核对。':'')+' 请手动核对次数。';
       const times=element('div','count-times');
       const seek=t=>{range.stop();video.pause();video.currentTime=t/1000;video.scrollIntoView({block:'nearest'});};
-      if(trusted)coaching(area,review,seek);
+      if(trusted){
+        coaching(area,review,seek);
+        // Seek only after a complete analysis. No autoplay, audio,
+        // adoption or thumbnail files. Partial reviews stay manual.
+        if(!touched && !review.range && video.paused && !video.seeking &&
+            video.readyState>=1 && video.currentTime<=.1 && !video.error && !document.hidden){
+          const {i,at}=feedback(review);
+          if(at>0 && at<video.duration*1000){
+            focus={i,at,bottom:at===review.cycles[i].bottom};
+            try{video.currentTime=at/1000;}catch{focus=null;}
+          }
+        }
+      }
       const detail=trusted?element('details','coach-details'):area;
       if(trusted){
         detail.append(element('summary','','回位时间和角度'));

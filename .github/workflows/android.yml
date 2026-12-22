@@ -2,7 +2,7 @@ name: 安卓安装包与离线训练测试
 on:
   workflow_dispatch:
   push:
-    branches: [ci/android-v1, ci/android-speed-v75, ci/android-tracking-v76, ci/android-decode-v77, ci/android-capture-v78, ci/android-sets-v79, ci/android-duplicate-v80, ci/android-replay-v81, ci/android-stance-v82, ci/android-guides-v83, ci/android-ending-v84, ci/android-compare-v85, ci/android-samples-v86, ci/android-verify-v87, ci/headset-coach-v88, ci/android-recovery-v89]
+    branches: [ci/android-v1, ci/android-speed-v75, ci/android-tracking-v76, ci/android-decode-v77, ci/android-capture-v78, ci/android-sets-v79, ci/android-duplicate-v80, ci/android-replay-v81, ci/android-stance-v82, ci/android-guides-v83, ci/android-ending-v84, ci/android-compare-v85, ci/android-samples-v86, ci/android-verify-v87, ci/headset-coach-v88, ci/android-recovery-v89, ci/android-focus-v90]
     paths: ['android/**', '.github/workflows/android.yml', 'web/dist/**', 'web/worker/pose-assets.mjs']
 permissions:
   contents: read
@@ -89,9 +89,9 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
-          ram-size: 4096M
+          ram-size: ${{ (matrix.suite == 'pushup' || matrix.suite == 'pushup14') && '6144M' || '4096M' }}
           cores: 2
-          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -noaudio -no-boot-anim -no-snapshot -camera-back emulated
+          emulator-options: -no-window -gpu ${{ (matrix.suite == 'pushup' || matrix.suite == 'pushup14') && 'swangle' || 'swiftshader_indirect' }} -feature -Vulkan -noaudio -no-boot-anim -no-snapshot -camera-back emulated
           disable-animations: true
           script: bash android/run-emulator.sh ${{ matrix.suite }}
       - name: 模拟器掉线时检查内存和进程异常

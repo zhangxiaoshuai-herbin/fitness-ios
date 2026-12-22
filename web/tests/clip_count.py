@@ -71,10 +71,13 @@ def check(browser, origin, fixture, movement, width, setup=None):
     q('#count-confirm').click()
     page.wait_for_function("['idle','done'].includes(document.querySelector('.clip-count').dataset.state)",timeout=65000)
     print(fixture,q('.clip-count').inner_text(),errors,flush=True)
+    if fixture!='squat-crossing':
+        expect(q('.count-note')).to_contain_text('已停在第 ')
     shot('result')
     assert log()['sets']==0 and not q('[name=reps]').input_value()
     if fixture=='squat-crossing':
         expect(q('#count-break')).to_be_visible()
+        assert q('dialog video').evaluate('v=>v.paused && v.currentTime<=.1')
         expect(q('#count-apply')).to_have_count(0)
         assert q('.count-times button').count()<=1
     else:

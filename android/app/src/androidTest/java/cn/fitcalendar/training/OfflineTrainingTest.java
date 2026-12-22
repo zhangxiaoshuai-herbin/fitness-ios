@@ -158,6 +158,10 @@ public class OfflineTrainingTest {
             }
             tap("#count-confirm");
             waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",225);
+            if ("true".equals(js("!!document.querySelector('.clip-count .coach-found')"))) {
+                waitFor("document.querySelector('.count-note').innerText.startsWith('已停在第 ')"
+                    + " && Array.from(document.querySelectorAll('dialog video')).some(v=>v.paused && !v.seeking && v.currentTime>0)", 12);
+            }
             js("document.querySelector('.clip-count').scrollIntoView({block:'center'})");
             screenshot(tag);
             android.util.Log.i("TestRunner",tag+" "+js("document.querySelector('.clip-count').innerText"));

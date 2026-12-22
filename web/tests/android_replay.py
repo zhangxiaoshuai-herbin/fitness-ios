@@ -28,6 +28,14 @@ class Files(SimpleHTTPRequestHandler):
         return super().translate_path(path)
 
 
+def check_focus(p):
+    p.wait_for_function("""()=>{
+        const v=document.querySelector('dialog video');
+        return v.paused && !v.seeking && v.currentTime>0 &&
+            document.querySelector('.count-note').innerText.startsWith('已停在第 ');
+    }""", timeout=5000)
+
+
 def review(p, name, start, expected):
     print(name, start)
     p.evaluate(
@@ -67,6 +75,7 @@ def review(p, name, start, expected):
             timeout=5000,
         )
     else:
+        check_focus(p)
         assert not p.locator("#count-pending").count()
         assert p.locator("#count-save").inner_text(timeout=1000) == f"保存这组 · {len(expected)} 次"
     marks = p.locator(".count-times button").all_text_contents()
@@ -104,6 +113,7 @@ def review_pushups(p):
     )
     marks=[float(x.rsplit(":",1)[-1]) for x in p.locator(".count-times button").all_text_contents()]
     decoded=p.evaluate("decoded")
+    check_focus(p)
     print("MP4 pushup",marks,"frames",decoded,flush=True)
     assert not p.locator("#count-break").count() and decoded>=80
     assert len(marks)==3 and all(abs(x-y)<=.25 for x,y in zip(marks,(3.40,7.12,10.50)))
