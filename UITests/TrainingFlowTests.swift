@@ -331,6 +331,10 @@ final class TrainingFlowTests: XCTestCase {
         if !jump.isHittable { app.swipeUp() }
         waitForVisibleAction(jump)
         XCTAssertTrue(jump.label.contains("第 2 次"))
+        let reportImage = XCTAttachment(screenshot: app.screenshot())
+        reportImage.name = "Coach in the workout report"
+        reportImage.lifetime = .keepAlways
+        add(reportImage)
         jump.tap()
         let position = app.staticTexts["coach.position"]
         XCTAssertTrue(position.waitForExistence(timeout: 15))
@@ -353,6 +357,9 @@ final class TrainingFlowTests: XCTestCase {
         XCTAssertTrue(report.waitForExistence(timeout: 20))
         if !report.isHittable { app.swipeUp() }
         report.tap()
+        let selfCheck = app.buttons["coach.jump.1"]
+        XCTAssertTrue(selfCheck.waitForExistence(timeout: 15))
+        XCTAssertTrue(selfCheck.label.contains("第 3 次"))
         let link = app.buttons["tempo.open"]
         XCTAssertTrue(link.waitForExistence(timeout: 12))
         if !link.isHittable { app.swipeUp() }

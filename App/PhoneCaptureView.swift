@@ -319,7 +319,7 @@ struct ClipPlayer: View {
                                 .foregroundStyle(Ink.accent).accessibilityIdentifier("coach.position")
                         }
                         Text(cue.observation)
-                        Text("下一组 · " + cue.next).foregroundStyle(Ink.muted)
+                        Text(cue.guidance).foregroundStyle(Ink.muted)
                     }.font(.subheadline).padding().frame(maxWidth: .infinity, alignment: .leading)
                         .background(Ink.background)
                 }

@@ -8,6 +8,7 @@ struct RepTempoLink: View {
     let url: URL
     let isExcerpt: Bool
     let comparison: RepComparison?
+    let showsSummary: Bool
 
     private enum Destination: Hashable { case slowMotion, compare }
     @State private var destination: Destination?
@@ -22,8 +23,10 @@ struct RepTempoLink: View {
                 Text("中位 \(seconds(tempo.median)) 秒")
                     .font(.footnote.monospacedDigit()).foregroundStyle(Ink.muted)
             }
-            Text(comparison.flatMap { $0.hasContrast ? $0.summary : nil } ?? tempo.summary)
-                .font(.subheadline).foregroundStyle(Ink.text).fixedSize(horizontal: false, vertical: true)
+            if showsSummary {
+                Text(comparison.flatMap { $0.hasContrast ? $0.summary : nil } ?? tempo.summary)
+                    .font(.subheadline).foregroundStyle(Ink.text).fixedSize(horizontal: false, vertical: true)
+            }
             let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(spacing: 6))
                 : AnyLayout(HStackLayout(spacing: 8))

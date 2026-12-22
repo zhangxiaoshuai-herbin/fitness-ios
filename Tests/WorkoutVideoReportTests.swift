@@ -57,6 +57,24 @@ final class WorkoutVideoReportTests: XCTestCase {
         XCTAssertNil(RepCoaching(item: reportItem(bench)))
     }
 
+    func testComparableRepetitionsOnlySuggestASelfCheck() throws {
+        let points = [CGPoint(x: 0.3, y: 0.2), CGPoint(x: 0.4, y: 0.5), CGPoint(x: 0.7, y: 0.4)]
+        let cycles = [
+            ObservedCycle(start: 0.5, bent: 1, end: 2, bendFrame: BendFrame(time: 1.25, angle: 90, points: points)),
+            ObservedCycle(start: 3, bent: 4, end: 4.5, bendFrame: BendFrame(time: 4.25, angle: 87, points: points))
+        ]
+        let motion = MotionReview(start: 0, end: 5, completions: [2, 4.5], visibleSamples: 40,
+                                  samples: 40, interrupted: false, cycles: cycles)
+        var clip = TrainingClip(station: GymStation.pushup.rawValue, review: motion)
+        let cue = try XCTUnwrap(RepCoaching(item: reportItem(clip)))
+        XCTAssertTrue(cue.selfCheck)
+        XCTAssertTrue(cue.guidance.contains("自查"))
+        XCTAssertTrue(cue.observation.contains("3°"))
+        XCTAssertEqual(cue.time, 4.25)
+        clip.review?.cycles?[0].bendFrame?.requestedTime = 3
+        XCTAssertNil(RepCoaching(item: reportItem(clip)))
+    }
+
     func testCoachMayCompareDurationButNeverInventAPostureIssue() {
         var clip = TrainingClip(station: GymStation.airSquat.rawValue, review: twoRepetitions())
         clip.review?.cycles?[0].bendFrame = nil

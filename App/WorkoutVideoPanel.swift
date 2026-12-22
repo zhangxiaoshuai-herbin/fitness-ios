@@ -126,7 +126,8 @@ struct WorkoutVideoPanel: View {
                 .font(.footnote).foregroundStyle(item.phase == .failed ? Ink.warning : Ink.muted)
                 .accessibilityIdentifier("report.analysis.\(item.number)")
         }
-        RepCoachLink(item: item, url: store.clipURL(clip))
+        let coaching = RepCoaching(item: item)
+        RepCoachLink(cue: coaching, number: item.number, url: store.clipURL(clip))
         if item.suggestedCount != nil {
             Button { checking = item } label: {
                 Label("核对次数", systemImage: "checkmark.circle")
@@ -156,7 +157,7 @@ struct WorkoutVideoPanel: View {
                   let station = GymStation(rawValue: clip.station), let replay = item.replay {
             if let tempo = replay.tempo {
                 RepTempoLink(tempo: tempo, station: station, url: store.clipURL(clip),
-                             isExcerpt: replay.isExcerpt, comparison: replay.comparison)
+                             isExcerpt: replay.isExcerpt, comparison: replay.comparison, showsSummary: coaching == nil)
             }
             if replay.showsBends {
                 BendReviewLink(station: station, review: motion, url: store.clipURL(clip))

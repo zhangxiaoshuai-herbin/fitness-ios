@@ -56,11 +56,12 @@ struct ClipAnalysisView: View {
                         Text("本机分析用时 " + seconds.formatted(.number.precision(.fractionLength(1))) + " 秒")
                             .font(.footnote).foregroundStyle(Ink.muted)
                     }
-                    RepCoachLink(item: item, url: store.clipURL(current))
+                    let coaching = RepCoaching(item: item)
+                    RepCoachLink(cue: coaching, number: item.number, url: store.clipURL(current))
                     if let station = GymStation(rawValue: current.station), let replay {
                         if let tempo = replay.tempo {
                             RepTempoLink(tempo: tempo, station: station, url: store.clipURL(current),
-                                         isExcerpt: replay.isExcerpt, comparison: replay.comparison)
+                                         isExcerpt: replay.isExcerpt, comparison: replay.comparison, showsSummary: coaching == nil)
                         }
                         if replay.showsBends {
                             BendReviewLink(station: station, review: review, url: store.clipURL(current))
