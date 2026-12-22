@@ -1,7 +1,10 @@
 // Instrumentation only. Feed the shipping worker actual decoded training
 // frames at video timestamps. This measures neither wall time nor speech.
 (async()=>{
-  const worker=new Worker('./photo-worker.js');
+  // Instrumentation runs through WebView.evaluateJavascript, whose script
+  // URL can be about:blank. Resolve modules from the app document itself.
+  const asset=name=>new URL(name,document.baseURI).href;
+  const worker=new Worker(asset('./photo-worker.js'));
   const canvas=document.createElement('canvas');
   canvas.width=720;canvas.height=406;
   const ctx=canvas.getContext('2d',{alpha:false});
@@ -16,7 +19,7 @@
     worker.postMessage({...data,image},image?[image]:[]);
   });
   let check;
-  const {Input,MP4,BlobSource,VideoSampleSink}=await import('./media-decode.mjs');
+  const {Input,MP4,BlobSource,VideoSampleSink}=await import(asset('./media-decode.mjs'));
   async function run(blob,first,end,token){
     const input=new Input({formats:[MP4],source:new BlobSource(blob)});
     const result={lost:null,events:[],samples:0};
