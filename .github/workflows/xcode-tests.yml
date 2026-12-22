@@ -27,7 +27,7 @@ jobs:
     if: inputs.suite != '发布包'
     name: ${{ matrix.scheme }}
     runs-on: ${{ matrix.scheme == 'FitnessMotionMac' && (inputs.motion_runner || 'macos-15') || inputs.release_runner || 'macos-26' }}
-    # Intel hosts may build XcodeGen from source before booting iOS.
+    # Allow extra time for the Intel simulator to boot and run UI tests.
     timeout-minutes: ${{ matrix.scheme == 'Fitness' && inputs.release_runner == 'macos-26-intel' && 75 || 45 }}
     strategy:
       fail-fast: false
@@ -39,8 +39,7 @@ jobs:
           persist-credentials: false
       - name: 生成 Xcode 工程
         run: |
-          if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
-          xcodegen generate
+          bash scripts/generate_ios_project.sh
           xcodebuild -version
       - name: 测试原生录像分析
         if: matrix.scheme == 'FitnessMotionMac'
@@ -121,8 +120,7 @@ jobs:
       - name: 归档真机 Release 并核对包内隐私声明
         run: |
           set -euo pipefail
-          if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
-          xcodegen generate
+          bash scripts/generate_ios_project.sh
           xcodebuild archive -project Fitness.xcodeproj -scheme Fitness -configuration Release \
             -destination 'generic/platform=iOS' -archivePath build/Fitness.xcarchive \
             CODE_SIGNING_ALLOWED=NO
