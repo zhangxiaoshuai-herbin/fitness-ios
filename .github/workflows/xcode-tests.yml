@@ -136,10 +136,31 @@ jobs:
               -only-testing:FitnessUITests/TrainingFlowTests/testBreakfastDiaryCanBeSavedReopenedAndRemoved
             )
           fi
-          xcodebuild test-without-building -project Fitness.xcodeproj -scheme Fitness "${scope[@]}" \
-            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -derivedDataPath build/DerivedData -parallel-testing-enabled NO \
-            -retry-tests-on-failure -test-iterations 2 \
-            -resultBundlePath iPhone.xcresult CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=''
+          run_tests() {
+            xcodebuild test-without-building -project Fitness.xcodeproj -scheme Fitness "${scope[@]}" \
+              -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -derivedDataPath build/DerivedData -parallel-testing-enabled NO \
+              -retry-tests-on-failure -test-iterations 2 \
+              -resultBundlePath iPhone.xcresult CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=''
+          }
+          set -eo pipefail
+          if run_tests 2>&1 | tee build/test.log; then
+            exit 0
+          else
+            status=$?
+          fi
+          # Only recover from an XCTest runner bootstrap timeout, never a failed test.
+          if [[ "$status" == 65 && -d iPhone.xcresult ]] &&
+             grep -Fq "Test Suite 'FitnessTests.xctest' passed" build/test.log &&
+             grep -Eq 'FitnessUITests-Runner .*failed to initialize for UI testing.*Timed out while loading Accessibility\.' build/test.log &&
+             ! grep -Eq 'Test Case .*FitnessUITests|Test (Case|Suite) .* failed|: error: |Iteration 2 of' build/test.log; then
+            echo "::warning::界面测试尚未执行，辅助功能初始化超时。保留首次结果并重启模拟器一次。"
+            mv iPhone.xcresult StartupTimeout.xcresult
+            xcrun simctl shutdown "$SIMULATOR_ID"
+            python3 scripts/boot_simulator.py "$SIMULATOR_ID"
+            run_tests
+          else
+            exit "$status"
+          fi
       - name: 导出动作报告界面
         if: always() && matrix.scheme == 'Fitness' && (inputs.suite == 'iPhone 动作报告' || inputs.suite == 'iPhone 语音')
         run: |
