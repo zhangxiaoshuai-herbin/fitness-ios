@@ -157,7 +157,7 @@ struct ClipSelectionPanel: View {
                     Text("正在用训练照找你，不会自动记组。").font(.subheadline).foregroundStyle(Ink.muted)
                         .accessibilityIdentifier("photo.matching")
                 } else if selection == nil, !locating {
-                    Text("请点自己的编号。穿着相近、被挡住或关节不清楚时，需要你来选。")
+                    Text("请点自己的编号。位置变化、穿着相近或被挡住时，需要你来选。")
                         .font(.subheadline).foregroundStyle(Ink.warning)
                         .accessibilityIdentifier("photo.manual")
                 }
@@ -452,9 +452,10 @@ struct ClipSelectionPanel: View {
             let valid = try await reader.usablePeople(in: frame)
             guard !Task.isCancelled, pending == request else { return }
             let lock = reference
-            let match: Int?
-            if let lock { match = await reader.confirmedPerson(lock.appearance, in: frame, usable: valid) }
-            else { match = nil }
+            let decision: ClipPhotoDecision
+            if let lock { decision = await reader.photoDecision(lock.appearance, in: frame, usable: valid) }
+            else { decision = .chooseManually }
+            let match = decision.index
             guard !Task.isCancelled, pending == request else { return }
             usable = valid
             seed = frame
@@ -464,7 +465,7 @@ struct ClipSelectionPanel: View {
             reader.mark("selectionReady")
             // A tripod often catches an empty rack before the lifter walks in.
             // Only look ahead once. Never move a user-edited start or undo.
-            if let lock, !lookedAhead, pending.time == 0, match == nil, last > 0,
+            if let lock, !lookedAhead, pending.time == 0, decision == .keepLooking, last > 0,
                !locating, !editingEnd, search == nil {
                 search = Search(request: pending, last: last, end: window.end, area: nil, photo: lock.appearance)
             }

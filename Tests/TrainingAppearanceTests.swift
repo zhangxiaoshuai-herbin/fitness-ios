@@ -224,6 +224,24 @@ final class TrainingAppearanceTests: XCTestCase {
         XCTAssertTrue(origin.changesLane(to: lower, width: 0, height: 720))
     }
 
+    func testOnlyAnUnmatchedLeadInPermitsAutomaticLookAhead() async throws {
+        let setup = try scene([(0.5, blue, black)])
+        let photo = try XCTUnwrap(TrainingAppearance(frame: setup, person: 0))
+        let reader = ClipPreviewReader(url: try movie("squat-observed").url, station: GymStation.rack.rawValue)
+        let empty = await reader.photoDecision(photo, in: try scene([]), usable: [])
+        XCTAssertEqual(empty, .keepLooking)
+        let different = await reader.photoDecision(photo, in: try scene([(0.5, red, black)]), usable: [0])
+        XCTAssertEqual(different, .keepLooking)
+        let pair = try scene([(0.25, blue, black), (0.75, blue, black)])
+        let ambiguous = await reader.photoDecision(photo, in: pair, usable: [0, 1])
+        XCTAssertEqual(ambiguous, .chooseManually)
+        // No second sample can corroborate a plausible candidate at the end.
+        let tail = PoseFrame(image: setup.image, people: setup.people, time: 60)
+        let missing = await reader.photoDecision(photo, in: tail, usable: [0])
+        XCTAssertEqual(missing, .chooseManually)
+        XCTAssertNil(missing.index)
+    }
+
     func testPhotoConfirmationRejectsRepeatedFramesDropoutsAndChangesOfWearer() throws {
         let first = try scene([(0.25, blue, black), (0.75, red, black)])
         let photo = try XCTUnwrap(TrainingAppearance(frame: first, person: 0))
@@ -285,7 +303,7 @@ final class TrainingAppearanceTests: XCTestCase {
             let next = try await single.frame(time)
             guard next.people.count == 1 else { continue }
             let usable = try await preview.usablePeople(in: next)
-            if await preview.confirmedPerson(reference, in: next, usable: usable) == 0 { return }
+            if await preview.photoDecision(reference, in: next, usable: usable) == .suggest(0) { return }
             guard let second = try await preview.confirmationFrame(after: next.time) else {
                 observations.append("t=\(next.time) no valid second sample")
                 continue

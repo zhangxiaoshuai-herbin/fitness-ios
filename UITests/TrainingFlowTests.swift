@@ -1058,6 +1058,16 @@ final class TrainingFlowTests: XCTestCase {
 
     @MainActor
     func testTrainingPhotoSelectsMeUntilUnlockedWithoutSubmittingAnAnalysis() {
+        checkTrainingPhoto(laneChange: false)
+    }
+
+    @MainActor
+    func testLaneChangeRequiresManualSelectionBeforeAnalysis() {
+        checkTrainingPhoto(laneChange: true)
+    }
+
+    @MainActor
+    private func checkTrainingPhoto(laneChange: Bool) {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
@@ -1065,6 +1075,7 @@ final class TrainingFlowTests: XCTestCase {
         app.launchEnvironment["FITNESS_UI_TEST_PLANNED_TODAY"] = "1"
         app.launchEnvironment["FITNESS_UI_TEST_CAPTURE_SQUAT"] = "1"
         app.launchEnvironment["FITNESS_UI_TEST_PHOTO"] = "1"
+        if laneChange { app.launchEnvironment["FITNESS_UI_TEST_LANE_CHANGE"] = "1" }
         app.launch()
         let start = app.buttons["today.start"]
         waitForVisibleAction(start)
@@ -1087,11 +1098,11 @@ final class TrainingFlowTests: XCTestCase {
         waitForVisibleAction(confirm)
         let person = app.buttons["pose.person.1"].firstMatch
         XCTAssertEqual(person.value as? String, "已选中")
-        attachPreview("确认训练照", in: app)
+        if !laneChange { attachPreview("确认训练照", in: app) }
         confirm.tap()
         let unlock = app.buttons["photo.unlock"]
         waitForVisibleAction(unlock)
-        attachPreview("训练前锁定本人", in: app)
+        if !laneChange { attachPreview("训练前锁定本人", in: app) }
         let phone = app.buttons["capture.source.手机三脚架"]
         waitForVisibleAction(phone)
         phone.tap()
@@ -1101,14 +1112,30 @@ final class TrainingFlowTests: XCTestCase {
         let warning = app.staticTexts["voice.message"]
         XCTAssertTrue(warning.waitForExistence(timeout: 8))
         XCTAssertEqual(warning.label, "请先连接耳机")
-        attachPreview("耳机语音教练", in: app)
+        if !laneChange { attachPreview("耳机语音教练", in: app) }
         let save = app.buttons["capture.fixture"]
         waitForVisibleAction(save)
         save.tap()
         let matched = app.staticTexts["photo.matched"]
+        let analyze = app.buttons["clip.analyzeSelected"]
+        if laneChange {
+            let manual = app.staticTexts["photo.manual"]
+            XCTAssertTrue(manual.waitForExistence(timeout: 25))
+            XCTAssertTrue(person.waitForExistence(timeout: 10))
+            XCTAssertEqual(person.value as? String, "未选中")
+            XCTAssertFalse(matched.exists)
+            XCTAssertFalse(analyze.exists)
+            attachPreview("换位后重新点选", in: app)
+            if !person.isHittable { app.swipeUp() }
+            waitForVisibleAction(person)
+            person.tap()
+            XCTAssertTrue(analyze.waitForExistence(timeout: 10))
+            XCTAssertEqual(analyze.label, "分析选中的训练者")
+            XCTAssertFalse(matched.exists)
+            return
+        }
         XCTAssertTrue(matched.waitForExistence(timeout: 20))
         XCTAssertEqual(person.value as? String, "已选中")
-        let analyze = app.buttons["clip.analyzeSelected"]
         XCTAssertTrue(analyze.waitForExistence(timeout: 10))
         XCTAssertEqual(analyze.label, "是我，分析这组")
         XCTAssertFalse(app.buttons["capture.review"].exists)

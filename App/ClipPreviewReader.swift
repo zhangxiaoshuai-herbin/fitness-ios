@@ -36,6 +36,19 @@ struct ClipSearchArea: Equatable {
     }
 }
 
+// Only an empty or unmatched lead-in permits an automatic look-ahead.
+// Conflicting evidence must not become an invitation to find another wearer.
+enum ClipPhotoDecision: Equatable {
+    case keepLooking
+    case chooseManually
+    case suggest(Int)
+
+    var index: Int? {
+        if case .suggest(let index) = self { return index }
+        return nil
+    }
+}
+
 struct ClipPreviewMatch {
     let requestedTime: Double
     let frame: PoseFrame
@@ -158,12 +171,14 @@ actor ClipPreviewReader {
         return nil
     }
 
-    func confirmedPerson(_ photo: TrainingAppearance, in frame: PoseFrame, usable: Set<Int>) async -> Int? {
-        guard let index = matchedPerson(photo, in: frame, usable: usable),
-              let check = try? await confirmationFrame(after: frame.time),
+    func photoDecision(_ photo: TrainingAppearance, in frame: PoseFrame, usable: Set<Int>) async -> ClipPhotoDecision {
+        guard let index = matchedPerson(photo, in: frame, usable: usable) else {
+            return frame.people.count > 1 ? .chooseManually : .keepLooking
+        }
+        guard let check = try? await confirmationFrame(after: frame.time),
               !Task.isCancelled, Self.corroborates(photo, index: index, in: frame, with: check)
-        else { return nil }
-        return index
+        else { return .chooseManually }
+        return .suggest(index)
     }
 
     // The first frame already passed matchedPerson. A second vote must come
@@ -197,14 +212,18 @@ actor ClipPreviewReader {
                 continue
             }
             let usable = try await usablePeople(in: frame)
-            guard !usable.isEmpty else { continue }
             if let area, !area.accepts(frame.association, usable: usable) { continue }
             try Task.checkCancellation()
             var match: Int?
             if let photo {
-                match = await confirmedPerson(photo, in: frame, usable: usable)
+                let decision = await photoDecision(photo, in: frame, usable: usable)
                 try Task.checkCancellation()
-                guard match != nil else { continue }
+                if decision == .keepLooking { continue }
+                match = decision.index
+            }
+            guard !usable.isEmpty else {
+                if photo != nil { return nil }
+                continue
             }
             return ClipPreviewMatch(requestedTime: time, frame: frame, usable: usable, photoMatch: match)
         }

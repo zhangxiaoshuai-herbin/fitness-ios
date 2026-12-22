@@ -213,7 +213,17 @@ struct ClipPoseReader {
            let token = env["FITNESS_UI_TEST_ID"], let id = UUID(uuidString: token),
            let url = (generator.asset as? AVURLAsset)?.url,
            Array(url.deletingLastPathComponent().pathComponents.suffix(3)) == ["FitnessUITests", id.uuidString, "Clips"] {
-            return TrainingPhotoFixture.frame(image: image, time: time)
+            let result = TrainingPhotoFixture.frame(image: image, time: time)
+            if time >= 0.18, env["FITNESS_UI_TEST_LANE_CHANGE"] == "1", let person = result.people.first {
+                // Inject only the tracker's displaced torso on the second sample.
+                // Keep the appearance patches identical so colour alone would pass.
+                var center = person.torso.center
+                center.x -= 0.08
+                let moved = PosePerson(joints: person.joints, torso: .init(center: center, span: person.torso.span),
+                                       box: person.box.offsetBy(dx: -0.08, dy: 0))
+                return PoseFrame(image: image, people: [moved], time: time)
+            }
+            return result
         }
         if usesBench, env["FITNESS_UI_TEST_LOCATE"] == "1",
            let token = env["FITNESS_UI_TEST_ID"], let id = UUID(uuidString: token),

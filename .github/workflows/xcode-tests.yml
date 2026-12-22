@@ -88,6 +88,7 @@ jobs:
               -only-testing:FitnessTests/ClipFileExportTests
               -only-testing:FitnessTests/PhoneRecordingRecoveryTests
               -only-testing:FitnessUITests/TrainingFlowTests/testTrainingPhotoSelectsMeUntilUnlockedWithoutSubmittingAnAnalysis
+              -only-testing:FitnessUITests/TrainingFlowTests/testLaneChangeRequiresManualSelectionBeforeAnalysis
             )
           elif [[ "${{ inputs.suite == 'iPhone 连拍' }}" == "true" ]]; then
             scope=(
@@ -99,6 +100,7 @@ jobs:
               -only-testing:FitnessTests/TrainingPhotoLockTests
               -only-testing:FitnessTests/PhoneRecordingRecoveryTests
               -only-testing:FitnessUITests/TrainingFlowTests/testTrainingPhotoSelectsMeUntilUnlockedWithoutSubmittingAnAnalysis
+              -only-testing:FitnessUITests/TrainingFlowTests/testLaneChangeRequiresManualSelectionBeforeAnalysis
               -only-testing:FitnessUITests/TrainingFlowTests/testSavedPhoneSetsAndImportedMovieOpenSelectionWithoutCountingForMe
             )
           elif [[ "${{ inputs.suite == 'iPhone 语音' }}" == "true" ]]; then
@@ -109,6 +111,7 @@ jobs:
               -only-testing:FitnessTests/TrainingAppearanceTests
               -only-testing:FitnessTests/PhoneRecordingRecoveryTests
               -only-testing:FitnessUITests/TrainingFlowTests/testTrainingPhotoSelectsMeUntilUnlockedWithoutSubmittingAnAnalysis
+              -only-testing:FitnessUITests/TrainingFlowTests/testLaneChangeRequiresManualSelectionBeforeAnalysis
             )
           elif [[ "${{ inputs.suite == 'iPhone 动作报告' }}" == "true" ]]; then
             scope=(
