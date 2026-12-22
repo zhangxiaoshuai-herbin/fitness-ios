@@ -363,6 +363,7 @@ public class OfflineTrainingTest {
             js("document.querySelector('.report-focus').scrollIntoView({block:'center'})");
             tap(button);
             waitFor("((v)=>v && v.readyState>=2 && !v.seeking && v.paused && Math.abs(v.currentTime-"+time+")<.04)(document.querySelector('dialog video'))",30);
+            android.util.Log.i("TestRunner","Replay "+time+" "+js("((v)=>[v.currentTime,v.readyState,v.seeking,v.controls,document.querySelector('.count-note')?.textContent])(document.querySelector('dialog video'))"));
             waitFor("document.querySelector('dialog .cue-transport') && !document.querySelector('dialog video').controls",10);
             if(i==1){
                 tap("dialog .move-note button");

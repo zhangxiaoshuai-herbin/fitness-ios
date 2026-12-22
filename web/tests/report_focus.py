@@ -43,7 +43,29 @@ def check(br,origin,width):
     expect(q('.clip-detail').first.locator('.cue-jump')).to_have_count(0)
     original=p.evaluate('data.logs[0]')
     shot('.report-focus','focus')
-    jump(0,2.5)
+    # On a busy WebView the seek can finish before a decoded frame is ready.
+    # Delay only the ready signal, leave the actual player and the seek intact.
+    if width==320:
+        p.evaluate("""()=>{
+          const proto=HTMLMediaElement.prototype;
+          const native=Object.getOwnPropertyDescriptor(proto,'readyState');
+          window.releaseFrame=()=>Object.defineProperty(proto,'readyState',native);
+          Object.defineProperty(proto,'readyState',{...native,get(){
+            const state=native.get.call(this);
+            return this.matches('dialog video') ? Math.min(1,state) : state;
+          }});
+        }""")
+        q('.focus-links button').first.click()
+        p.wait_for_function("()=>document.querySelector('dialog video')?.currentTime===2.5")
+        p.wait_for_timeout(2800)
+        expect(q('dialog .cue-transport')).to_have_count(0)
+        p.evaluate("""()=>{
+          releaseFrame();document.querySelector('dialog video').dispatchEvent(new Event('canplay'));
+        }""")
+        expect(q('dialog .cue-transport')).to_have_count(1,timeout=2500)
+        assert q('dialog video').evaluate('v=>v.readyState>=2 && !v.controls && v.paused && Math.abs(v.currentTime-2.5)<.025')
+    else:
+        jump(0,2.5)
     close()
     jump(1,5.5)
     expect(q('dialog .cue-transport')).to_have_count(1)

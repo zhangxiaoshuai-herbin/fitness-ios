@@ -275,7 +275,14 @@ const ClipCount=(()=>{
       focus={i,at,limit,saved,bottom:at===review.cycles[i].bottom,controls:video.controls};
       note.textContent='正在定位第 '+(i+1)+' 次动作…';
       video.classList.add('cue-loading');
-      focus.timer=setTimeout(leaveFocus,2500);
+      // Some WebViews finish seeking before they have decoded the frame.
+      // Reveal native controls after the spinner timeout, but retain this
+      // target until playback, a different seek, a reset or an actual error.
+      focus.timer=setTimeout(()=>{
+        video.classList.remove('cue-loading');
+        positioned();
+        if(focus && !focus.strip)note.textContent='还在读取画面，可以先用播放器回看。';
+      },2500);
       try{video.currentTime=at/1000;}catch{leaveFocus();return false;}
       return true;
     }
@@ -292,7 +299,8 @@ const ClipCount=(()=>{
     video.addEventListener('error',leaveFocus);
     video.addEventListener('play',moved);
     video.addEventListener('seeking',moved);
-    video.addEventListener('seeked',positioned);
+    const paintEvents=['seeked','loadeddata','canplay','timeupdate'];
+    for(const event of paintEvents)video.addEventListener(event,positioned);
     function state(value){
       panel.dataset.state=value;panel.classList.remove('quick-review');
       const picking=value==='pick', idle=value==='idle'||value==='done';
@@ -326,7 +334,7 @@ const ClipCount=(()=>{
       video.removeEventListener('error',leaveFocus);
       video.removeEventListener('play',moved);
       video.removeEventListener('seeking',moved);
-      video.removeEventListener('seeked',positioned);
+      for(const event of paintEvents)video.removeEventListener(event,positioned);
       observer.disconnect();release();movement.removeEventListener('change',change);
       document.removeEventListener('visibilitychange',hide);
       dialog.removeEventListener('close',dispose);
