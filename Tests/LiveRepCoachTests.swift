@@ -25,6 +25,8 @@ final class LiveRepCoachTests: XCTestCase {
                                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
         ctx.setFillColor(red: 0.15, green: 0.4, blue: 0.8, alpha: 1)
         ctx.fill(CGRect(x: 0, y: 0, width: 400, height: 600))
+        ctx.setFillColor(red: 0.1, green: 0.1, blue: 0.12, alpha: 1)
+        ctx.fill(CGRect(x: 0, y: 0, width: 400, height: 378))
         let image = try XCTUnwrap(ctx.makeImage())
         let names: [VNHumanBodyPoseObservation.JointName] = [
             .leftShoulder, .leftHip, .leftKnee, .leftAnkle, .rightShoulder, .rightHip, .rightKnee, .rightAnkle
@@ -94,8 +96,15 @@ final class LiveRepCoachTests: XCTestCase {
             let asset = AVURLAsset(url: url)
             let reader = ClipPoseReader(asset: asset, station: GymStation.rack.rawValue)
             let duration = try await asset.load(.duration).seconds
-            let first = try await reader.frame(0)
-            let ref = try XCTUnwrap(TrainingAppearance(frame: first, person: 0))
+            var reference: TrainingAppearance?
+            for time in [0.0, 0.25, 0.5, 0.75, 1] {
+                let photo = try await reader.frame(time)
+                if photo.people.count == 1, let usable = TrainingAppearance(frame: photo, person: 0) {
+                    reference = usable
+                    break
+                }
+            }
+            let ref = try XCTUnwrap(reference)
             var coach = LiveRepCoach(reference: ref, station: .rack)
             var returns: [Double] = []
             var matched = false
@@ -107,6 +116,10 @@ final class LiveRepCoachTests: XCTestCase {
                 guard let decoded = try await batch.image(at: t, before: duration) else { break }
                 let time = decoded.actualTime.seconds
                 let frame = try reader.detectPose(image: decoded.image, time: time)
+                if let subject = frame.people.first, !coach.stopped {
+                    let a = [PoseSide.left, .right].map { ClipPoseReader.limb(subject, side: $0, image: frame.image, usesKnee: true, usesPushup: false)?.angle ?? 0 }
+                    print("LIVE_FRAME \(time) people=\(frame.people.count) look=\(ref.match(in: frame) != nil) angles=\(a)")
+                }
                 guard let event = coach.consume(frame) else { continue }
                 print("FITNESS_LIVE \(name) time=\(time) event=\(event)")
                 switch event {

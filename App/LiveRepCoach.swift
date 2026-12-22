@@ -120,6 +120,7 @@ struct LiveCoachSegment {
         guard extended, let begin = start else { return nil }
         let result = motion.review(start: begin, end: time, samples: count, stop: nil,
                                    processingSeconds: 0, usesKnee: !pushup)
+        let completedSide = side
         // Reset at each stable extension, including after a disputed cycle.
         self = Self(pushup: pushup)
         start = time
@@ -129,7 +130,7 @@ struct LiveCoachSegment {
         motion.add(left: left, right: right, at: time)
         guard result.completions.count == 1, !result.interrupted, !result.needsCoverageReview,
               result.hasUsableCoverage, result.completions[0] >= time - 0.26 else { return nil }
-        return .returned(side.firstCue(in: result)?.issue)
+        return .returned(completedSide.firstCue(in: result)?.issue)
     }
 }
 
