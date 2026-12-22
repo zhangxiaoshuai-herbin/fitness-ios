@@ -277,12 +277,12 @@ def check_build_filter(browser, width):
         return q("#feedback").input_value()
 
     coverage = q("#coverageTitle")
-    expect(coverage).to_contain_text("0 / 12")
+    expect(coverage).to_contain_text("0 / 15")
     # The shorter build number is a prefix of the other. Match whole IDs.
     record("123", "深蹲", "始终是本人，计数完成")
     expect(selector).to_be_hidden()
     expect(review).to_be_hidden()
-    expect(coverage).to_contain_text("1 / 12")
+    expect(coverage).to_contain_text("1 / 15")
     q("#scene").select_option(label="两人交叉或遮挡")
     record("1234", "卧推", "跟错了人")
     q("#scene").select_option(label="旁人经过，没有遮挡")
@@ -310,19 +310,19 @@ def check_build_filter(browser, width):
     expect(summary).to_contain_text("中断 1 段 · 跟错人 0 段")
     expect(summary).not_to_contain_text("按位置找人")
     expect(review).to_be_hidden()
-    expect(coverage).to_contain_text("2 / 12")
+    expect(coverage).to_contain_text("2 / 15")
     expect(q("#coverageGrid")).to_be_visible()
     expect(q("#coverageRows tr").nth(2).locator("td").nth(1)).to_have_text("1")
     expect(q("#coverageRows .flagged")).to_have_count(0)
     clean = export()
-    assert "手机三脚架 · 2 / 12" in clean
+    assert "手机三脚架 · 2 / 15" in clean
     assert "目标不清，暂停待核对" in clean and "构建 1234" not in clean
     assert "点了自己却选中旁人" not in clean and "俯卧撑" not in clean
 
     selector.select_option(value="1234")
     expect(q("#feedback")).to_have_value("")
     expect(items).to_have_count(3)
-    expect(coverage).to_contain_text("2 / 12")
+    expect(coverage).to_contain_text("2 / 15")
     expect(q("#coverageRows .flagged")).to_have_count(2)
     expect(q("#coverageRows tr").nth(1).locator("td").nth(2)).to_contain_text("1 段复查")
     assert page.evaluate("document.body.scrollWidth <= innerWidth")
@@ -335,7 +335,7 @@ def check_build_filter(browser, width):
           {...other,state:choice("state",5)},{...other,source:choice("source",3)},
           {...other,source:choice("source",1)},{...other,source:choice("source",2)},
           {...other,exercise:choice("exercise",4)},{...other,scene:choice("scene",4)}]);
-        return report.count.startsWith("1 / 12") && report.matrix[1][2].total===2 &&
+        return report.count.startsWith("1 / 15") && report.matrix[1][2].total===2 &&
           report.matrix[1][2].review===2;
     }""")
     expect(q("#list")).not_to_contain_text("高位下拉")
@@ -551,7 +551,7 @@ def check_manual_and_split(browser, width):
     expect(q("#result")).not_to_contain_text("计数完成")
     expect(q("#issueLinks a")).to_have_count(1)
     expect(q("#issueLinks")).to_contain_text("误用杠铃深蹲或深蹲架")
-    expect(q("#coverageTitle")).to_contain_text("0 / 12")
+    expect(q("#coverageTitle")).to_contain_text("0 / 15")
     q("#exercise").select_option(label="深蹲")
     expect(q("#state")).to_be_enabled()
     expect(q("#state")).to_have_value("")
@@ -592,7 +592,7 @@ def check_manual_and_split(browser, width):
     text = q("#feedback").input_value()
     assert "未做动作分析 3 次" in text and "计数完成" not in text and "分段慢放" not in text
     q("#buildFilter").select_option("202")
-    expect(q("#coverageTitle")).to_contain_text("1 / 12")
+    expect(q("#coverageTitle")).to_contain_text("1 / 15")
     expect(q("#issueLinks a")).to_have_count(1)
     expect(q("#result")).not_to_contain_text("徒手深蹲")
     assert page.evaluate("document.body.scrollWidth <= innerWidth")
@@ -688,7 +688,7 @@ def check_station_and_wait(browser, width):
     for status in ("结束时已有结果", "还在等结果", "未测完"):
         expect(q("#result")).to_contain_text(status + " 1 段")
     q("#buildFilter").select_option("301")
-    expect(q("#coverageTitle")).to_contain_text("0 / 12")
+    expect(q("#coverageTitle")).to_contain_text("0 / 15")
     expect(q("#issueLinks a")).to_have_count(2)
     q("#export").click()
     text = q("#feedback").input_value()
@@ -698,7 +698,7 @@ def check_station_and_wait(browser, width):
     assert "报告等待" not in text and "App 计时" not in text and "下载的片段不对" not in text
     q("#buildFilter").select_option("302")
     expect(q("#reviewList")).to_be_hidden()
-    expect(q("#coverageTitle")).to_contain_text("1 / 12")
+    expect(q("#coverageTitle")).to_contain_text("1 / 15")
     q("#export").click()
     text = q("#feedback").input_value()
     assert "手动报告等待（秒）2" in text and "手动录像等待（秒）9" in text
@@ -734,7 +734,7 @@ def check_photo_lock(browser, width):
     q("#os").fill("26.1")
     q("#build").fill("710")
     q("#photoCheck summary").click()
-    expect(q("#photoCheck")).to_contain_text("第 71 版")
+    expect(q("#photoCheck")).to_contain_text("拍照锁定本人")
     expect(q("#photoCheck")).to_contain_text("是我，加入分析队列")
     expect(q("#photoCheck")).to_contain_text("确认锁定不等于同意分析")
     expect(q("#photoAnswers")).to_be_hidden()
@@ -787,7 +787,7 @@ def check_photo_lock(browser, width):
     expect(q("#result")).to_contain_text("未做动作分析 13 次")
     expect(q("#result")).not_to_contain_text("按位置找人")
     expect(q("#result")).not_to_contain_text("计数完成")
-    expect(q("#coverageTitle")).to_contain_text("0 / 12")
+    expect(q("#coverageTitle")).to_contain_text("0 / 15")
     expect(q("#reviewList")).to_be_hidden()
     choose("scene", "旁人经过，没有遮挡")
     choose("photoCase", "两人交换站位")
@@ -799,7 +799,7 @@ def check_photo_lock(browser, width):
     choose("report", "正常打开")
     choose("saved", "没有测试")
     save()
-    expect(q("#coverageTitle")).to_contain_text("1 / 12")
+    expect(q("#coverageTitle")).to_contain_text("1 / 15")
     expect(q("#reviewList")).to_be_hidden()
 
     q("#build").fill("711")
@@ -862,10 +862,95 @@ def check_photo_lock(browser, width):
     context.close()
 
 
+def check_consecutive_and_voice(browser, width):
+    context = browser.new_context(viewport={"width": width, "height": 844}, is_mobile=True,
+                                  has_touch=True, locale="zh-CN", offline=True)
+    page = context.new_page()
+    page.set_default_timeout(4000)
+    errors = []
+    page.on("pageerror", lambda err: errors.append(str(err)))
+    page.on("request", lambda req: errors.append(req.url) if not req.url.startswith("file:") else None)
+    page.goto(TRIAL.as_uri())
+    q = page.locator
+    def choose(name, value):
+        q("#" + name).select_option(label=value)
+    def save():
+        choose("state", "没有做分析")
+        q("button[type=submit]").click()
+        expect(q("#error")).to_be_empty()
+    choose("model", "iPhone 17")
+    q("#os").fill("26.1")
+    q("#build").fill("98")
+    choose("exercise", "徒手深蹲")
+    expect(q("#manualCheck")).to_be_hidden()
+    expect(q("#auto")).to_be_disabled()
+    q("#cameraCheck summary").click()
+    q("#voiceCheck summary").click()
+    choose("cameraCase", "锁定后首组")
+    choose("cameraResult", "符合预期")
+    q("#pickerWait").fill("1.6")
+    choose("voiceRoute", "蓝牙耳机")
+    choose("voiceMode", "全程提示")
+    choose("voiceResult", "回位后提醒准确")
+    q("#voiceWait").fill("0.4")
+    assert page.evaluate("document.body.scrollWidth<=innerWidth")
+    save()
+    expect(q("#result")).to_contain_text("中位数 1.6 秒")
+    expect(q("#result")).to_contain_text("中位数 0.4 秒")
+    expect(q("#result")).to_contain_text("不足 10 段")
+    expect(q("#voiceWait")).to_have_value("")
+    choose("cameraCase", "锁定后再拍")
+    choose("cameraResult", "符合预期")
+    q("#pickerWait").fill("0.7")
+    choose("voiceRoute", "有线耳机")
+    choose("voiceMode", "只在组间")
+    expect(q("#voiceResult option").nth(1)).to_be_disabled()
+    choose("voiceResult", "意外外放")
+    save()
+    choose("cameraCase", "解除后再拍")
+    choose("cameraResult", "选人页卡住")
+    expect(q("#pickerWait")).to_be_disabled()
+    choose("voiceRoute", "未接耳机")
+    expect(q("#voiceMode")).to_have_value("尝试开启")
+    choose("voiceResult", "未连接时拒绝播放")
+    save()
+    expect(q("#reviewList")).to_contain_text("选人页卡住")
+    expect(q("#reviewList")).to_contain_text("意外外放")
+    choose("voiceRoute", "蓝牙耳机")
+    choose("voiceMode", "全程提示")
+    choose("voiceResult", "跟错人仍在提醒")
+    choose("exercise", "卧推")
+    expect(q("#voiceCheck")).to_be_hidden()
+    expect(q("#voiceResult")).to_have_value("")
+    choose("exercise", "徒手深蹲")
+    choose("source", "健身房工位")
+    expect(q("#voiceCheck")).to_be_hidden()
+    expect(q("#cameraCheck")).to_be_hidden()
+    page.reload()
+    expect(q("#list li")).to_have_count(3)
+    q("#export").click()
+    text = q("#feedback").input_value()
+    for line in ["锁定后首组", "锁定后再拍", "解除后再拍", "停录到选人 0.7 秒", "意外外放 1 次", "回位后 0.4 秒"]:
+        assert line in text, line
+    assert page.evaluate("""() => {
+      const row=rows[0];
+      const samples=Array.from({length:10},(_,i)=>({...row,pickerWait:10-i}));
+      return captureSummary(samples).join(' ').includes("P90 9 秒") &&
+        !validRow({...row,voiceMode:"只在组间"}) && !validRow({...row,voiceResult:"意外外放"}) &&
+        !validRow({...row,source:"自购设备"}) && !validRow({...row,voiceRoute:"备注"}) &&
+        !validRow({...row,cameraResult:"选人页卡住"}) && !validRow({...row,voiceWait:-1});
+    }""")
+    assert page.evaluate("document.body.scrollWidth<=innerWidth")
+    assert not errors, errors
+    context.close()
+
+
 if __name__ == "__main__":
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE"))
         for width in (320, 390, 430):
+            check_consecutive_and_voice(browser, width)
+            print("PASS consecutive capture and voice", width)
             check(browser, width)
             print("PASS offline phone trial", width)
             check_build_filter(browser, width)
