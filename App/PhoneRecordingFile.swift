@@ -113,7 +113,10 @@ enum PhoneRecordingFile {
     }
 
     static func requireDecodableSilentVideo(at url: URL) async throws {
-        let asset = AVURLAsset(url: url)
+        try await requireDecodableSilentVideo(in: AVURLAsset(url: url))
+    }
+
+    static func requireDecodableSilentVideo(in asset: AVURLAsset) async throws {
         let track = try await verifiedVideoTrack(in: asset)
         let range = try await track.load(.timeRange)
         let duration = range.duration.seconds
@@ -125,7 +128,7 @@ enum PhoneRecordingFile {
         _ = try await generator.image(at: nearEnd)
     }
 
-    static func readableCopyIfNeeded(of url: URL) async throws -> URL? {
+    static func readableCopyIfNeeded(of url: URL, preview: ClipPreviewReader? = nil) async throws -> URL? {
         let prefix = try completePrefix(of: url)
         let temporary = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".mov")
         do {
@@ -136,7 +139,13 @@ enum PhoneRecordingFile {
                 defer { try? file.close() }
                 try file.truncate(atOffset: prefix)
             }
-            try await requireDecodableSilentVideo(at: prefix == nil ? url : temporary)
+            // Repaired movies change file identity during replacement. Never
+            // hand the temporary URL or the truncated original to the picker.
+            if prefix == nil, let preview {
+                try await preview.verifyOriginal(at: url)
+            } else {
+                try await requireDecodableSilentVideo(at: prefix == nil ? url : temporary)
+            }
             return prefix == nil ? nil : temporary
         } catch {
             if prefix != nil { try? FileManager.default.removeItem(at: temporary) }

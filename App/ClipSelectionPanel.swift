@@ -60,6 +60,7 @@ struct ClipSelectionPanel: View {
     let clip: TrainingClip
     let draft: ClipSelectionDraft
     let onQueued: () -> Void
+    private let preview: ClipPreviewReader?
 
     private struct Request: Equatable {
         let clipID: UUID
@@ -100,7 +101,9 @@ struct ClipSelectionPanel: View {
     @State private var automatic = false
     @State private var lookedAhead = false
 
-    init(clip: TrainingClip, draft: ClipSelectionDraft, onQueued: @escaping () -> Void) {
+    init(clip: TrainingClip, draft: ClipSelectionDraft, preview: ClipPreviewReader? = nil,
+         onQueued: @escaping () -> Void) {
+        self.preview = preview
         self.clip = clip
         self.draft = draft
         self.onQueued = onQueued
@@ -422,11 +425,20 @@ struct ClipSelectionPanel: View {
         still = nil
         usable = []
         warning = nil
-        let reader = ClipPreviewReader(url: store.clipURL(clip), station: clip.station)
+        let url = store.clipURL(clip)
+        let reader: ClipPreviewReader
+        if duration == 0, pending.time == 0, pending.attempt == 0, let preview,
+           preview.matches(url: url, station: clip.station) {
+            reader = preview
+            reader.mark("opening")
+        } else {
+            reader = ClipPreviewReader(url: url, station: clip.station)
+        }
         do {
             if duration > 0 { try await Task.sleep(for: .milliseconds(140)) }
             let length = try await reader.duration()
             guard !Task.isCancelled, pending == request else { return }
+            reader.mark("duration")
             duration = length
             guard draft.canOpen(duration: length) else { return }
             // Older stored selections can be closer to the end than modern sliders allow.
@@ -434,6 +446,7 @@ struct ClipSelectionPanel: View {
             if window.start > last { window.start = last; return }
             let image = try await reader.decode(at: pending.time)
             guard !Task.isCancelled, pending == request else { return }
+            reader.mark("firstFrame")
             still = image
             let frame = try await reader.identify(image)
             let valid = try await reader.usablePeople(in: frame)
@@ -448,6 +461,7 @@ struct ClipSelectionPanel: View {
             still = nil
             selection = match
             automatic = match != nil
+            reader.mark("selectionReady")
             // A tripod often catches an empty rack before the lifter walks in.
             // Only look ahead once. Never move a user-edited start or undo.
             if let lock, !lookedAhead, pending.time == 0, match == nil, last > 0,

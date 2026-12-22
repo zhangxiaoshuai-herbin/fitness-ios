@@ -1060,6 +1060,16 @@ final class TrainingFlowTests: XCTestCase {
         XCTAssertEqual(analyze.label, "是我，分析这组")
         XCTAssertFalse(app.buttons["capture.review"].exists)
         attachPreview("按训练照选人", in: app)
+        let next = app.buttons["capture.next"]
+        waitForVisibleAction(next)
+        next.tap()
+        waitForVisibleAction(save)
+        XCTAssertFalse(matched.exists)
+        save.tap()
+        XCTAssertTrue(matched.waitForExistence(timeout: 20))
+        XCTAssertEqual(person.value as? String, "已选中")
+        XCTAssertEqual(analyze.label, "是我，分析这组")
+        XCTAssertFalse(app.buttons["capture.review"].exists)
         if !person.isHittable { app.swipeUp() }
         waitForVisibleAction(person)
         person.tap()

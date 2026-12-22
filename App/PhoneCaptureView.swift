@@ -60,7 +60,7 @@ struct PhoneCaptureView: View {
 
     @ViewBuilder private var content: some View {
         if let receipt, receipt.reviewing, let clip = receipt.recording(in: store.clips) {
-            SavedCaptureView(clip: clip, next: { self.receipt?.continueCapturing() }, done: done)
+            SavedCaptureView(clip: clip, next: { self.receipt?.continueCapturing() }, done: done, preview: receipt.preview)
                 .id(clip.id)
         } else {
             capture
@@ -73,8 +73,12 @@ struct PhoneCaptureView: View {
             if let movie = CaptureReceipt.testMovie {
                 Button("用当前动作保存样片") {
                     guard let file = reserve() else { return }
-                    try? FileManager.default.copyItem(at: movie, to: file)
-                    Task { await finishRecording(file) { true } }
+                    Task {
+                        await Task.detached {
+                            try? FileManager.default.copyItem(at: movie, to: file)
+                        }.value
+                        await finishRecording(file) { true }
+                    }
                 }.accessibilityIdentifier("capture.fixture")
             }
             #endif
@@ -108,7 +112,11 @@ struct PhoneCaptureView: View {
                     .buttonStyle(ActionButton())
             } else {
                 ZStack {
-                    CameraPreview(session: camera.session)
+                    if camera.showsPreview {
+                        CameraPreview(session: camera.session)
+                    } else {
+                        Color.black
+                    }
                     Canvas { context, size in
                         var path = Path()
                         for line in station?.outline ?? PhoneFraming.corners {
@@ -120,7 +128,16 @@ struct PhoneCaptureView: View {
                         context.stroke(path, with: .color(.black.opacity(0.7)), style: StrokeStyle(lineWidth: 4, dash: [8,5]))
                         context.stroke(path, with: .color(Ink.accent), style: StrokeStyle(lineWidth: 2, dash: [8,5]))
                     }.allowsHitTesting(false)
-                    if camera.state == .preparing { ProgressView() }
+                    .opacity(camera.state == .saving ? 0 : 1)
+                    if camera.state == .saving {
+                        ProgressView("正在检查录像").accessibilityIdentifier("capture.verifying")
+                    } else if camera.state == .preparing {
+                        #if DEBUG && targetEnvironment(simulator)
+                        if CaptureReceipt.testMovie != nil { Text("模拟器取景示意") } else { ProgressView() }
+                        #else
+                        ProgressView()
+                        #endif
+                    }
                 }.aspectRatio(9.0/16, contentMode: .fit).background(.black)
                 if busy {
                     Button(camera.state == .saving ? "正在保存…" : "结束并保存录像") { voice.finish(); camera.stop() }
@@ -205,11 +222,13 @@ struct PhoneCaptureView: View {
     }
 
     private func finishRecording(_ file: URL, stopPreview: () -> Bool) async {
-        if let clip = await store.finishPhoneClip(at: file) {
+        let preview = ClipPreviewReader(url: file, station: exercise.station)
+        if let clip = await store.finishPhoneClip(at: file, preview: preview) {
             camera.message = "已存入本机录像"
+            preview.mark("saved")
             let offer = stopPreview()
             confirmed = false
-            receipt = CaptureReceipt(clip, offerSelection: offer, offerPlayback: offer)
+            receipt = CaptureReceipt(clip, offerSelection: offer, offerPlayback: offer, preview: preview)
         } else if store.pendingPhoneClips(for: nil).contains(where: { store.clipURL($0) == file }) {
             camera.message = "录像还没存好。请到本机录像里尝试恢复。"
         } else {

@@ -14,6 +14,7 @@ final class PhoneCamera: ObservableObject {
     @Published var message: String?
     private let driver = CameraSessionDriver()
     var session: AVCaptureSession { driver.session }
+    var showsPreview: Bool { state == .ready || state == .recording }
 
     private let motion = CMMotionManager()
     private var lifecycle = CameraLifecycle()
@@ -257,6 +258,15 @@ final class PhoneCamera: ObservableObject {
 private final class CameraSurface: UIView {
     override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
     var preview: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
+    private var oriented = false
+
+    func orientOnce() {
+        guard !oriented, let connection = preview.connection else { return }
+        if connection.isVideoRotationAngleSupported(90), connection.videoRotationAngle != 90 {
+            connection.videoRotationAngle = 90
+        }
+        oriented = true
+    }
 }
 
 struct CameraPreview: UIViewRepresentable {
@@ -268,8 +278,8 @@ struct CameraPreview: UIViewRepresentable {
         return surface
     }
     func updateUIView(_ view: UIView, context: Context) {
-        if let connection = (view as? CameraSurface)?.preview.connection, connection.isVideoRotationAngleSupported(90) {
-            connection.videoRotationAngle = 90
-        }
+        // Level and outline updates can arrive several times per second.
+        // Reconfiguring the camera connection for each UI refresh is unnecessary.
+        (view as? CameraSurface)?.orientOnce()
     }
 }

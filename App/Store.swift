@@ -410,13 +410,14 @@ final class FitnessStore: ObservableObject {
         return url
     }
 
-    func finishPhoneClip(at url: URL) async -> TrainingClip? {
+    func finishPhoneClip(at url: URL, preview: ClipPreviewReader? = nil) async -> TrainingClip? {
         guard let clip = data.pendingPhoneClips?.first(where: { clipURL($0) == url }) else {
             if canWrite { cleanUnusedClips() }
             return nil
         }
         guard busyPhoneClips.remove(clip.id) != nil else { return nil }
-        return await recoverPhoneClip(clip) ? clip : nil
+        let same = preview?.matches(url: url, station: clip.station) == true
+        return await recoverPhoneClip(clip, preview: same ? preview : nil) ? clip : nil
     }
 
     func recoverPendingPhoneClips() async {
@@ -427,6 +428,10 @@ final class FitnessStore: ObservableObject {
     }
 
     func recoverPhoneClip(_ clip: TrainingClip) async -> Bool {
+        await recoverPhoneClip(clip, preview: nil)
+    }
+
+    private func recoverPhoneClip(_ clip: TrainingClip, preview: ClipPreviewReader?) async -> Bool {
         guard data.pendingPhoneClips?.contains(clip) == true,
               busyPhoneClips.insert(clip.id).inserted else { return false }
         defer { busyPhoneClips.remove(clip.id) }
@@ -440,7 +445,7 @@ final class FitnessStore: ObservableObject {
             return false
         } catch { return false }
         do {
-            let repaired = try await PhoneRecordingFile.readableCopyIfNeeded(of: url)
+            let repaired = try await PhoneRecordingFile.readableCopyIfNeeded(of: url, preview: preview)
             defer { if let repaired { try? FileManager.default.removeItem(at: repaired) } }
             guard !Task.isCancelled, data.pendingPhoneClips?.contains(clip) == true else { return false }
             if let repaired { _ = try FileManager.default.replaceItemAt(url, withItemAt: repaired) }

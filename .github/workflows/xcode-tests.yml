@@ -7,7 +7,7 @@ on:
         description: 测试范围
         type: choice
         default: 全部
-        options: [全部, 原生录像, 录像提速, 语音跟踪, 训练照, iPhone, iPhone 语音, iPhone 训练照, iPhone 动作报告, iPhone 工位与取景, iPhone 工位, 发布包]
+        options: [全部, 原生录像, 录像提速, 语音跟踪, 训练照, iPhone, iPhone 语音, iPhone 连拍, iPhone 训练照, iPhone 动作报告, iPhone 工位与取景, iPhone 工位, 发布包]
       motion_runner:
         description: 原生录像测试机（默认 Apple 芯片，排队超时时可单独改用 Intel）
         type: choice
@@ -88,6 +88,18 @@ jobs:
               -only-testing:FitnessTests/ClipFileExportTests
               -only-testing:FitnessTests/PhoneRecordingRecoveryTests
               -only-testing:FitnessUITests/TrainingFlowTests/testTrainingPhotoSelectsMeUntilUnlockedWithoutSubmittingAnAnalysis
+            )
+          elif [[ "${{ inputs.suite == 'iPhone 连拍' }}" == "true" ]]; then
+            scope=(
+              -only-testing:FitnessTests/CameraLifecycleTests
+              -only-testing:FitnessTests/CameraRecordingGateTests
+              -only-testing:FitnessTests/SavedCaptureTests
+              -only-testing:FitnessTests/ClipPreviewReaderTests
+              -only-testing:FitnessTests/HeadphoneCoachTests
+              -only-testing:FitnessTests/TrainingPhotoLockTests
+              -only-testing:FitnessTests/PhoneRecordingRecoveryTests
+              -only-testing:FitnessUITests/TrainingFlowTests/testTrainingPhotoSelectsMeUntilUnlockedWithoutSubmittingAnAnalysis
+              -only-testing:FitnessUITests/TrainingFlowTests/testSavedPhoneSetsAndImportedMovieOpenSelectionWithoutCountingForMe
             )
           elif [[ "${{ inputs.suite == 'iPhone 语音' }}" == "true" ]]; then
             scope=(

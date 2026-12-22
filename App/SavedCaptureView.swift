@@ -14,13 +14,19 @@ struct CaptureReceipt {
     #endif
     let id: UUID
     private(set) var reviewing: Bool
+    private(set) var preview: ClipPreviewReader?
 
-    init(_ clip: TrainingClip, offerSelection: Bool = true, offerPlayback: Bool = false) {
+    init(_ clip: TrainingClip, offerSelection: Bool = true, offerPlayback: Bool = false,
+         preview: ClipPreviewReader? = nil) {
         id = clip.id
         reviewing = (offerSelection && clip.canOfferFirstAnalysis) || (offerPlayback && clip.station == ImportedExercise.other.station)
+        if reviewing && clip.canOfferFirstAnalysis { self.preview = preview }
     }
 
-    mutating func continueCapturing() { reviewing = false }
+    mutating func continueCapturing() {
+        preview = nil
+        reviewing = false
+    }
 
     func recording(in clips: [TrainingClip]) -> TrainingClip? {
         clips.first { $0.id == id }
@@ -41,6 +47,7 @@ struct SavedCaptureView: View {
     let clip: TrainingClip
     let next: () -> Void
     let done: () -> Void
+    var preview: ClipPreviewReader? = nil
     @State private var submitted = false
     @State private var checking = false
 
@@ -75,7 +82,7 @@ struct SavedCaptureView: View {
                 SavedMoviePreview(clip: clip, url: store.clipURL(clip))
                     .id(clip.id)
             } else if selecting {
-                ClipSelectionPanel(clip: clip, draft: ClipSelectionDraft()) {
+                ClipSelectionPanel(clip: clip, draft: ClipSelectionDraft(), preview: preview) {
                     submitted = true
                 }
             } else {

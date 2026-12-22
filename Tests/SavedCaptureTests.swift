@@ -2,6 +2,47 @@ import XCTest
 @testable import Fitness
 
 final class SavedCaptureTests: XCTestCase {
+    @MainActor
+    func testEachPickerUsesItsOwnVerifiedOriginalOrTheNewlyRepairedMovie() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = FitnessStore(stateURL: folder.appending(path: "state.json"))
+        let station = GymStation.rack.rawValue
+        func reserve(_ name: String, _ ext: String) throws -> URL {
+            let file = try XCTUnwrap(store.reservePhoneClip(station: station, workoutID: nil))
+            let source = try XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: ext))
+            try FileManager.default.copyItem(at: source, to: file)
+            return file
+        }
+        let first = try reserve("squat-observed", "mp4")
+        let reader = ClipPreviewReader(url: first, station: station)
+        let saved = await store.finishPhoneClip(at: first, preview: reader)
+        let clip = try XCTUnwrap(saved)
+        let verified = await reader.verifiedOriginal
+        XCTAssertTrue(verified)
+        var page = CaptureReceipt(clip, preview: reader)
+        XCTAssertTrue(page.preview === reader)
+        let still = try await reader.decode(at: 0)
+        XCTAssertTrue(still.people.isEmpty)
+        page.continueCapturing()
+        XCTAssertNil(page.preview)
+
+        let second = try reserve("phone-interrupted", "mov")
+        XCTAssertFalse(reader.matches(url: second, station: station))
+        XCTAssertFalse(reader.matches(url: first, station: GymStation.pushup.rawValue))
+        let prefix = try XCTUnwrap(PhoneRecordingFile.completePrefix(of: second))
+        let repairedReader = ClipPreviewReader(url: second, station: station)
+        let savedAgain = await store.finishPhoneClip(at: second, preview: repairedReader)
+        XCTAssertNotNil(savedAgain)
+        let openedOriginal = await repairedReader.verifiedOriginal
+        XCTAssertFalse(openedOriginal)
+        XCTAssertEqual(UInt64(try Data(contentsOf: second).count), prefix)
+        let repaired = try await repairedReader.decode(at: 0)
+        XCTAssertTrue(repaired.people.isEmpty)
+        XCTAssertEqual(store.clips.count, 2)
+        XCTAssertTrue(store.clips.allSatisfy { $0.pendingAnalysis == nil && $0.review == nil })
+    }
+
     func testExplicitSaveOnlyOffersSupportedUnreviewedClips() {
         for source in CaptureSource.allCases {
             for station in GymStation.allCases {

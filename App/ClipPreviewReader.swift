@@ -56,6 +56,35 @@ actor ClipPreviewReader {
         self.station = station
     }
 
+    #if DEBUG && targetEnvironment(simulator)
+    private let createdAt = ProcessInfo.processInfo.systemUptime
+    #endif
+
+    nonisolated func mark(_ step: StaticString) {
+        #if DEBUG && targetEnvironment(simulator)
+        guard ProcessInfo.processInfo.environment["FITNESS_UI_TEST_CAPTURE_SAVE"] == "1" else { return }
+        let ms = Int((ProcessInfo.processInfo.systemUptime - createdAt) * 1000)
+        print("FITNESS_PICKER \(step) elapsed_ms=\(ms)")
+        #endif
+    }
+
+    nonisolated func matches(url: URL, station: String) -> Bool {
+        self.url == url && self.station == station
+    }
+
+    #if os(iOS)
+    // A single actor owns this movie from the final decode check until the
+    // picker closes. Never transfer an AVURLAsset to the main actor.
+    private(set) var verifiedOriginal = false
+
+    func verifyOriginal(at file: URL) async throws {
+        guard file == url else { throw CocoaError(.fileReadInvalidFileName) }
+        try await PhoneRecordingFile.requireDecodableSilentVideo(in: asset)
+        verifiedOriginal = true
+        mark("verified")
+    }
+    #endif
+
     func duration() async throws -> Double {
         try Task.checkCancellation()
         let length = try await asset.load(.duration).seconds

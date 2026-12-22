@@ -158,7 +158,8 @@ private struct TrainingPhotoCamera: View {
             }
         } else {
             ZStack {
-                CameraPreview(session: camera.session)
+                if camera.showsPreview { CameraPreview(session: camera.session) }
+                else { Color.black }
                 if remaining > 0 {
                     Text("\(remaining)").font(.system(size: 70, weight: .bold, design: .rounded))
                         .monospacedDigit().foregroundStyle(Ink.accent)
