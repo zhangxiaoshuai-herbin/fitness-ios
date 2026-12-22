@@ -15,16 +15,16 @@ function reflectedView(image,withColors=false){
   }
   finally{flipped.close();}
 }
-// After a verified single-person scale check, one more upright sample
-// may require a second opinion. Both the original and its reflection
-// must be solo and agree on the original stance and the selected outfit.
-function followingSolo(data){
-  return prior?.checkedAt!=null && prior.run<2 &&
-    prior.token===data.coach?.token && prior.kind==='squat' && data.coach?.kind==='squat' &&
-    data.clock>prior.at && data.clock-prior.at<=.21 && data.clock-prior.checkedAt<=.30;
+// Require three observations from this same squat before any recheck.
+// A verified correction permits at most one more within 300 ms. It
+// cannot extend its own window, even if the next frame is also scaled.
+function canRecheck(data){
+  return data.allowRetry && prior && prior.kind==='squat' && data.coach?.kind==='squat' &&
+    prior.token===data.coach.token && data.clock>prior.at && data.clock-prior.at<=.21 &&
+    (prior.run>=3 || (prior.checkedAt!=null && data.clock-prior.checkedAt<=.30));
 }
 function verifyReturn(data,poses,people,flipped,pixels){
-  if(!data.allowRetry || !followingSolo(data) || poses.length!==1 || flipped.length!==1)return;
+  if(!canRecheck(data) || poses.length!==1 || flipped.length!==1)return;
   const {width:w,height:h}=pixels;
   const pose=ReviewTracking.unflip(flipped[0]);
   const [person]=OutfitMatcher.people(pixels,[pose]);
@@ -39,12 +39,9 @@ function planted(pose,poses,w,h){
     p?.visibility>=.65 && (p.presence??1)>=.65 &&
     Math.hypot((p.x-pose[i].x)*w,(p.y-pose[i].y)*h)<.055*Math.min(w,h)));
 }
-function verifySquat(image,data,people,poses,pixels,mirror){
+function verifySquat(image,data,people,poses,pixels,mirror,review){
   const {width:w,height:h}=image;
-  if(!data.allowRetry || !prior || data.coach?.kind!=='squat' ||
-      prior.token!==data.coach.token || prior.kind!=='squat' ||
-      (prior.run<3 && !(followingSolo(data) && poses.length===1)) || !(data.clock>prior.at && data.clock-prior.at<=.21) ||
-      poses.length<1 || poses.length>2)return;
+  if(!canRecheck(data) || poses.length<1 || poses.length>2)return;
   const views=poses.map((pose,i)=>({pose,body:ReviewTracking.body(pose,people[i],w,h)}));
   if(views.some(v=>!v.body?.shirt))return;
   // Recheck this exact picture only. Never switch to a different
@@ -80,7 +77,13 @@ function verifySquat(image,data,people,poses,pixels,mirror){
     }
     if(found.length!==1)return;
     const pose=found[0],people2=OutfitMatcher.people(pixels,found);
-    if(OutfitMatcher.match(data.check,people2)!==0)return;
+    if(OutfitMatcher.match(data.check,people2)!==0){
+      // A low-contrast outfit can fail the scaled view at lockout.
+      // Only a solo, spatially consistent view allows a mirror check.
+      review.solo=poses.length===1 && ReviewTracking.agrees([poses[0],pose],pose,w,h,
+        views[0].body,ReviewTracking.body(pose,people2[0],w,h)) && planted(pose,poses,w,h);
+      return;
+    }
     const body=ReviewTracking.body(pose,people2[0],w,h);
     if(!body?.shirt || !ReviewTracking.sameSide(poses[0],pose,w,h,body.span))return;
     if(poses.length===2){
@@ -139,18 +142,19 @@ self.onmessage = async ({data,ports}) => {
       let match=OutfitMatcher.match(data.check,people),points=landmarks;
       let secondary;
       const mirror=()=>secondary??=reflectedView(image,true);
-      let verified=match==null && verifySquat(image,data,people,landmarks,pixels,mirror);
+      const review={solo:false};
+      let verified=match==null && verifySquat(image,data,people,landmarks,pixels,mirror,review);
       if(verified){people=[verified.person];points=[verified.pose];match=0;}
       let retry=null;
       if(!reflected && data.allowRetry && match==null){
         const evidence=OutfitMatcher.reconsider(data.check,people,landmarks,image.width/image.height);
         if(evidence && !evidence.flip)retry=evidence.box;
-        if(evidence && (evidence.flip || followingSolo(data)) && typeof surface.transferToImageBitmap==='function'){
+        if(evidence && (evidence.flip || review.solo) && typeof surface.transferToImageBitmap==='function'){
           // Recheck the same pixels mirrored. Do not choose either original
           // skeleton just because the two boxes overlap.
           const flipped=mirror();
           if(OutfitMatcher.verifyFlip(data.check,flipped.people,evidence.box)){
-            verified=verifyReturn(data,landmarks,people,flipped.poses,pixels);
+            verified=review.solo && verifyReturn(data,landmarks,people,flipped.poses,pixels);
             if(verified){people=[verified.person];points=[verified.pose];match=0;retry=null;}
             else retry=evidence.box;
           }
@@ -159,7 +163,7 @@ self.onmessage = async ({data,ports}) => {
       let coach=null;
       if(data.coach && match===0 && people.length===1 && points.length===1 && !retry){
         prior={kind:data.coach.kind,
-          checkedAt:verified ? (landmarks.length===1 && prior.run>=3 ? data.clock : null)
+          checkedAt:verified ? (prior.run>=3 ? data.clock : null)
             : connected && prior.run===0 ? prior.checkedAt : null,
           bent:data.coach.kind==='squat' && ReviewTracking.facingLeft(points[0],image.width,image.height),
           pose:{27:points[0][27],28:points[0][28]},
