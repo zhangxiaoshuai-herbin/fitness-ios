@@ -22,7 +22,11 @@ final class SideViewFeedbackTests: XCTestCase {
     }
 
     private func squat(_ rise: Double, _ up: Double, foot: Double = 440) -> PosePerson {
-        pose(CGPoint(x: 200, y: 200 - rise), CGPoint(x: 300, y: 300 - up), CGPoint(x: 260, y: foot))
+        // Hold torso length fixed as the trunk rotates forward.
+        let vertical = 100 - up + rise
+        let horizontal = sqrt(20_000 - vertical * vertical)
+        return pose(CGPoint(x: 300 - horizontal, y: 200 - rise), CGPoint(x: 300, y: 300 - up),
+                    CGPoint(x: 260, y: foot))
     }
 
     private func push(_ offset: Double, mirror: Bool = false, quality: Float = 0.98, width: Double = 4) -> PosePerson {
@@ -69,14 +73,15 @@ final class SideViewFeedbackTests: XCTestCase {
     }
 
     func testNoCueAfterInterruptionOrAcrossRepBoundary() {
-        var motion = review
         let frames = track([push(42), push(42)], pushup: true)
-        motion.interrupted = true
-        XCTAssertNil(frames.firstCue(in: motion))
-        motion.interrupted = false
-        motion.cycles?[0].end = 1.125
-        motion.completions = [1.125]
-        XCTAssertNil(frames.firstCue(in: motion))
+        let stopped = MotionReview(start: 0, end: 2, completions: review.completions, visibleSamples: 17,
+                                   samples: 17, interrupted: true, cycles: review.cycles)
+        XCTAssertNil(frames.firstCue(in: stopped))
+        var cycles = review.cycles
+        cycles?[0].end = 1.125
+        let shortened = MotionReview(start: 0, end: 2, completions: [1.125], visibleSamples: 17,
+                                      samples: 17, interrupted: false, cycles: cycles)
+        XCTAssertNil(frames.firstCue(in: shortened))
     }
 
     func testLegacyReviewAndNewReviewRoundTripWithoutProfiles() throws {

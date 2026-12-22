@@ -37,7 +37,7 @@ final class WorkoutVideoReportTests: XCTestCase {
         clip.review?.requestedEnd = 7
         XCTAssertNil(RepCoaching(item: reportItem(clip)))
         clip.review?.requestedEnd = nil
-        clip.review?.interrupted = true
+        clip.review?.stopReason = .uncertainMatch
         XCTAssertNil(RepCoaching(item: reportItem(clip)))
     }
 
@@ -59,9 +59,9 @@ final class WorkoutVideoReportTests: XCTestCase {
 
     func testCoachMayCompareDurationButNeverInventAPostureIssue() {
         var clip = TrainingClip(station: GymStation.airSquat.rawValue, review: twoRepetitions())
-        clip.review?.cycles?[1].bendFrame = nil
-        XCTAssertTrue(RepCoaching(item: reportItem(clip))?.observation.contains("慢了") == true)
         clip.review?.cycles?[0].bendFrame = nil
+        XCTAssertTrue(RepCoaching(item: reportItem(clip))?.observation.contains("慢了") == true)
+        clip.review?.cycles?[1].bendFrame = nil
         XCTAssertNil(RepCoaching(item: reportItem(clip)))
     }
 
