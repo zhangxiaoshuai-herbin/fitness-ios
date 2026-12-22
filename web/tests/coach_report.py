@@ -59,6 +59,9 @@ def check(browser, origin, movement, issue, text, width):
     expect(q(".motion-summary")).to_be_visible()
     p.reload()
     expect(q(".coach-found")).to_contain_text(text)
+    def prior_cue():
+        return p.evaluate("name=>CoachVoice.reminder(name, JSON.parse(localStorage.getItem(storageKey)).logs)",movement)
+    assert prior_cue()==issue
     assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
     jump()
     q("dialog [name=reps]").fill("4")
@@ -66,6 +69,7 @@ def check(browser, origin, movement, issue, text, width):
     expect(q("dialog[open]")).to_have_count(0)
     expect(q(".clip-linked")).to_contain_text("4 次")
     expect(q(".coach-found")).to_have_count(0)
+    assert prior_cue() is None
     assert not errors, errors
     print("PASS", movement, issue, width, "jump, persist, invalidate")
     p.close()
