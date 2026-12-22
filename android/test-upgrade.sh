@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Only run on a fresh disposable emulator. No uninstall, clear or backup/restore.
+set -euo pipefail
+[[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
+mkdir -p upgrade-results
+pkg=cn.fitcalendar.training.trial
+legacy=cn.fitcalendar.training
+if adb shell pm list packages | tr -d '\r' | grep -Fx -e "package:$pkg" -e "package:$legacy"; then
+  echo "Expected a clean emulator"; exit 1
+fi
+adb shell wm size 720x1560
+adb shell wm density 280
+adb shell cmd connectivity airplane-mode enable
+adb shell svc wifi disable
+adb shell svc data disable
+adb install check/legacy.apk
+adb install check/baseline.apk
+adb install check/test.apk
+adb logcat -c
+adb logcat -s TestRunner chromium AndroidRuntime >upgrade-results/log.txt &
+logger=$!
+trap 'kill "$logger" || true; tail -55 upgrade-results/log.txt; adb exec-out screencap -p >upgrade-results/end.png' EXIT
+function version_code() {
+  adb shell dumpsys package "$1" | sed -n 's/^ *versionCode=\([0-9]*\).*/\1/p' | sed -n '1p'
+}
+function run_test() {
+  adb shell am instrument -w -e class "cn.fitcalendar.training.OfflineTrainingTest#$1" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "upgrade-results/$1.txt"
+  grep -Fq 'OK (1 test)' "upgrade-results/$1.txt"
+}
+function report_digest() {
+  sed -n "s/.*$1 upgrade report //p" upgrade-results/log.txt | tail -1 | tr -d '\r'
+}
+legacy_path="$(adb shell pm path "$legacy")"
+[[ "$legacy_path" == package:* ]]
+before="$(version_code "$pkg")"
+run_test saveBeforeUpgrade
+adb shell am force-stop "$pkg"
+adb install -r check/current.apk
+after="$(version_code "$pkg")"
+[[ "$after" -gt "$before" && "$legacy_path" == "$(adb shell pm path "$legacy")" ]]
+run_test readAfterUpgrade
+first="$(report_digest Before)"
+last="$(report_digest After)"
+[[ -n "$first" && "$first" == "$last" ]]
+echo "Trial $before -> $after preserved full report $last; legacy still installed" | tee upgrade-results/verified.txt

@@ -266,6 +266,83 @@ public class OfflineTrainingTest {
         assertEquals(result,"true",js("voiceCheck.ok"));
     }
 
+    // Both methods run against isolated test installations on a disposable emulator.
+    // Run them in separate processes with adb install -r between the two.
+    private void checkTrialVersion(boolean fixture) throws Exception {
+        android.content.Context context=test.getTargetContext();
+        String pkg=context.getPackageName();
+        assertEquals("cn.fitcalendar.training.trial",pkg);
+        assertEquals("健身日历内测",context.getApplicationInfo().loadLabel(context.getPackageManager()).toString());
+        assertEquals(0,context.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE);
+        android.content.pm.PackageInfo info=context.getPackageManager().getPackageInfo(pkg,0);
+        assertEquals(fixture,"upgrade-fixture".equals(info.versionName));
+        android.util.Log.i("TestRunner","Upgrade check "+pkg+" "+info.versionName);
+    }
+
+    @Test public void saveBeforeUpgrade() throws Exception {
+        checkTrialVersion(true);
+        openPage();
+        assertEquals("0",js("data.logs.length"));
+        assertEquals("true",js("persist({...data,plan:['腿部训练','休息','上肢训练','休息','全身力量','休息','休息']})"));
+        js("localStorage.setItem('fitness-eaten-meal-v1/2026-01-12/1','鸡肉饭');"
+            +"FitnessWorkout.start('自由训练','徒手深蹲')");
+        waitFor("document.querySelector('#workout-camera')",12);
+        loadMovie("squat-observed");
+        js("FitnessClips.save(movie,FitnessWorkout.id(),'徒手深蹲','mp4',true)"
+            +".then(()=>window.dispatchEvent(new Event('fitness-clip-ready'))).catch(e=>window.testError=e.message)");
+        tap("#workout-video-only");
+        String analyze="Array.from(document.querySelectorAll('#workout-clip button')).find(e=>e.textContent.trim()==='分析动作')";
+        waitFor(analyze,20);
+        js(analyze+".click()");
+        waitFor("document.querySelector('#count-confirm') && !document.querySelector('#count-confirm').disabled",45);
+        tap("#count-confirm");
+        waitFor("document.querySelector('#count-apply')?.textContent==='采用 3 次'",225);
+        tap("#count-apply");
+        String apply="Array.from(document.querySelectorAll('button')).find(e=>e.textContent.trim()==='保存并计入训练')";
+        waitFor(apply,10);
+        js(apply+".click()");
+        waitFor("document.querySelector('.motion-summary') && data.logs[0]?.total===3",20);
+        // Save independent expectations on the test side, not in localStorage or the app database.
+        String entry=js("JSON.stringify(data.logs[0])");
+        assertTrue(entry.contains("motionReview") && entry.contains("returnMarksMs"));
+        android.util.Log.i("TestRunner","Before upgrade report "+digest(entry));
+        js("document.querySelector('.motion-summary').scrollIntoView({block:'center'})");
+        screenshot("beforeUpgrade");
+        SystemClock.sleep(1800);
+    }
+
+    private String digest(String text) throws Exception {
+        byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest(text.getBytes("UTF-8"));
+        return Base64.encodeToString(hash,Base64.NO_WRAP);
+    }
+
+    @Test public void readAfterUpgrade() throws Exception {
+        checkTrialVersion(false);
+        openPage();
+        assertEquals("true",js("JSON.stringify(data.plan)===JSON.stringify(['腿部训练','休息','上肢训练','休息','全身力量','休息','休息'])"));
+        assertEquals("\"鸡肉饭\"",js("localStorage.getItem('fitness-eaten-meal-v1/2026-01-12/1')"));
+        assertEquals("true",js("data.logs.length===1 && data.logs[0].total===3 && data.logs[0].entries.some("
+            +"e=>e.videoClipID && e.motionReview && e.returnMarksMs?.length===3)"));
+        android.util.Log.i("TestRunner","After upgrade report "+digest(js("JSON.stringify(data.logs[0])")));
+        js("FitnessWorkout.showResult(data.logs[0])");
+        waitFor("document.querySelector('.motion-summary')",25);
+        loadMovie("squat-observed");
+        // Read the actual linked IndexedDB blob, compare all its bytes, then decode it in the report.
+        js("window.kept=false;const dbRequest=indexedDB.open('fitness-training-videos',1);"
+            +"dbRequest.onsuccess=()=>{const db=dbRequest.result;const log=data.logs[0];"
+            +"const q=db.transaction('clips').objectStore('clips').get(log.entries.find(e=>e.videoClipID).videoClipID);"
+            +"q.onsuccess=async()=>{const r=q.result;db.close();if(!r || r.owner!==log.id)return;"
+            +"const a=new Uint8Array(await r.blob.arrayBuffer()),b=new Uint8Array(await movie.arrayBuffer());"
+            +"window.kept=a.length>0 && a.length===b.length && a.every((x,i)=>x===b[i]);}}");
+        waitFor("window.kept",20);
+        tap(".motion-summary button");
+        waitFor("document.querySelector('dialog video')?.readyState>=2",25);
+        js("document.querySelector('dialog video').currentTime=3.5");
+        waitFor("((v)=>v.readyState>=2 && !v.seeking && Math.abs(v.currentTime-3.5)<.05 && v.videoWidth>0)(document.querySelector('dialog video'))",15);
+        screenshot("afterUpgrade");
+        android.util.Log.i("TestRunner","Upgrade preserved plan, meal, linked report, video bytes and playback");
+    }
+
     @Test public void offlineReport() throws Exception {
         openPage();
         js("window.cover=new Image();cover.src='hero-life.webp'");

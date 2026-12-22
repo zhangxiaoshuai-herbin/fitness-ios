@@ -2,15 +2,23 @@ plugins {
     id 'com.android.application' version '8.11.1'
 }
 
+// Opt-in side-by-side builds. Keep the store app ID and signing separate.
+def trialChannel = providers.gradleProperty("trialChannel").orNull == "true"
+def upgradeFixture = providers.gradleProperty("upgradeFixture").orNull == "true"
+if (upgradeFixture && !trialChannel) throw new GradleException("Upgrade fixtures require the trial channel")
+def currentCode = 94
+
 android {
     namespace 'cn.fitcalendar.training'
     compileSdk 36
+    if (trialChannel) testBuildType 'release'
     defaultConfig {
-        applicationId 'cn.fitcalendar.training'
+        applicationId (trialChannel ? 'cn.fitcalendar.training.trial' : 'cn.fitcalendar.training')
+        manifestPlaceholders = [calendarLabel: (trialChannel ? '健身日历内测' : '健身日历')]
         minSdk 26
         targetSdk 36
-        versionCode 93
-        versionName '0.93.0'
+        versionCode (upgradeFixture ? currentCode - 1 : currentCode)
+        versionName (upgradeFixture ? "upgrade-fixture" : "0.${currentCode}.0")
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     compileOptions {

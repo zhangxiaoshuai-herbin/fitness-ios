@@ -1,0 +1,101 @@
+name: 安卓内测版覆盖安装
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/android-trial-v94]
+    paths: ['android/**', '.github/workflows/trial-upgrade.yml']
+permissions:
+  contents: read
+concurrency:
+  group: trial-upgrade-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+          cache-read-only: false
+      - name: 构建隔离的内测版和低版本号测试包
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test web/tests/*.js android/tests/*.test.cjs
+          mkdir -p artifacts/check artifacts/trial
+          gradle -p android :app:assembleDebug :app:assembleDebugAndroidTest
+          cp android/app/build/outputs/apk/debug/app-debug.apk artifacts/check/legacy.apk
+          gradle -p android -PtrialChannel=true -PupgradeFixture=true :app:assembleRelease
+          cp android/app/build/outputs/apk/release/app-release-unsigned.apk artifacts/check/baseline.apk
+          gradle -p android -PtrialChannel=true :app:assembleRelease :app:assembleReleaseAndroidTest
+          cp android/app/build/outputs/apk/release/app-release-unsigned.apk artifacts/trial/app-trial-unsigned.apk
+          cp android/app/build/outputs/apk/androidTest/release/*.apk artifacts/check/test.apk
+          python3 android/verify_package.py artifacts/{trial/app-trial-unsigned,check/baseline,check/legacy}.apk
+          SDK="$ANDROID_HOME/build-tools/36.0.0"
+          for file in artifacts/{trial,check}/*.apk; do
+            "$SDK/aapt" dump badging "$file" | sed -n '1p'
+          done
+          # A throwaway emulator-only key. No persistent signing material on GitHub.
+          keytool -genkeypair -storepass android -keypass android -keyalg RSA -keysize 2048 -alias emulator -dname CN=Emulator -validity 2 -keystore "$RUNNER_TEMP/test.jks"
+          cp artifacts/trial/app-trial-unsigned.apk artifacts/check/current.apk
+          for pkg in baseline current test; do
+            "$SDK/apksigner" sign --ks "$RUNNER_TEMP/test.jks" --ks-pass pass:android --v4-signing-enabled false "artifacts/check/$pkg.apk"
+            "$SDK/apksigner" verify --verbose "artifacts/check/$pkg.apk"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Trial-Unsigned
+          path: artifacts/trial
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Trial-Verification
+          path: artifacts/check
+          if-no-files-found: error
+          retention-days: 1
+
+  upgrade:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: android/test-upgrade.sh
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Trial-Verification
+          path: check
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 5120M
+          cores: 2
+          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -noaudio -no-boot-anim -no-snapshot -camera-back emulated
+          disable-animations: true
+          script: bash android/test-upgrade.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Trial-Upgrade-Result
+          path: upgrade-results
+          retention-days: 14
