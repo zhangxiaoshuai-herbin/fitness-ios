@@ -50,9 +50,9 @@ globalThis.RepCycles = (() => {
   // Independent left/right state. Never join a descent on one side to an
   // extension on the other. A single low point or a lone straight frame is
   // insufficient to establish a complete repetition.
-  function limb() {
-    let prev = null, top = null, dip = null, peak = null, lowering = false;
-    const log = {cycles:[], visible:0, score:0, missing:[], bends:[], uncertain:false};
+  function limb(anchor=null) {
+    let prev = anchor, top = anchor, dip = null, peak = null, lowering = false;
+    const log = {cycles:[], visible:anchor?1:0, score:anchor?.score??0, missing:[], bends:[], uncertain:false};
     function reset() {
       if (dip || lowering) log.uncertain = true;
       lowering = false;
@@ -104,7 +104,15 @@ globalThis.RepCycles = (() => {
       }
       prev = now;
     }
-    return {add, reset, read:() => ({...log, uncertain:log.uncertain || lowering || !!dip,
+    // An already confirmed return can also be the next starting
+    // position. Carry scalar measurements only, never the previous cue.
+    function extension(){
+      if(!prev)return null;
+      if(prev!==top)return false;
+      const {time,angle,reach,length,score}=top;
+      return {time,angle,reach,length,score};
+    }
+    return {add, reset, extension, read:() => ({...log, uncertain:log.uncertain || lowering || !!dip,
       pending:dip?.supported ? dip.bottom : null})};
   }
 
@@ -230,7 +238,14 @@ globalThis.RepCycles = (() => {
       last=time;
       return true;
     }
-    return {add, finish, hold};
+    function restartAtTop(){
+      const anchors=sides.map(s=>s.extension());
+      if(anchors.includes(false) || !anchors.some(Boolean))return false;
+      for(const [i,anchor] of anchors.entries())sides[i]=limb(anchor);
+      samples.clear();count=1;gap=false;
+      return true;
+    }
+    return {add, finish, hold, restartAtTop};
   }
   // Short-lived live analysis. Discard an interrupted cycle entirely.
   // The saved report always runs its own independent full-video analysis.
@@ -246,10 +261,17 @@ globalThis.RepCycles = (() => {
       last=time;
       if(!track.add(time,points,w,h)){reset();return null;}
       const result=track.finish(true);
-      if(!result.cycles.length)return null;
+      if(!result.cycles.length){
+        // A long setup must not put the timeout in the middle of a rep.
+        // Keep the hard 12 s limit if we cannot confirm a fresh start.
+        if(time-start>=5 && track.restartAtTop())start=time;
+        return null;
+      }
       const cycle=result.cycles[0];
-      reset();
-      return !result.partial && time-cycle.end/1000<=.32 ? {token,complete:true,issue:cycle.issue||null} : null;
+      if(result.partial || time-cycle.end/1000>.32){reset();return null;}
+      if(track.restartAtTop())start=time;
+      else reset();
+      return {token,complete:true,issue:cycle.issue||null};
     }
     return {observe,reset};
   }

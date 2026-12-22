@@ -118,7 +118,28 @@ async function camera(owner='one') {
     sync(true);
     return recorder;
   }
-  return {frame,worker,verify:el('photo-verify'),ui,video,record};
+  // Separate the camera clock from the worker reply. This lets a timer
+  // actually fire during inference, which frame() above does not simulate.
+  async function advance(ms){
+    const end=now+ms;
+    for(;;){
+      const t=[...timers].sort((a,b)=>a.at-b.at)[0];
+      if(!t || t.at>end)break;
+      video.currentTime+=(t.at-now)/1000;now=t.at;
+      timers.delete(t);await t.fn();
+    }
+    video.currentTime+=(end-now)/1000;now=end;
+    await new Promise(resolve=>setImmediate(resolve));
+  }
+  function coach(){
+    const events=[];
+    let token=1;
+    ctx.window.CoachVoice={query:()=>token && {token,kind:'squat'},feedback:(event,locked)=>events.push({event,locked})};
+    const sent=[];
+    worker.postMessage=data=>{sent.push(data);worker.last=data;};
+    return {events,sent,change:value=>{token=value;}};
+  }
+  return {frame,worker,verify:el('photo-verify'),ui,video,record,advance,coach,sync};
 }
 
 test('hide immediately, then require two new nearby strict single-person frames', async () => {
@@ -230,5 +251,56 @@ test('a slow preview spanning start requires both that exact match and a separat
       assert.deepEqual({...hint.subjectHint},person(.507).box);
       assert.ok(hint.subjectHintMs>0);
     }else assert.equal(hint,null,scenario);
+  }
+});
+
+test('a busy coach keeps one real camera timestamp without overlapping worker jobs',async()=>{
+  const {coach,advance,record,worker}=await camera();
+  const {events,sent}=coach();
+  record();
+  await advance(65);
+  assert.equal(sent.length,1);
+  await advance(250);
+  assert.equal(sent.length,1);
+  worker.onmessage({data:clear});
+  await advance(0);
+  assert.equal(events.length,1);
+  assert.equal(events[0].locked,true);
+  assert.equal(sent.length,2);
+  assert.ok(Math.abs(sent[1].clock-sent[0].clock-.145)<1e-6);
+  assert.equal(sent[1].coach.token,1);
+  await advance(75);
+  worker.onmessage({data:clear});
+  await advance(0);
+  assert.equal(sent.length,3);
+  assert.ok(Math.abs(sent[2].clock-sent[1].clock-.145)<1e-6);
+  await advance(40);
+  worker.onmessage({data:clear});
+  await advance(20);
+  assert.equal(sent.length,3);
+  await advance(45);
+  assert.equal(sent.length,4);
+  for(let i=1;i<sent.length;i++)assert.ok(sent[i].clock-sent[i-1].clock<=.21);
+});
+
+test('a buffered frame never survives loss, another set, shutdown, or a stale result',async()=>{
+  for(const why of ['unclear','two','far','late','off','new','stop','resize','paused','hidden','release']){
+    const {coach,advance,worker,video,record,sync,ui}=await camera();
+    const {sent,change}=coach();
+    record();
+    await advance(65);
+    await advance(why==='late'?350:250);
+    if(why==='off')change(null);
+    if(why==='new')change(2);
+    if(why==='stop')sync(false);
+    if(why==='resize')video.videoWidth=640;
+    if(why==='paused')video.paused=true;
+    if(why==='hidden')video.isConnected=false;
+    if(why==='release')ui.release();
+    const data=why==='unclear'?doubt:why==='two'?{...clear,count:2}:
+      why==='far'?{match:person(.79).box,count:1}:clear;
+    worker.onmessage({data});
+    await advance(0);
+    assert.equal(sent.length,1,why);
   }
 });

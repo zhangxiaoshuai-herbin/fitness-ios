@@ -316,3 +316,33 @@ test('squat cue follows a full return, not the first sign of a hip rise',()=>{
   });
   assert.deepEqual(events,[[8,{token:6,complete:true,issue:'hipsFirst'}]]);
 });
+
+for(const kind of ['squat','pushup']){
+  function liveReturns(angles,interrupt){
+    const coach=RepCycles.live(),events=[];
+    angles.forEach((angle,i)=>{
+      const change=i>=rep.length;
+      const token=change && interrupt==='set'?5:4;
+      const time=i/8+(change && interrupt==='gap'?.24:0);
+      const result=coach.observe({kind,token},time,
+        change && interrupt==='loss' && i===rep.length?null:pose(kind,angle),720,406);
+      if(result)events.push([i,result.token,result.issue]);
+    });
+    return events;
+  }
+  test(kind+' uses a confirmed extension to start the next uninterrupted repetition',()=>{
+    const backToBack=[...rep,...rep.slice(2),...rep.slice(2)];
+    assert.deepEqual(liveReturns(backToBack),[[8,4,null],[15,4,null],[22,4,null]]);
+    for(const interruption of ['loss','set','gap']){
+      assert.deepEqual(liveReturns(backToBack.slice(0,16),interruption),[[8,4,null]]);
+    }
+    assert.deepEqual(liveReturns([...rep,...standing,...standing]),[[8,4,null]]);
+    assert.deepEqual(liveReturns(rep.slice(2)),[]);
+  });
+  test(kind+' does not truncate a full rep across the old twelve-second timeout',()=>{
+    for(const frames of [92,93,94,95,96,97,188,189,190,191,192]){
+      const sequence=[...Array(frames).fill(170),...rep];
+      assert.deepEqual(liveReturns(sequence),[[frames+8,4,null]],String(frames));
+    }
+  });
+}

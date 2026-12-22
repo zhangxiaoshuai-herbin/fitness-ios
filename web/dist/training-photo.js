@@ -35,9 +35,41 @@ const TrainingPhoto = (() => {
     const verify=el('photo-verify');
     let followed=false, confirmAgain=false, pendingStamp=-Infinity;
     let retry=null,lastSample=-Infinity,lastCount=0,opening=null;
+    let reserveTimer,spare;
     const busy=()=>['loading','counting','reading','confirm'].includes(mode);
     const status=text=>{if(hint.textContent!==text) hint.textContent=text;};
+    // Keep a single local frame only while the previous inference is busy.
+    // Never queue worker messages or assign an invented capture time.
+    function discardSpare(){
+      clearTimeout(reserveTimer);
+      if(spare){spare.canvas.width=spare.canvas.height=0;spare=null;}
+    }
+    function capture(){
+      const w=video.videoWidth,h=video.videoHeight,scale=Math.min(1,720/Math.max(w,h));
+      const canvas=document.createElement('canvas');
+      canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);
+      const stamp=performance.now(),clock=video.currentTime;
+      canvas.getContext('2d',{alpha:false}).drawImage(video,0,0,canvas.width,canvas.height);
+      return {canvas,stamp,clock,w,h};
+    }
+    function sameSet(coach){
+      const current=recording && window.CoachVoice?.query();
+      return current && current.token===coach.token && current.kind===coach.kind;
+    }
+    function reserve(coach,frame){
+      reserveTimer=setTimeout(()=>{
+        if(!requesting || !alive() || !sameSet(coach) || video.paused || video.readyState<2 ||
+           video.videoWidth!==frame.w || video.videoHeight!==frame.h ||
+           video.currentTime<=frame.clock || video.currentTime-frame.clock>.21)return;
+        try{
+          spare=capture();
+          // Free the canvas even if the in-flight worker never answers.
+          reserveTimer=setTimeout(discardSpare,185);
+        }catch{discardSpare();}
+      },Math.max(0,145-(performance.now()-frame.stamp)));
+    }
     function clearPicture(){
+      discardSpare();
       if(still) { still.width=0; still.height=0; still=null; }
       chosen=null; previous=null; retry=null; lastSample=-Infinity; lastCount=0; opening=null;
       layer.replaceChildren();
@@ -283,27 +315,26 @@ const TrainingPhoto = (() => {
       const gap=coaching?Math.max(12,128-(now-stamp)):Math.min(205,Math.max(65,315-(now-stamp)));
       next(defer?48:opening?65:gap);
     }
-    async function sample(freeze){
+    async function sample(freeze,buffered=null){
       if(!alive()){reset('画面中断，请重新拍照。');return;}
       if(requesting || !worker)return;
       if(video.readyState<2 || video.paused || !video.videoWidth || video.currentTime===previousTime){
         if(freeze)reset('没拍到新画面，请等镜头恢复后重拍。');
-        else next(opening?65:205);
+        else next(opening?65:recording && window.CoachVoice?.query()?32:205);
         return;
       }
-      const token=generation,stamp=performance.now();
-      previousTime=video.currentTime;requesting=true;pendingStamp=stamp;
-      const scale=Math.min(1,720/Math.max(video.videoWidth,video.videoHeight));
-      const snapshot=document.createElement('canvas');
-      snapshot.width=Math.round(video.videoWidth*scale);snapshot.height=Math.round(video.videoHeight*scale);
-      if(freeze){
-        mode='reading';buttons();
-        still=snapshot;
-        frame.classList.add('photo-freeze');layer.replaceChildren(still);
-        status('正在照片里找人…');
-      }
+      const token=generation;
+      requesting=true;
       try{
-        snapshot.getContext('2d',{alpha:false}).drawImage(video,0,0,snapshot.width,snapshot.height);
+        const frameData=buffered || capture();
+        const {canvas:snapshot,stamp,clock}=frameData;
+        previousTime=clock;pendingStamp=stamp;
+        if(freeze){
+          mode='reading';buttons();
+          still=snapshot;
+          frame.classList.add('photo-freeze');layer.replaceChildren(still);
+          status('正在照片里找人…');
+        }
         const image=await createImageBitmap(snapshot);
         if(!freeze){snapshot.width=0;snapshot.height=0;}
         if(token!==generation || !alive()){image.close();return;}
@@ -316,14 +347,26 @@ const TrainingPhoto = (() => {
           else {
             const age=performance.now()-stamp;
             highlight(age<900?data.match:null,data.count,data.retry,stamp);
-            if(recording)window.CoachVoice?.feedback(data.coach,
-              age<370 && data.count===1 && row.dataset.matched==='yes' && !retry && !confirmAgain);
+            const locked=age<370 && data.count===1 && row.dataset.matched==='yes' && !retry && !confirmAgain;
+            if(recording)window.CoachVoice?.feedback(data.coach,locked);
+            // Trust the pending frame only after confirming its predecessor.
+            // A slow device must skip stale work rather than replay a queue.
+            if(spare && coach && locked && sameSet(coach) && age>=175 && !video.paused &&
+               video.readyState>=2 && video.currentTime>=spare.clock &&
+               video.currentTime-spare.clock<=.185 && performance.now()-spare.stamp<=185 &&
+               video.videoWidth===spare.w && video.videoHeight===spare.h){
+              const ready=spare;
+              spare=null;
+              clearTimeout(loop);clearTimeout(reserveTimer);
+              sample(false,ready);
+            }else discardSpare();
           }
         };
         const allowRetry=!freeze && row.dataset.matched==='yes' && !confirmAgain && lastCount===1 && stamp-lastSample<=370;
         const coach=recording && !freeze && !confirmAgain && !retry && row.dataset.matched==='yes' ?
           window.CoachVoice?.query() : null;
-        worker.postMessage({image,check:freeze?null:cue,allowRetry,coach,clock:previousTime},[image]);
+        worker.postMessage({image,check:freeze?null:cue,allowRetry,coach,clock},[image]);
+        if(coach && allowRetry)reserve(coach,frameData);
       }catch{if(token===generation)fail();}
     }
     function prepare(saved){
@@ -381,6 +424,7 @@ const TrainingPhoto = (() => {
     },record(value){
       if(recording===value)return;
       if(!value)opening=null;
+      discardSpare();
       recording=value;buttons();
       if(confirmAgain && row.dataset.matched==='check')recheck();
     }};

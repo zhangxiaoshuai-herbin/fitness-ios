@@ -73,3 +73,18 @@ test('web text, unsupported exercise, missing lock and no headset',()=>{
   t.receive('headset');assert.equal(t.mode.value,'off');
   assert.match(t.note.textContent,/请先连接耳机/);
 });
+
+test('a confirmed recovery clears the pause text without repeating the last spoken cue',()=>{
+  for(const option of ['rest','live']){
+    const {app,note,out,open,rep}=setup();
+    open(option);
+    rep();
+    app.feedback(null,false);
+    assert.match(note.textContent,/已暂停/);
+    const sent=out.slice();
+    app.feedback(null,true);
+    assert.match(note.textContent,option==='rest'?/重新跟随，组间提醒/:/动作提醒已恢复/);
+    app.end(false);
+    assert.deepEqual(out,sent);
+  }
+});

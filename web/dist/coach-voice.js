@@ -41,7 +41,7 @@ globalThis.CoachVoice=(()=>{
     if(previous?.owner!==owner)previous=null;
     root.hidden=false;
     const note=root.querySelector('small'), native=window.trainingHeadset;
-    let active=false,recording=false,speaking=false,token,issue,observed=false,lastCue=-Infinity,announced;
+    let active=false,recording=false,speaking=false,token,issue,observed=false,lastCue=-Infinity,announced,paused=false;
     const sayText=text=>{if(note.textContent!==text)note.textContent=text;};
     const base=()=>native?'连接耳机后开启试听。拍照锁定后可获得动作提醒。':'拍照锁定后显示动作提醒。耳机播报仅限安卓试用版。';
     function halt(){
@@ -82,12 +82,12 @@ globalThis.CoachVoice=(()=>{
     ui={
       start(recorder,who,movement){
         if(!active || owner!==who || movement!==name)return;
-        recording=true;token=++serial;issue=null;observed=false;announced=null;
+        recording=true;token=++serial;issue=null;observed=false;announced=null;paused=false;
         const prior=previous?.owner===owner && previous.name===name?previous.issue:reminder(name,logs);
         if(document.querySelector('#training-photo')?.dataset.matched==='yes'){
           if(mode.value==='live')say(prior?'last_'+prior:names.get(name));
-          else sayText('组间提醒已开，练完这组再听。');
-        }else sayText('本组未锁定本人，先正常录像。');
+          else sayText('组间提醒已开，练完这组再看反馈。');
+        }else {paused=true;sayText('本组未锁定本人，先正常录像。');}
       },
       query(){
         return active && recording && !document.hidden ? {token,kind:name==='俯卧撑'?'pushup':'squat'} : null;
@@ -95,8 +95,12 @@ globalThis.CoachVoice=(()=>{
       feedback(event,locked){
         if(!active || !recording)return;
         if(!locked){
-          halt();issue=null;observed=false;
+          halt();issue=null;observed=false;paused=true;
           sayText('看不清本人，已暂停动作提醒。');return;
+        }
+        if(paused){
+          paused=false;
+          sayText(mode.value==='rest'?'已重新跟随，组间提醒已开。':'已重新跟随，动作提醒已恢复。');
         }
         if(!event || event.token!==token || !event.complete)return;
         observed=true;
