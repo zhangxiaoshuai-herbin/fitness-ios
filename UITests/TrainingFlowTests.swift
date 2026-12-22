@@ -346,6 +346,7 @@ final class TrainingFlowTests: XCTestCase {
         add(screenshot)
     }
 
+    @MainActor
     func testReportOpensLoopForEachRepetitionAndChangesSpeed() {
         continueAfterFailure = false
         let app = XCUIApplication()

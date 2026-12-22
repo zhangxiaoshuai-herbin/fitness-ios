@@ -227,6 +227,8 @@ iOS 使用 SwiftUI，最低 iOS 17。Android 使用内置网页资源和本机�
 
 ## 训练报告打开时
 
+在 iPhone 的训练报告或单段录像页里，徒手深蹲、杠铃背蹲和俯卧撑可以给出一条[下一组建议](COACHING.md)。点「回看第几次」，播放器会跳到对应位置。先看是否有连续画面支持肩髋变化，再看幅度或节奏差异。标有「自查」的问题留给自己对照，不代表识别到了错误。改次数后如果对不上原先的分析，旧提示会隐藏。
+
 点「结束训练」后，App 先把这次记录写入本机，再显示组数、次数、重量和当次录像。历史对照在后台单独计算。改组或删除旧记录后会重新对照，不会继续显示上一份结果。只要记录已保存，不用等录像分析完成。
 
 在最新一场的报告底部展开「这次报告用了多久」，可以看从结束到保存、摘要就绪、每段录像分析结果保存各用了多久。摘要就绪对应摘要视图准备显示时的回调，不包含屏幕实际显示的最后一步。每个时间都从同一次结束操作算起，不能相加。录像只跟踪当时正在处理或排队的片段，包含排队。已有结果单列。中止、切后台或分析失败不会计成成功，后来才选人的录像也不补算。用时只在当前进程保留最近一场，不写入训练档案。
@@ -319,6 +321,8 @@ iOS 使用 SwiftUI，最低 iOS 17。Android 使用内置网页资源和本机�
 [第 70 版 iPhoneOS 免签归档](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/50012833619)通过了发布包检查，未见 Swift 编译警告，包内不含测试视频。尚未签名或上传 TestFlight。
 
 ## 在 Windows 查看模拟器截图
+
+只看本次新增的动作报告，请在 [GitHub Actions](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/workflows/xcode-tests.yml) 选择「iPhone 动作报告」。下载 `Fitness-xcresult.zip` 后可用下方命令生成预览。第 2 次动作的提示用于演示如何定位播放器，实际识别效果要另用已标注的样片核对。
 
 从 [第 71 版 iPhone 测试结果，含 36 个界面](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/50043014993)的 Artifacts 下载 `Fitness-xcresult.zip`，放到仓库根目录。结果保留 7 天，过期后可在 [GitHub Actions](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/workflows/xcode-tests.yml) 选择 iPhone 范围重新运行。在 PowerShell 运行以下命令即可生成单文件预览。用 Python 3.14 可跳过安装依赖的一行。
 
