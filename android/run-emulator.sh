@@ -36,14 +36,15 @@ adb shell dumpsys connectivity | grep -i 'active default network' || true
 adb shell pm grant cn.fitcalendar.training android.permission.CAMERA
 adb shell dumpsys webviewupdate | head -12
 adb logcat -c
-adb logcat -b main -b system -b crash -s TestRunner chromium AndroidRuntime TrainingPose libc:F DEBUG:F >>android/results/log.txt &
+adb logcat -b main -b system -b crash -s TestRunner chromium AndroidRuntime TrainingPose MediaCodec CCodec CCodecConfig Codec2Client ACodec MediaCodecVideoDecoder goldfish-address-space codec2.vendor.base libc:F DEBUG:F >>android/results/log.txt &
 logger_pid=$!
 (
   while :;do
     date -u
     ps -eo pid,rss,pcpu,stat,comm | grep -E 'qemu|emulator' || true
-    timeout 5 adb get-state || break
-    sleep 8
+    timeout 4 adb shell date -u || break
+    timeout 5 adb exec-out screencap -p >"android/results/live-$(date +%s).png" || break
+    sleep 5
   done
 ) >android/results/host.txt 2>&1 &
 monitor_pid=$!
