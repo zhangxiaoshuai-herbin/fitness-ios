@@ -248,6 +248,22 @@ function mirroredReplay(options={}) {
     if(options.third)scaled.push(pose(.45));
     if(options.merged)scene.push(pair(),[pose()],scaled,[flip(a)],[flip(b)]);
     else scene.push(pair(),options.justOne?[a]:scaled,options.double?[flip(a),flip(b)]:[flip(a)],options.noBody?[]:[flip(b)]);
+    if(options.resume){
+      const sample=(time,pts,duration,retryLast=false)=>sandbox.run({type:'sample',image,time,stamp:{pts,duration},retryLast});
+      assert.equal((await sample(.625,.625,.25)).verifiedResume,true);
+      assert.ok((await sample(.75,.625,.25)).held);
+      if(options.resume!=='noSolo'){
+        const solo=pose();
+        scene.push([solo]);
+        assert.ok((await sample(.875,.875,.125)).ok);
+      }
+      const time=options.resume==='noSolo'?.875:1;
+      const at=options.resume==='overlap'?time-.025:time;
+      const ambiguous=pair();
+      if(options.resume==='move')for(const p of ambiguous)for(const i of [27,28])p[i].x+=.15;
+      scene.push(ambiguous,pair(),[flip(pose())],options.resume==='extra'?[flip(pose()),flip(pose(.3))]:[flip(pose())]);
+      return sample(time,at,.2,true);
+    }
     if(options.hold)return sandbox.run({type:'sample',image,time:.625,stamp:options.unstamped?null:{pts:.625,duration:.125}});
     return sandbox.run({type:'sample',image,time:.5+2/24,retryLast:true});
   }
@@ -473,5 +489,18 @@ test('one merged detection on a held frame still requires a pair at the other sc
     const check=mirroredReplay({hold:true,merged:true,[option]:true});
     assert.ok((await check.trial()).stop,option);
     assert.equal(check.samples.length,4);
+  }
+});
+
+test('a second ambiguity following a hold needs an intervening unique frame, planted stance and both mirrors',async()=>{
+  const check=mirroredReplay({hold:true,resume:'solo'});
+  assert.equal((await check.trial()).ok,true);
+  assert.deepEqual(check.samples.map(s=>s[0]),[0,.125,.25,.375,.625,.875,1]);
+  assert.equal(check.transforms.length,4);
+  for(const resume of ['noSolo','move','overlap','extra']){
+    const other=mirroredReplay({hold:true,resume});
+    const result=await other.trial();
+    assert.ok(!result.ok && (resume==='noSolo'?result.stop:result.retry),resume);
+    assert.equal(other.samples.length,resume==='noSolo'?5:6);
   }
 });

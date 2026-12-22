@@ -112,7 +112,7 @@ public class OfflineTrainingTest {
             js("window.repeated=0;window.samples=0;window.rechecks=0;window.stopInfo=[];window.originalWorker=window.Worker;"
                 +"window.Worker=class extends originalWorker{constructor(path,...args){super(path,...args);"
                 +"if(String(path).includes('review-worker'))this.addEventListener('message',({data})=>{"
-                +"if(data.held)repeated++;if(data.ok)samples++;if(data.verifiedResume)rechecks++;if(data.stop)stopInfo.push([data.reason,data.detected])})}}");
+                +"if(data.held)repeated++;if(data.ok)samples++;if(data.verifiedResume)rechecks++;if(data.stop || data.reason)stopInfo.push([data.reason,data.detected])})}}");
         }
         if ("terminal".equals(tag) || "oneTop".equals(tag)) {
             js("window.tailTrace=[];const originalReader=window.trainingSequence;"

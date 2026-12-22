@@ -2,7 +2,27 @@
 importScripts('./pose-model.js','./rep-cycles.js','./review-tracking.js');
 
 let frame, ctx, preview, follow, reps, squat, soloSamples, stance;
-let accepted,held=false;
+let accepted,held=false,resumed;
+// A fully verified resume is a real picture. It can support one later
+// check, only after another independently tracked solo picture. Never
+// replace any of the three observations with a repeated timestamp.
+function resumedStance(raw,stamp){
+  if(!resumed || !accepted || !stamp || !squat || !stance?.length ||
+     soloSamples<1 || soloSamples>2 || !resumed.history ||
+     raw.bodies.length!==2 || !raw.bodies.every(p=>p?.shirt) ||
+     accepted.pts<=resumed.pts || stamp.pts<=accepted.pts ||
+     stamp.pts-resumed.pts>.70 || stamp.pts<accepted.pts+accepted.duration-.002 ||
+     !(stamp.duration>0 && stamp.duration<=.70))return null;
+  const history=[...resumed.history,...stance].slice(-3);
+  if(history.length!==3)return null;
+  const strong=p=>p && p.visibility>=.6 && (p.presence??1)>=.6;
+  const {w,h}=raw;
+  return [27,28].some(i=>{
+    const foot=history[0][i];
+    return strong(foot) && [...history,...raw.poses].every(p=>strong(p[i]) &&
+      Math.hypot((p[i].x-foot.x)*w,(p[i].y-foot.y)*h)<.055*Math.min(w,h));
+  }) ? history : null;
+}
 function remember(stamp,pose){
   accepted=stamp?{...stamp,pose}:null;
   held=false;
@@ -63,7 +83,8 @@ function recheck(image,observation,resuming=false,scale=.87){
     // Only recheck an isolated, persistent double detection. A third
     // detection, a disagreement with a single detection, or a bystander
     // in recent frames must never be resolved by mirroring.
-    if(found.length===2 && squat && soloSamples>=3) {
+    if(found.length===2 && squat && (soloSamples>=3 || observation.resumedStance)) {
+      const history=observation.resumedStance||stance;
       const pixels=ctx.getImageData(0,0,w,h);
       const people=OutfitMatcher.people(pixels,found);
       const views=bodies.map((body,i)=>({body,pose:poses[i]}));
@@ -73,7 +94,7 @@ function recheck(image,observation,resuming=false,scale=.87){
       }
       observation.reason="geometry";
       const duplicate=ReviewTracking.sameSquat(views,w,h);
-      if(!duplicate && (stance?.length!==3 || !ReviewTracking.waistPair(views,w,h)))return null;
+      if(!duplicate && (history?.length!==3 || !ReviewTracking.waistPair(views,w,h)))return null;
       observation.reason="mirror";
       const region={left:0,width:w};
       const a=inspectLane(image,observation,region,.87,true);
@@ -83,8 +104,8 @@ function recheck(image,observation,resuming=false,scale=.87){
           !ReviewTracking.sameSide(a.pose,b.pose,w,h,a.body.span))return null;
       observation.reason="stance-agreement";
       const primary=duplicate?views:
-        ReviewTracking.nestedSquat(views,stance,w,h) ||
-        ReviewTracking.nestedSquat(views,stance,w,h,[a,b]);
+        ReviewTracking.nestedSquat(views,history,w,h) ||
+        ReviewTracking.nestedSquat(views,history,w,h,[a,b]);
       if(!primary || !ReviewTracking.sameSquat([...primary,a,b],w,h))return null;
       return {p:a.body,points:a.pose,primary};
     }
@@ -150,7 +171,7 @@ async function run({type,image,time,index,kind,retryLast,stamp}) {
     squat=kind==='squat';
     soloSamples=bodies.length===1?1:0;
     stance=squat && bodies.length===1?[poses[index]]:null;
-    remember(null);
+    resumed=null;remember(null);
     reps=RepCycles.create(kind);
     reps.add(at,poses[index],w,h);
     preview=null;
@@ -185,6 +206,7 @@ async function run({type,image,time,index,kind,retryLast,stamp}) {
         if(!checked || !planted(accepted.pose,checked.points,w,h))return {...gap,reason:raw.reason||'views'};
         const single=follow.next([checked.p],time);
         if(single.index!==0)return single;
+        resumed={pts:stamp.pts,history:[...stance.slice(-2),checked.points]};
         soloSamples=0;stance.length=0;
         remember(stamp,checked.points);
         reps.add(time,checked.points,w,h);
@@ -204,8 +226,12 @@ async function run({type,image,time,index,kind,retryLast,stamp}) {
     if(!retryLast && follow.missed(bodies,time))return {retry:true};
     const verdict=follow.next(bodies,time);
     if(verdict.retry && retryLast){
-      const checked=recheck(image,raw);
-      if(!checked)return verdict;
+      raw.resumedStance=resumedStance(raw,stamp);
+      if(resumed && !raw.resumedStance)return {...verdict,reason:'recent-stance',detected:soloSamples};
+      const checked=recheck(image,raw,!!raw.resumedStance);
+      if(!checked || (raw.resumedStance && !planted(accepted.pose,checked.points,w,h)))
+        return {...verdict,reason:raw.reason||'recheck',detected:[soloSamples,!!raw.resumedStance]};
+      resumed=null;
       const single=follow.next([checked.p],time);
       if(single.index!==0)return single;
       soloSamples=0;
@@ -217,6 +243,7 @@ async function run({type,image,time,index,kind,retryLast,stamp}) {
     if (!Number.isInteger(verdict.index)) return verdict;
     soloSamples=bodies.length===1?soloSamples+1:0;
     if(bodies.length!==1)stance=null;
+    if(!stance || !stamp || soloSamples>=3)resumed=null;
     if(stance){
       stance.push(poses[verdict.index]);
       if(stance.length>3)stance.shift();
