@@ -32,9 +32,11 @@
 
 [打开网页试用](https://fitness-calendar-training.zhw445611.chatgpt.site/)　[查看 GitHub 仓库](https://github.com/zhangxiaoshuai-herbin/fitness-ios)　[查看本轮安卓测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/51016191938)
 
-网页已部署至 Sites 第 87 版，安卓 v92 是调试签名试用包，安卓构建提交 b42ced0。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
+网页已部署至 Sites 第 88 版，安卓 v92 是调试签名试用包，安卓构建提交 b42ced0。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
 
 [安卓 v92 测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/51016191938)中，14 组共 19 项断网模拟器用例全部通过。APK 和未签名 AAB 各 55 项内置资源与本地一致。首次新增回放测试时模块路径错误，修正后又发现第 150 帧漏检。现对同一时间点的画面核对衣着、关节和脚踝位置。只允许短时间内再核对一次，避免连续沿用不确定结果。
+
+网页版第 87 版的服务器内嵌脚本与静态文件不一致。第 88 版打包前运行 `node worker/build.mjs` 和 `node tests/verify-worker.mjs`，46 个资源全部与本地 Worker 响应一致。旧包复测能捕获错误。
 
 本轮模拟器用真实深蹲样片定时取 80 帧，分别在第 3.00、6.25 和 9.13 秒确认回位。合成遮挡片段从第 3.50 秒开始检查，第 4.38 秒无法确认本人。两人同衣片段从首帧起无法确认。两个干扰区间都没有产生回位事件。这里只测试跟踪和计次，未验证语音播放和动作纠错准确率。
 

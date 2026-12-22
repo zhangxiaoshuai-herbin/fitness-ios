@@ -4,7 +4,7 @@
 
 ## 构建和发布
 
-发布前在仓库根目录运行 `node worker/build.mjs`，或将它设为发布工具的准备命令。站点由 `dist/server/index.js` 提供页面和静态资源，该文件内嵌构建时的 `dist` 文件。每次修改页面或资源后都要先重建，再打包并核对线上页面。
+在网站根目录（合并仓库中的 `web/`）先运行 `node worker/build.mjs`，再运行 `node tests/verify-worker.mjs`，两条命令都通过后才打包。后一条命令逐个请求本地 Worker，并与静态文件逐字节比对。站点由 `dist/server/index.js` 提供页面和静态资源，该文件内嵌构建时的 `dist` 文件。每次修改页面或资源后都要先重建，再打包并核对线上页面。
 
 ## 今天吃什么
 
