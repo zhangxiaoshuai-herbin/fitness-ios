@@ -49,6 +49,27 @@ final class SideViewFeedbackTests: XCTestCase {
         return track
     }
 
+    func testLivePushupsDoNotReuseTheLastRepetitionsEvidence() {
+        let angles = [170.0, 135, 109, 96, 91, 92, 97, 114, 130, 161]
+        var tracker = LiveCoachSegment(pushup: true)
+        let cases: [(Double, Float, SideViewCue.Issue?)] = [
+            (42, 0.98, .hipsLow), (0, 0.98, nil), (-42, 0.98, .hipsHigh), (42, 0.3, nil)
+        ]
+        var tick = 0
+        for (offset, quality, issue) in cases {
+            let person = push(offset, quality: quality)
+            for (index, angle) in angles.enumerated() {
+                let limb = LimbSample(angle: angle, score: 0.98,
+                                      points: Array(repeating: CGPoint(x: 0.2, y: 0.3), count: 3))
+                let result = tracker.add(person, width: 640, height: 480, time: Double(tick) / 8,
+                                         left: limb, right: limb)
+                tick += 1
+                if index == angles.count - 1 { XCTAssertEqual(result, .returned(issue)) }
+                else { XCTAssertNil(result) }
+            }
+        }
+    }
+
     func testSquatRequiresStableFootAndTwoFramesAfterDeepestBend() {
         let start = squat(0, 0), first = squat(5, 30), second = squat(8, 38)
         XCTAssertEqual(track([start, first, second]).firstCue(in: review),

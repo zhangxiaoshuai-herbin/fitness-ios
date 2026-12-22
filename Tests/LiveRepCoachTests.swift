@@ -41,6 +41,19 @@ final class LiveRepCoachTests: XCTestCase {
         return PoseFrame(image: image, people: [subject], time: t)
     }
 
+    func testLostStartAndLongGapCannotReuseTheFirstOutfitMatch() throws {
+        let start = try setup(0)
+        let ref = try XCTUnwrap(TrainingAppearance(frame: start, person: 0))
+        var coach = LiveRepCoach(reference: ref, station: .airSquat)
+        XCTAssertNil(coach.consume(start))
+        let blank = PoseFrame(image: start.image, people: [], time: 0.125)
+        XCTAssertNil(coach.consume(blank))
+        XCTAssertNil(coach.consume(try setup(0.25)))
+        XCTAssertEqual(coach.consume(try setup(0.375)), .matched)
+        XCTAssertEqual(coach.consume(try setup(0.875)), .lost)
+        XCTAssertNil(coach.consume(try setup(1.0)))
+    }
+
     func testSideViewIssueOnlyAfterBilateralReturn() {
         let angles = [173.0, 138, 117, 102, 96, 90, 87, 88, 112, 128, 142, 163]
         var tracker = LiveCoachSegment(pushup: false)
@@ -116,10 +129,6 @@ final class LiveRepCoachTests: XCTestCase {
                 guard let decoded = try await batch.image(at: t, before: duration) else { break }
                 let time = decoded.actualTime.seconds
                 let frame = try reader.detectPose(image: decoded.image, time: time)
-                if let subject = frame.people.first, !coach.stopped {
-                    let a = [PoseSide.left, .right].map { ClipPoseReader.limb(subject, side: $0, image: frame.image, usesKnee: true, usesPushup: false)?.angle ?? 0 }
-                    print("LIVE_FRAME \(time) people=\(frame.people.count) look=\(ref.match(in: frame) != nil) angles=\(a)")
-                }
                 guard let event = coach.consume(frame) else { continue }
                 print("FITNESS_LIVE \(name) time=\(time) event=\(event)")
                 switch event {
@@ -132,9 +141,13 @@ final class LiveRepCoachTests: XCTestCase {
             if name == "squat-observed" {
                 XCTAssertNil(lost)
                 XCTAssertEqual(returns.count, 3)
+                for (time, expected) in zip(returns, [3.25, 6.25, 9.25]) {
+                    XCTAssertEqual(time, expected, accuracy: 0.5)
+                }
             } else {
-                XCTAssertNotNil(lost)
-                XCTAssertTrue(returns.allSatisfy { $0 < 3.75 })
+                XCTAssertTrue((3.625...4.75).contains(try XCTUnwrap(lost)))
+                XCTAssertEqual(returns.count, 1)
+                XCTAssertTrue(returns.allSatisfy { $0 < 3.625 })
             }
         }
     }
