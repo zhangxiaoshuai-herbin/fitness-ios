@@ -107,12 +107,47 @@ public class OfflineTrainingTest {
         js("FitnessWorkout.start('自由训练','" + movement + "')");
         waitFor("document.querySelector('#workout-camera')", 12);
         loadMovie(file);
+        if ("held".equals(tag)) {
+            test.runOnMainSync(()->{
+                android.webkit.WebViewClient prior=page.getWebViewClient();
+                page.setWebViewClient(new android.webkit.WebViewClient(){
+                    @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView v,android.webkit.WebResourceRequest r){
+                        android.webkit.WebResourceResponse answer=prior.shouldInterceptRequest(v,r);
+                        if(answer!=null && "/review-worker.js".equals(r.getUrl().getPath())){
+                            String diagnostic="""
+
+{
+  const track=ReviewTracking.nestedSquat;
+  let samples=[];
+  const joints=pose=>[11,12,23,24,25,26,27,28].map(i=>{
+    const p=pose[i];
+    return [Math.round(720000*p.x)/1000,Math.round(406000*p.y)/1000,Math.round(10000*p.visibility)/100];
+  });
+  ReviewTracking.nestedSquat=function(views,history,w,h,mirrors){
+    if(mirrors) samples.push([...views,...mirrors].map(x=>[x.body?.shirt,joints(x.pose)]).concat(
+      history.map(p=>[null,joints(p)])));
+    return track(...arguments);
+  };
+  const respond=self.postMessage.bind(self);
+  self.postMessage=function(data){
+    if(samples.length)data.testPoses=samples;
+    samples=[];respond(data);
+  };
+}
+                            """;
+                            answer.setData(new SequenceInputStream(answer.getData(),new ByteArrayInputStream(diagnostic.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+                        }
+                        return answer;
+                    }
+                });
+            });
+        }
         boolean timing="held".equals(tag) || "sparse".equals(tag) || "regular".equals(tag);
         if(timing){
-            js("window.repeated=0;window.samples=0;window.rechecks=0;window.stopInfo=[];window.originalWorker=window.Worker;"
+            js("window.repeated=0;window.samples=0;window.rechecks=0;window.stopInfo=[];window.joints=[];window.originalWorker=window.Worker;"
                 +"window.Worker=class extends originalWorker{constructor(path,...args){super(path,...args);"
                 +"if(String(path).includes('review-worker'))this.addEventListener('message',({data})=>{"
-                +"if(data.held)repeated++;if(data.ok)samples++;if(data.verifiedResume)rechecks++;if(data.stop || data.reason)stopInfo.push([data.reason,data.detected])})}}");
+                +"if(data.testPoses)joints.push(...data.testPoses);if(data.held)repeated++;if(data.ok)samples++;if(data.verifiedResume)rechecks++;if(data.stop || data.reason)stopInfo.push([data.reason,data.detected])})}}");
         }
         if ("terminal".equals(tag) || "oneTop".equals(tag)) {
             js("window.tailTrace=[];const originalReader=window.trainingSequence;"
@@ -169,6 +204,10 @@ public class OfflineTrainingTest {
                 String marks="Array.from(document.querySelectorAll('.count-times button'),b=>Number(b.textContent.split(':').pop()))";
                 if(timing){
                     android.util.Log.i("TestRunner",tag+" samples and holds "+js("[samples,repeated,rechecks,stopInfo]"));
+                    int size = Integer.parseInt(js("joints.length"));
+                    for(int i=0;i<size;i++) {
+                        for(int t=0;t<9;t++)android.util.Log.i("TestRunner","frame_v89 "+i+" "+t+" "+js("joints["+i+"]["+t+"]"));
+                    }
                     assertTrue(Integer.parseInt(js("samples"))>50);
                     if(!"regular".equals(tag))assertTrue(Integer.parseInt(js("repeated"))>0);
                 }
