@@ -38,6 +38,15 @@ adb shell dumpsys webviewupdate | head -12
 adb logcat -c
 adb logcat -b main -b system -b crash -s TestRunner chromium AndroidRuntime TrainingPose libc:F DEBUG:F >>android/results/log.txt &
 logger_pid=$!
+(
+  while :;do
+    date -u
+    ps -eo pid,rss,pcpu,stat,comm | grep -E 'qemu|emulator' || true
+    timeout 5 adb get-state || break
+    sleep 8
+  done
+) >android/results/host.txt 2>&1 &
+monitor_pid=$!
 function collect_screens() {
   timeout 5 adb get-state 2>/dev/null | grep -qx device || return 0
   if [[ "$suite" == capture || "$suite" == sets || "$suite" == all ]] && adb shell run-as cn.fitcalendar.training test -f files/fixture.webm; then
@@ -49,7 +58,7 @@ function collect_screens() {
     fi
   done
 }
-trap 'kill "$logger_pid" 2>/dev/null || true; tail -60 android/results/log.txt; collect_screens; adb exec-out screencap -p >android/results/end.png' EXIT
+trap 'kill "$monitor_pid" "$logger_pid" 2>/dev/null || true; tail -60 android/results/log.txt; collect_screens; adb exec-out screencap -p >android/results/end.png' EXIT
 # Give each recording a fresh WebView process and retain evidence even if
 # the emulator disconnects later. The save/reload test stays in one session.
 : >android/results/tests.txt
