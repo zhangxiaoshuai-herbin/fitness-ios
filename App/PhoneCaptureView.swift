@@ -293,16 +293,37 @@ struct ClipLibrary: View {
 struct ClipPlayer: View {
     let url: URL
     var startTime: Double = 0
+    var cue: RepCoaching?
+    @State private var positioned = false
     @State private var player: AVPlayer?
     var body: some View {
         VideoPlayer(player: player).onAppear {
             let video = AVPlayer(url: url)
             player = video
             if startTime > 0 {
-                video.seek(to: CMTime(seconds: startTime, preferredTimescale: 600),
-                           toleranceBefore: .zero, toleranceAfter: .zero)
+                let target = startTime
+                video.seek(to: CMTime(seconds: target, preferredTimescale: 600),
+                           toleranceBefore: .zero, toleranceAfter: .zero) { finished in
+                    Task { @MainActor in
+                        guard player === video, finished, abs(video.currentTime().seconds - target) <= 0.035 else { return }
+                        positioned = true
+                    }
+                }
             }
         }
-            .onDisappear { player?.pause(); player = nil }.navigationTitle("回看训练")
+            .safeAreaInset(edge: .bottom) {
+                if let cue {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if positioned {
+                            Text("第 \(cue.index + 1) 次 · 提示位置 \(cue.time.formatted(.number.precision(.fractionLength(2)))) 秒")
+                                .foregroundStyle(Ink.accent).accessibilityIdentifier("coach.position")
+                        }
+                        Text(cue.observation)
+                        Text("下一组 · " + cue.next).foregroundStyle(Ink.muted)
+                    }.font(.subheadline).padding().frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Ink.background)
+                }
+            }
+            .onDisappear { player?.pause(); player = nil; positioned = false }.navigationTitle("回看训练")
     }
 }

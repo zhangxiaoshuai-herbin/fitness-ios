@@ -56,6 +56,7 @@ struct ClipAnalysisView: View {
                         Text("本机分析用时 " + seconds.formatted(.number.precision(.fractionLength(1))) + " 秒")
                             .font(.footnote).foregroundStyle(Ink.muted)
                     }
+                    RepCoachLink(item: item, url: store.clipURL(current))
                     if let station = GymStation(rawValue: current.station), let replay {
                         if let tempo = replay.tempo {
                             RepTempoLink(tempo: tempo, station: station, url: store.clipURL(current),

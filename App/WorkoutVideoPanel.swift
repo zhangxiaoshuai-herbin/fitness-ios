@@ -126,6 +126,7 @@ struct WorkoutVideoPanel: View {
                 .font(.footnote).foregroundStyle(item.phase == .failed ? Ink.warning : Ink.muted)
                 .accessibilityIdentifier("report.analysis.\(item.number)")
         }
+        RepCoachLink(item: item, url: store.clipURL(clip))
         if item.suggestedCount != nil {
             Button { checking = item } label: {
                 Label("核对次数", systemImage: "checkmark.circle")

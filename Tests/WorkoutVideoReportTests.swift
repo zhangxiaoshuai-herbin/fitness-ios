@@ -17,6 +17,54 @@ final class WorkoutVideoReportTests: XCTestCase {
         return .init(clip: clip, number: 1, phase: phase, sets: sets)
     }
 
+    func testCoachPrioritizesTheVisibleIssueAndHonorsEveryCountChange() throws {
+        var clip = TrainingClip(station: GymStation.rack.rawValue, workoutID: UUID(), review: twoRepetitions())
+        XCTAssertEqual(RepCoaching(item: reportItem(clip))?.time, 1.25)
+        clip.review?.sideViewCue = SideViewCue(issue: .hipsFirst, index: 1, time: 4.5)
+        let cue = try XCTUnwrap(RepCoaching(item: reportItem(clip)))
+        XCTAssertEqual(cue.time, 4.5)
+        XCTAssertTrue(cue.observation.contains("第 2 次"))
+        XCTAssertTrue(cue.next.contains("杠"))
+        clip.confirmedRepetitions = 1
+        XCTAssertNil(RepCoaching(item: reportItem(clip)))
+        clip.confirmedRepetitions = 2
+        let linked = SetRecord(exercise: "杠铃背蹲", reps: 3, kilograms: nil, videoClipID: clip.id)
+        XCTAssertNil(RepCoaching(item: reportItem(clip, sets: [linked])))
+        XCTAssertNotNil(RepCoaching(item: reportItem(clip)))
+        for phase in [WorkoutVideoReport.Phase.running, .queued, .paused, .failed, .check] {
+            XCTAssertNil(RepCoaching(item: .init(clip: clip, number: 1, phase: phase)))
+        }
+        clip.review?.requestedEnd = 7
+        XCTAssertNil(RepCoaching(item: reportItem(clip)))
+        clip.review?.requestedEnd = nil
+        clip.review?.interrupted = true
+        XCTAssertNil(RepCoaching(item: reportItem(clip)))
+    }
+
+    func testCoachRejectsIncompatibleClaimsAndMisplacedTimestamps() {
+        var clip = TrainingClip(station: GymStation.airSquat.rawValue, review: twoRepetitions())
+        for time in [0.5, 1, 1.25, 2, 4.75] {
+            clip.review?.sideViewCue = SideViewCue(issue: .hipsFirst, index: 0, time: time)
+            XCTAssertNil(RepCoaching(item: reportItem(clip)))
+        }
+        clip.review?.sideViewCue = SideViewCue(issue: .hipsFirst, index: 0, time: 1.5)
+        XCTAssertTrue(RepCoaching(item: reportItem(clip))?.next.contains("胸口") == true)
+        clip.review?.sideViewCue = SideViewCue(issue: .hipsLow, index: 0, time: 1.5)
+        XCTAssertNil(RepCoaching(item: reportItem(clip)))
+        let press = TrainingClip(station: GymStation.pushup.rawValue, review: clip.review)
+        XCTAssertEqual(RepCoaching(item: reportItem(press))?.time, 1.5)
+        let bench = TrainingClip(station: GymStation.bench.rawValue, review: clip.review)
+        XCTAssertNil(RepCoaching(item: reportItem(bench)))
+    }
+
+    func testCoachMayCompareDurationButNeverInventAPostureIssue() {
+        var clip = TrainingClip(station: GymStation.airSquat.rawValue, review: twoRepetitions())
+        clip.review?.cycles?[1].bendFrame = nil
+        XCTAssertTrue(RepCoaching(item: reportItem(clip))?.observation.contains("慢了") == true)
+        clip.review?.cycles?[0].bendFrame = nil
+        XCTAssertNil(RepCoaching(item: reportItem(clip)))
+    }
+
     func testReplayUsesOneEntryForTwoFramesAndKeepsTheSingleStillFallback() throws {
         var clip = TrainingClip(station: GymStation.rack.rawValue, workoutID: UUID(), review: twoRepetitions())
         let full = try XCTUnwrap(reportItem(clip).replay)

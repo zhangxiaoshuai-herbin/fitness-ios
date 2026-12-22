@@ -7,7 +7,7 @@ on:
         description: 测试范围
         type: choice
         default: 全部
-        options: [全部, 原生录像, 训练照, iPhone, iPhone 训练照, iPhone 工位与取景, iPhone 工位, 发布包]
+        options: [全部, 原生录像, 训练照, iPhone, iPhone 训练照, iPhone 动作报告, iPhone 工位与取景, iPhone 工位, 发布包]
       motion_runner:
         description: 原生录像测试机（默认 Apple 芯片，排队超时时可单独改用 Intel）
         type: choice
@@ -79,6 +79,14 @@ jobs:
               -only-testing:FitnessTests/ClipFileExportTests
               -only-testing:FitnessTests/PhoneRecordingRecoveryTests
               -only-testing:FitnessUITests/TrainingFlowTests/testTrainingPhotoSelectsMeUntilUnlockedWithoutSubmittingAnAnalysis
+            )
+          elif [[ "${{ inputs.suite == 'iPhone 动作报告' }}" == "true" ]]; then
+            scope=(
+              -only-testing:FitnessTests/SideViewFeedbackTests
+              -only-testing:FitnessTests/WorkoutVideoReportTests
+              -only-testing:FitnessTests/TrainingPhotoLockTests
+              -only-testing:FitnessUITests/TrainingFlowTests/testTapCoachingOpensTheObservedMoment
+              -only-testing:FitnessUITests/TrainingFlowTests/testReportOpensLoopForEachRepetitionAndChangesSpeed
             )
           elif [[ "${{ inputs.suite == 'iPhone 工位' }}" == "true" ]]; then
             scope=(-only-testing:FitnessTests/ExternalRecordingTests -only-testing:FitnessTests/OutlineFitTests)

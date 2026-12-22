@@ -391,7 +391,7 @@ struct MotionReview: Codable, Equatable {
         return [first]
     }
 
-    private var validCycles: Bool {
+    var validCycles: Bool {
         let observed = cycles ?? []
         guard observed.count == completions.count else { return false }
         var previous = start

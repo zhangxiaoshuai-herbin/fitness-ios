@@ -314,6 +314,34 @@ final class TrainingFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testTapCoachingOpensTheObservedMoment() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
+        app.launchEnvironment["FITNESS_UI_TEST_WINDOW"] = "1"
+        app.launchEnvironment["FITNESS_UI_TEST_TEMPO"] = "1"
+        app.launchEnvironment["FITNESS_UI_TEST_CUE"] = "1"
+        app.launch()
+        let report = app.buttons["today.sessionReport"]
+        XCTAssertTrue(report.waitForExistence(timeout: 20))
+        if !report.isHittable { app.swipeUp() }
+        report.tap()
+        let jump = app.buttons["coach.jump.1"]
+        XCTAssertTrue(jump.waitForExistence(timeout: 15))
+        if !jump.isHittable { app.swipeUp() }
+        waitForVisibleAction(jump)
+        XCTAssertTrue(jump.label.contains("第 2 次"))
+        jump.tap()
+        let position = app.staticTexts["coach.position"]
+        XCTAssertTrue(position.waitForExistence(timeout: 15))
+        XCTAssertTrue(position.label.contains("第 2 次"))
+        XCTAssertTrue(position.label.replacingOccurrences(of: ",", with: ".").contains("5.50"))
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Second repetition at 5.50 seconds"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
     func testReportOpensLoopForEachRepetitionAndChangesSpeed() {
         continueAfterFailure = false
         let app = XCUIApplication()

@@ -132,6 +132,10 @@ struct FitnessApp: App {
                     clip.review = MotionReview(start: 0.041, end: 9.8743, completions: cycles.map(\.end),
                                                visibleSamples: 80, samples: 80, interrupted: false, cycles: cycles)
                 }
+                // Scripted cue exercises navigation only, not the quality of the movement.
+                if ProcessInfo.processInfo.environment["FITNESS_UI_TEST_CUE"] == "1" {
+                    clip.review?.sideViewCue = SideViewCue(issue: .hipsFirst, index: 1, time: 5.5)
+                }
                 if !logs.isEmpty, ProcessInfo.processInfo.environment["FITNESS_UI_TEST_REMINDER"] == "1",
                    let name = clip.recordedExerciseName {
                     clip.confirmedRepetitions = 3
