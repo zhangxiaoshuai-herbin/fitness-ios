@@ -129,6 +129,7 @@ struct ClipPoseReader {
     let streamFrames: Bool
     var activity: AnalysisActivity?
     var parallelTracking = true
+    var prepareNextPose = true
     var parallelStationChecks = true
 
     func processingTime() async -> Double {
@@ -385,11 +386,26 @@ struct ClipPoseReader {
         var stopReason: TrackingStop?
         let interval = ClipFrameBatch.interval
         var frames = frameBatch()
-        defer { frames.cancel() }
+        // Decoding has one owner. Speculation is limited to a single upright
+        // pose request, never a tracking decision, sample or progress event.
+        var ahead: Result<ClipFrameBatch.Frame?, Error>?
+        var pendingPose: Task<PoseFrame, Error>?
+        defer { pendingPose?.cancel(); frames.cancel() }
         var requested = seed.time + interval
         while requested < duration - 0.05 {
+            try Task.checkCancellation()
             try await activity?.checkpoint()
-            guard let decoded = try await frames.image(at: requested, before: duration - 0.05) else {
+            let prepared = pendingPose
+            pendingPose = nil
+            defer { prepared?.cancel() }
+            let image: ClipFrameBatch.Frame?
+            if let result = ahead {
+                ahead = nil
+                image = try result.get()
+            } else {
+                image = try await frames.image(at: requested, before: duration - 0.05)
+            }
+            guard let decoded = image else {
                 stopReason = .frameGap
                 break
             }
@@ -400,8 +416,31 @@ struct ClipPoseReader {
             if continuity == .repeated { requested += interval; continue }
             try await activity?.checkpoint()
             var frameRequest = requested
-            var (next, follow) = try await followPerson(from: previous, index: previousIndex,
-                                                        image: decoded.image, time: decoded.actualTime.seconds)
+            let prior = previous, priorIndex = previousIndex
+            let nextRequest = requested + interval
+            async let decision = followPerson(from: prior, index: priorIndex, image: decoded.image,
+                                             time: decoded.actualTime.seconds, prepared: prepared)
+            if prepareNextPose && parallelTracking && streamFrames && batchSize > 1 && nextRequest < duration - 0.05 {
+                // An error at t+1 must not hide an earlier interruption at t.
+                // The retry path for prone poses uses a different generator.
+                do {
+                    let future = try await frames.image(at: nextRequest, before: duration - 0.05)
+                    ahead = .success(future)
+                    if let future, future.actualTime.seconds < duration,
+                       future.actualTime.seconds > decoded.actualTime.seconds,
+                       !Task.isCancelled, await activity?.isPaused != true {
+                        pendingPose = Task {
+                            try Task.checkCancellation()
+                            return try detectPose(image: future.image, time: future.actualTime.seconds)
+                        }
+                    }
+                } catch {
+                    ahead = .failure(error)
+                }
+            }
+            var (next, follow) = try await decision
+            try Task.checkCancellation()
+            try await activity?.checkpoint()
             if usesPushup, follow.index == nil, previous.people.count == 1,
                next.people.count <= 1, requested + 0.045 < duration - 0.05 {
                 // The prone torso can disappear or shrink to two shoulder points
@@ -471,14 +510,23 @@ struct ClipPoseReader {
 
     // Both requests use immutable images. Join them before choosing a person or
     // advancing to another timestamp. A retry still starts from the confirmed frame.
-    private func followPerson(from previous: PoseFrame, index: Int, image: CGImage, time: Double)
+    private func followPerson(from previous: PoseFrame, index: Int, image: CGImage, time: Double,
+                              prepared: Task<PoseFrame, Error>?)
         async throws -> (PoseFrame, Follow) {
         let prior = previous.image, box = previous.people[index].box
         let next: PoseFrame
         let optical: OpticalMatch?
         if parallelTracking {
             async let prediction = Self.trackingObservation(prior, box: box, current: image)
-            next = try detectPose(image: image, time: time)
+            if let prepared {
+                next = try await withTaskCancellationHandler {
+                    try await prepared.value
+                } onCancel: {
+                    prepared.cancel()
+                }
+            } else {
+                next = try detectPose(image: image, time: time)
+            }
             optical = try await prediction
         } else {
             next = try detectPose(image: image, time: time)

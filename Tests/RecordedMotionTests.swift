@@ -6,6 +6,53 @@ import XCTest
 #endif
 
 final class RecordedMotionTests: XCTestCase {
+    #if os(macOS)
+    // Reopen the movie each run. Keep the counter, Vision settings, streaming
+    // decoder, optical match, appearance checks and all timestamps unchanged.
+    func testNextPoseTimingAndIdentity() async throws {
+        let squat = CGPoint(x: 0.55, y: 0.57)
+        let cases: [(String, GymStation, CGPoint, Int, Bool)] = [
+            ("squat-observed", .rack, squat, 3, false),
+            ("pushup-observed", .pushup, CGPoint(x: 0.44, y: 0.61), 3, false),
+            ("squat-crossing", .rack, squat, 1, true),
+            ("squat-frame-gap", .rack, squat, 1, true)
+        ]
+        for (name, station, target, count, interrupted) in cases {
+            let url = try XCTUnwrap(Bundle(for: RecordedMotionTests.self).url(forResource: name, withExtension: "mp4"))
+            var reference: MotionReview?
+            var steps: [String] = []
+            for (i, prepare) in (interrupted ? [false, true] : [false, true, true, false]).enumerated() {
+                let asset = AVURLAsset(url: url)
+                let duration = try await asset.load(.duration).seconds
+                var reader = ClipPoseReader(asset: asset, station: station.rawValue)
+                reader.prepareNextPose = prepare
+                let seed = try await reader.frame(0)
+                let distances = seed.people.map { hypot($0.torso.center.x - target.x, $0.torso.center.y - target.y) }
+                let closest = try XCTUnwrap(distances.min())
+                XCTAssertLessThan(closest, 0.24)
+                let index = try XCTUnwrap(distances.firstIndex(of: closest))
+                var trace: [String] = []
+                let start = ProcessInfo.processInfo.systemUptime
+                var review = try await reader.analyze(seed: seed, index: index, duration: duration,
+                                                      trace: { trace.append($0) }) { _ in }
+                let seconds = ProcessInfo.processInfo.systemUptime - start
+                print("FITNESS_NEXT_POSE \(name) trial=\(i) ahead=\(prepare) seconds=\(seconds) samples=\(review.samples) reps=\(review.completions) end=\(review.end)")
+                review.processingSeconds = nil
+                XCTAssertEqual(review.completions.count, count)
+                XCTAssertEqual(review.interrupted, interrupted)
+                XCTAssertFalse(trace.isEmpty)
+                if let reference {
+                    XCTAssertEqual(reference, review, "回位、定格、姿态提示和中断处都应保持不变")
+                    XCTAssertEqual(trace, steps, "每一帧中的跟踪对象和证据都必须相同")
+                } else {
+                    reference = review
+                    steps = trace
+                }
+            }
+        }
+    }
+    #endif
+
     func testAdditionalLegPressViewRequiresCurrentLimbAndContinuousIdentity() {
         func pose(shoulderShift: CGFloat = 0, hipShift: CGFloat = 0, shoulder: Double = 0.6,
                   hip: Double = 0.5, ankle: Double = 0.45) -> StationPose {
