@@ -34,6 +34,12 @@
 
 网页已部署至 Sites 第 89 版，安卓 v94 内测包来自提交 0f265f7。已有 v92 或 v93 的用户请保留旧应用，按[内测说明](android/TRIAL.md)另装新版。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
 
+原生 iPhone 动作报告已接入徒手深蹲、杠铃背蹲和俯卧撑。两次连续画面有充分证据时，指出第几次、发生了什么、下一组怎么改。无法判断肩髋姿态时，仅比较有依据的幅度或节奏，或提示用户自查。详见[动作依据与测试方法](COACHING.md)。
+
+- [原生 macOS 录像测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/51027359785)通过 64 项。真实深蹲和俯卧撑样片均识别出 3 次。深蹲遮挡和缺帧样片各在记录第 1 次后中止，未给出纠错。徒手深蹲与杠铃背蹲共用杠铃样片测试计次，需补独立徒手素材。云端 Intel Mac 分析完整深蹲样片用时 26.9 至 29.8 秒，俯卧撑样片 25.8 秒，不能据此估算手机等待时间。
+- [iPhone 模拟器](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/51029905879)通过 26 项单元测试和 3 项界面测试。界面测试预置第 2 次、5.50 秒的提示，验证点击定位、分段慢放和两次对照。可下载 Fitness-xcresult 并按 README 生成 7 张图的离线预览。真实训练中的误报、漏报仍需教练独立标注。
+- [iPhone 免签发布构建](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/51029413700)归档并通过资源和隐私声明检查。归档的应用源码与界面测试版本一致。它不是已签名的内测包。
+
 [安卓 v94 覆盖安装测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/51024081326)在 Android 15 模拟器通过。使用同一份代码、不同版本号和同一临时测试证书，核对了升级前后训练记录、计划、饮食和录像，并验证能定位播放。交付包在本机独立签名，已核对 55 个内置资源。旧版数据不会自动迁移。电脑 Chromium 已用一段旧 WebM 样片重建并保存 3 次深蹲的报告。安卓真机导入和覆盖安装仍待验证。
 
 [安卓 v93 测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/51019948664)的 14 组共 19 项全部通过。首轮的无耳机提示检查出现「语音已关闭」，未得到预期的「请先连接耳机」。失败截图里有 Pixel Launcher 无响应的系统弹窗，具体原因未定。未更改代码和断言，仅重跑这一组后通过。APK 与未签名 AAB 各 55 个内置资源已核对。网页部署后确认拍照、动作提醒和计次三个脚本与本地相同。
