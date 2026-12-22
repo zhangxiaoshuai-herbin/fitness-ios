@@ -34,6 +34,8 @@
 
 网页已部署至 Sites 第 89 版，安卓 v94 内测包来自提交 0f265f7。已有 v92 或 v93 的用户请保留旧应用，按[内测说明](android/TRIAL.md)另装新版。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
 
+[最新原生录像测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/51041956796)通过 67 项。[iPhone 测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/51041965837)通过 41 项单元测试和 3 项界面测试，[免签归档](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/51041975555)通过。试用配置只在两种深蹲上提前计算下一帧姿态。三轮对照中，完整杠铃背蹲样片有两轮更快、一轮更慢，详见[逐轮记录](README.md#深蹲录像的处理时间)。真机复测应区分停录到报告、排队和单段分析时间，并单独采集徒手深蹲。不要把云端测试耗时当作用户的等待时间。
+
 原生 iPhone 动作报告已接入徒手深蹲、杠铃背蹲和俯卧撑。两次连续画面有充分证据时，指出第几次、发生了什么、下一组怎么改。无法判断肩髋姿态时，仅比较有依据的幅度或节奏，或提示用户自查。详见[动作依据与测试方法](COACHING.md)。
 
 - [原生 macOS 录像测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/51027359785)通过 64 项。真实深蹲和俯卧撑样片均识别出 3 次。深蹲遮挡和缺帧样片各在记录第 1 次后中止，未给出纠错。徒手深蹲与杠铃背蹲共用杠铃样片测试计次，需补独立徒手素材。云端 Intel Mac 分析完整深蹲样片用时 26.9 至 29.8 秒，俯卧撑样片 25.8 秒，不能据此估算手机等待时间。

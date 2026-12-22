@@ -171,8 +171,8 @@ struct ClipPoseReader {
         parallelStationChecks = !legPress
         usesKnee = station == GymStation.rack.rawValue || station == GymStation.airSquat.rawValue || legPress
         usesPushup = station == GymStation.pushup.rawValue
-        // Only squat footage improved consistently in both timing trials.
-        // Keep prone and fixed-station readers on their established defaults.
+        // Trial default for the shared squat reader. Two runs improved and
+        // the third slowed down. See README before expanding to other stations.
         prepareNextPose = station == GymStation.rack.rawValue || station == GymStation.airSquat.rawValue
     }
 
