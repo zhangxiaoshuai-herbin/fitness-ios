@@ -49,7 +49,9 @@ final class RecordedMotionTests: XCTestCase {
             let url = try XCTUnwrap(Bundle(for: RecordedMotionTests.self).url(forResource: name, withExtension: "mp4"))
             var reference: MotionReview?
             var steps: [String] = []
-            for (i, prepare) in (interrupted ? [false, true] : [false, true, true, false]).enumerated() {
+            let modes: [Bool] = interrupted ? [false, true] : [false, true, true, false]
+            for i in modes.indices {
+                let prepare = modes[i]
                 let asset = AVURLAsset(url: url)
                 let duration = try await asset.load(.duration).seconds
                 var reader = ClipPoseReader(asset: asset, station: station.rawValue)
