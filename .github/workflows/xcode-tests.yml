@@ -12,7 +12,7 @@ on:
         description: 原生录像测试机（默认 Apple 芯片，排队超时时可单独改用 Intel）
         type: choice
         default: macos-15
-        options: [macos-15, macos-15-intel]
+        options: [macos-15, macos-15-intel, macos-26, macos-26-intel]
       release_runner:
         description: iPhone 模拟器及免签发布包的构建环境（Arm 排队超时时可切换 Intel）
         type: choice
@@ -49,7 +49,12 @@ jobs:
           if [[ "${{ inputs.suite == '训练照' }}" == "true" ]]; then
             scope=(-only-testing:FitnessMotionMacTests/TrainingAppearanceTests)
           elif [[ "${{ inputs.suite == '录像提速' }}" == "true" ]]; then
-            scope=(-only-testing:FitnessMotionMacTests/RecordedMotionTests/testNextPoseTimingAndIdentity)
+            scope=(
+              -only-testing:FitnessMotionMacTests/RecordedMotionTests/testNextPoseTimingAndIdentity
+              -only-testing:FitnessMotionMacTests/RecordedMotionTests/testCancelledAnalysisCannotAdvanceTheNextSet
+              -only-testing:FitnessMotionMacTests/RecordedMotionTests/testSameVideoCountsOnlyTheExplicitlySelectedLane
+              -only-testing:FitnessMotionMacTests/RecordedMotionTests/testSelectedWindowBoundsBothTrackersWithoutRewritingTheMovie
+            )
           fi
           xcodebuild test -project Fitness.xcodeproj -scheme FitnessMotionMac "${scope[@]}" \
             -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO \
@@ -85,6 +90,8 @@ jobs:
             scope=(
               -only-testing:FitnessTests/SideViewFeedbackTests
               -only-testing:FitnessTests/WorkoutVideoReportTests
+              -only-testing:FitnessTests/ClipAnalysisJobTests
+              -only-testing:FitnessTests/ReportWaitTests
               -only-testing:FitnessTests/TrainingPhotoLockTests
               -only-testing:FitnessUITests/TrainingFlowTests/testTapCoachingOpensTheObservedMoment
               -only-testing:FitnessUITests/TrainingFlowTests/testReportOpensLoopForEachRepetitionAndChangesSpeed

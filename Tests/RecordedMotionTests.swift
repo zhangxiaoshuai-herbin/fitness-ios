@@ -7,6 +7,34 @@ import XCTest
 
 final class RecordedMotionTests: XCTestCase {
     #if os(macOS)
+    func testCancelledAnalysisCannotAdvanceTheNextSet() async throws {
+        let url = try XCTUnwrap(Bundle(for: RecordedMotionTests.self).url(forResource: "squat-observed", withExtension: "mp4"))
+        let asset = AVURLAsset(url: url)
+        let reader = ClipPoseReader(asset: asset, station: GymStation.rack.rawValue)
+        let seed = try await reader.frame(0)
+        let person = try XCTUnwrap(seed.people.indices.first {
+            abs(seed.people[$0].torso.center.x - 0.55) < 0.12 && seed.association.isDistinct($0)
+        })
+        // Cancel from the first progress callback, between accepted frames.
+        // Isolate this in its own job so the XCTest itself remains active.
+        let cancelled = Task {
+            try await reader.analyze(seed: seed, index: person, duration: 4) { _ in
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+        }
+        do {
+            _ = try await cancelled.value
+            XCTFail("取消后不得返回可保存的报告")
+        } catch is CancellationError {}
+        XCTAssertTrue(cancelled.isCancelled)
+        let fresh = ClipPoseReader(asset: AVURLAsset(url: url), station: GymStation.rack.rawValue)
+        let review = try await fresh.analyze(seed: seed, index: person, duration: 4) { _ in }
+        XCTAssertEqual(review.completions.count, 1)
+        XCTAssertFalse(review.interrupted)
+        XCTAssertTrue((2.75...3.75).contains(try XCTUnwrap(review.completions.first)))
+        XCTAssertLessThan(review.end, 4)
+    }
+
     // Reopen the movie each run. Keep the counter, Vision settings, streaming
     // decoder, optical match, appearance checks and all timestamps unchanged.
     func testNextPoseTimingAndIdentity() async throws {
