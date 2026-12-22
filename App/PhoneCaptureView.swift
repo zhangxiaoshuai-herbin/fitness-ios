@@ -7,6 +7,8 @@ struct PhoneCaptureView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
     @StateObject private var camera = PhoneCamera()
+    @Environment(\.capturePhoto) private var standalonePhoto
+    @StateObject private var voice = HeadphoneCoach()
     private let plan: CapturePlan
     @State private var exercise: ImportedExercise
     // Bodyweight squats use the full-body corners, without the rack edge detector.
@@ -28,7 +30,35 @@ struct PhoneCaptureView: View {
     }
 
     private var busy: Bool { camera.state == .recording || camera.state == .saving }
+    private var trainingPhoto: TrainingPhotoLock? {
+        let photo = workoutID == nil ? standalonePhoto : store.trainingLock
+        return photo?.workoutID == workoutID ? photo : nil
+    }
+
+    private var previousIssue: SideViewCue.Issue? {
+        guard voice.enabled, let workoutID, let photo = trainingPhoto, let station = exercise.cameraStation,
+              let clip = store.clips.filter({
+                  $0.workoutID == workoutID && $0.station == station.rawValue && $0.date >= photo.created
+              }).max(by: { $0.date < $1.date }),
+              let item = store.videoReportItem(for: clip.id), let review = item.currentReview,
+              clip.confirmedRepetitions == review.completions.count, RepCoaching(item: item) != nil else { return nil }
+        return review.sideViewCue?.issue
+    }
+
     var body: some View {
+        content
+            .onDisappear { voice.disable(); camera.muteCoach() }
+            .onChange(of: phase) { _, next in if next != .active { voice.disable() } }
+            .onChange(of: trainingPhoto?.id) { _, _ in voice.disable() }
+            .onChange(of: voice.recordingID) { old, new in
+                if old != nil && new == nil { camera.muteCoach() }
+            }
+            .onChange(of: camera.state) { old, new in
+                if old == .recording && new == .saving { voice.finish() }
+            }
+    }
+
+    @ViewBuilder private var content: some View {
         if let receipt, receipt.reviewing, let clip = receipt.recording(in: store.clips) {
             SavedCaptureView(clip: clip, next: { self.receipt?.continueCapturing() }, done: done)
                 .id(clip.id)
@@ -51,6 +81,9 @@ struct PhoneCaptureView: View {
             Picker("拍摄动作", selection: $exercise) {
                 ForEach(ImportedExercise.allCases) { Text(plan.title(for: $0)).tag($0) }
             }.pickerStyle(.menu).disabled(busy).accessibilityIdentifier("capture.template")
+            if exercise.cameraStation?.voiceStart != nil {
+                HeadphoneCoachControls(coach: voice, busy: busy, hasPhoto: trainingPhoto != nil)
+            }
             if let station = exercise.cameraStation {
                 Text(station.guide).font(.subheadline)
                 if plan.name != nil, exercise != plan.suggestion {
@@ -90,7 +123,7 @@ struct PhoneCaptureView: View {
                     if camera.state == .preparing { ProgressView() }
                 }.aspectRatio(9.0/16, contentMode: .fit).background(.black)
                 if busy {
-                    Button(camera.state == .saving ? "正在保存…" : "结束并保存录像") { camera.stop() }
+                    Button(camera.state == .saving ? "正在保存…" : "结束并保存录像") { voice.finish(); camera.stop() }
                         .buttonStyle(ActionButton()).disabled(camera.state == .saving)
                 } else {
                     Label(camera.level ? "手机已摆正" : "请竖放手机，调平左右和前后倾角",
@@ -106,7 +139,9 @@ struct PhoneCaptureView: View {
                     Button("开始录像") {
                         let generation = camera.previewGeneration
                         camera.message = nil
-                        camera.record(station: station, confirmed: confirmed) {
+                        camera.record(station: station, confirmed: confirmed, coach: {
+                            voice.begin(exercise.cameraStation, photo: trainingPhoto, previous: previousIssue)
+                        }) {
                             let destination = reserve()
                             if destination != nil { receipt = nil }
                             return destination
@@ -139,15 +174,17 @@ struct PhoneCaptureView: View {
             confirmed = false
             camera.select(station)
         }
-        .onChange(of: exercise) { _, _ in confirmed = false; camera.select(station) }
+        .onChange(of: exercise) { _, _ in confirmed = false; voice.disable(); camera.select(station) }
         .onChange(of: camera.level) { _, aligned in if !aligned { confirmed = false } }
         .onChange(of: camera.outlineReady) { _, aligned in if !aligned { confirmed = false } }
         .onReceive(NotificationCenter.default.publisher(for: AVCaptureSession.wasInterruptedNotification, object: camera.session).receive(on: DispatchQueue.main)) { _ in
             confirmed = false
+            voice.disable()
             camera.interrupt()
         }
         .onReceive(NotificationCenter.default.publisher(for: AVCaptureSession.runtimeErrorNotification, object: camera.session).receive(on: DispatchQueue.main)) { _ in
             confirmed = false
+            voice.disable()
             camera.interrupt(needsRestart: true)
         }
         .onReceive(NotificationCenter.default.publisher(for: AVCaptureSession.interruptionEndedNotification, object: camera.session).receive(on: DispatchQueue.main)) { _ in

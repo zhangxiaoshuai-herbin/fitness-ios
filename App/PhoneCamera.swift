@@ -169,7 +169,9 @@ final class PhoneCamera: ObservableObject {
         request.continuation.resume(with: result)
     }
 
-    func record(station: GymStation?, confirmed: Bool, prepare: () -> URL?, save: @escaping @MainActor (URL) async -> Void) {
+    func muteCoach() { driver.muteCoach() }
+
+    func record(station: GymStation?, confirmed: Bool, coach: () -> VoiceRecording? = { nil }, prepare: () -> URL?, save: @escaping @MainActor (URL) async -> Void) {
         guard lifecycle.intent == .running, state == .ready, pendingPhoto == nil else { return }
         expireMeasurements()
         guard station == displayedStation,
@@ -183,7 +185,7 @@ final class PhoneCamera: ObservableObject {
         resetMeasurements()
         // Keep the owner until the driver returns this exact reservation, even
         // if the preview has disappeared before the file can be closed.
-        driver.record(to: file) { [self] reserved in
+        driver.record(to: file, coaching: coach()) { [self] reserved in
             guard recordingFile == reserved else { return }
             recordingFile = nil
             state = .saving

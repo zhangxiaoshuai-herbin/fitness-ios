@@ -1042,6 +1042,13 @@ final class TrainingFlowTests: XCTestCase {
         let phone = app.buttons["capture.source.手机三脚架"]
         waitForVisibleAction(phone)
         phone.tap()
+        let coach = app.buttons["voice.toggle"]
+        waitForVisibleAction(coach)
+        coach.tap()
+        let warning = app.staticTexts["voice.message"]
+        XCTAssertTrue(warning.waitForExistence(timeout: 8))
+        XCTAssertEqual(warning.label, "请先连接耳机")
+        attachPreview("耳机语音教练", in: app)
         let save = app.buttons["capture.fixture"]
         waitForVisibleAction(save)
         save.tap()

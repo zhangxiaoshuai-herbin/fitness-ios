@@ -89,6 +89,15 @@ jobs:
               -only-testing:FitnessTests/PhoneRecordingRecoveryTests
               -only-testing:FitnessUITests/TrainingFlowTests/testTrainingPhotoSelectsMeUntilUnlockedWithoutSubmittingAnAnalysis
             )
+          elif [[ "${{ inputs.suite == 'iPhone 语音' }}" == "true" ]]; then
+            scope=(
+              -only-testing:FitnessTests/LiveRepCoachTests
+              -only-testing:FitnessTests/HeadphoneCoachTests
+              -only-testing:FitnessTests/TrainingPhotoLockTests
+              -only-testing:FitnessTests/TrainingAppearanceTests
+              -only-testing:FitnessTests/PhoneRecordingRecoveryTests
+              -only-testing:FitnessUITests/TrainingFlowTests/testTrainingPhotoSelectsMeUntilUnlockedWithoutSubmittingAnAnalysis
+            )
           elif [[ "${{ inputs.suite == 'iPhone 动作报告' }}" == "true" ]]; then
             scope=(
               -only-testing:FitnessTests/RecordedMotionTests/testNextPoseDefaultsOnlyForSquats
@@ -115,7 +124,7 @@ jobs:
             -retry-tests-on-failure -test-iterations 2 \
             -resultBundlePath iPhone.xcresult CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=''
       - name: 导出动作报告界面
-        if: always() && matrix.scheme == 'Fitness' && inputs.suite == 'iPhone 动作报告'
+        if: always() && matrix.scheme == 'Fitness' && (inputs.suite == 'iPhone 动作报告' || inputs.suite == 'iPhone 语音')
         run: |
           if [[ -d iPhone.xcresult ]]; then
             xcrun xcresulttool export attachments --path iPhone.xcresult --output-path ReportScreens

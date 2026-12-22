@@ -14,6 +14,7 @@ final class CameraSessionDriver: NSObject, @unchecked Sendable, AVCaptureFileOut
     private var configured = false
     private var recording = CameraRecordingGate()
     private var completion: (@MainActor @Sendable (URL) -> Void)?
+    private var pendingCoach: VoiceRecording?
     private var closing = false
     private var reopen: (@MainActor @Sendable (Bool, Bool) -> Void)?
 
@@ -39,6 +40,7 @@ final class CameraSessionDriver: NSObject, @unchecked Sendable, AVCaptureFileOut
         guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
               let input = try? AVCaptureDeviceInput(device: device) else { return }
         session.beginConfiguration()
+        session.automaticallyConfiguresApplicationAudioSession = false
         defer {
             if !configured {
                 if session.outputs.contains(frames) { session.removeOutput(frames) }
@@ -95,7 +97,14 @@ final class CameraSessionDriver: NSObject, @unchecked Sendable, AVCaptureFileOut
         queue.async { [self] in sampler.cancelPhoto(id) }
     }
 
-    func record(to file: URL, finish: @escaping @MainActor @Sendable (URL) -> Void) {
+    func muteCoach() {
+        queue.async { [self] in
+            pendingCoach = nil
+            sampler.stopCoaching()
+        }
+    }
+
+    func record(to file: URL, coaching: VoiceRecording?, finish: @escaping @MainActor @Sendable (URL) -> Void) {
         sampler.pause()
         queue.async { [self] in
             guard recording.begin(file) else {
@@ -111,12 +120,16 @@ final class CameraSessionDriver: NSObject, @unchecked Sendable, AVCaptureFileOut
                 finishRecording(file)
                 return
             }
+            pendingCoach = coaching
             movie.startRecording(to: file, recordingDelegate: self)
         }
     }
 
     func stop(file: URL) {
         queue.async { [self] in
+            guard recording.file?.standardizedFileURL == file.standardizedFileURL else { return }
+            pendingCoach = nil
+            sampler.stopCoaching()
             if recording.requestStop(file) { movie.stopRecording() }
         }
     }
@@ -138,7 +151,15 @@ final class CameraSessionDriver: NSObject, @unchecked Sendable, AVCaptureFileOut
     func fileOutput(_ output: AVCaptureFileOutput, didStartRecordingTo file: URL,
                     from connections: [AVCaptureConnection]) {
         queue.async { [self] in
-            if recording.didStart(file) { movie.stopRecording() }
+            guard recording.file?.standardizedFileURL == file.standardizedFileURL else { return }
+            if recording.didStart(file) { movie.stopRecording(); return }
+            guard let coaching = pendingCoach, !closing else { return }
+            pendingCoach = nil
+            guard let clock = session.synchronizationClock else {
+                DispatchQueue.main.async { coaching.send(coaching.id, .lost, 0) }
+                return
+            }
+            sampler.startCoaching(coaching, after: CMClockGetTime(clock))
         }
     }
 
@@ -153,6 +174,8 @@ final class CameraSessionDriver: NSObject, @unchecked Sendable, AVCaptureFileOut
         dispatchPrecondition(condition: .onQueue(queue))
         guard let original = recording.takeFinished(file), let finish = completion else { return }
         completion = nil
+        pendingCoach = nil
+        sampler.stopCoaching()
         DispatchQueue.main.async { finish(original) }
         guard closing else { return }
         closing = false
@@ -217,8 +240,54 @@ private final class AlignmentSampler: NSObject, @unchecked Sendable, AVCaptureVi
         }
     }
 
+    private var voice: VoiceRecording?
+    private var tracker: LiveRepCoach?
+    private var origin = 0.0
+    private var uptime = 0.0
+    private var sampled = -1.0
+
+    func startCoaching(_ recording: VoiceRecording, after: CMTime) {
+        let now = ProcessInfo.processInfo.systemUptime
+        queue.async { [self] in
+            guard after.isNumeric else {
+                DispatchQueue.main.async { recording.send(recording.id, .lost, now) }
+                return
+            }
+            voice = recording
+            tracker = LiveRepCoach(reference: recording.photo.appearance, station: recording.station)
+            origin = after.seconds
+            uptime = now
+            sampled = -1
+        }
+    }
+
+    func stopCoaching() {
+        queue.async { [self] in voice = nil; tracker = nil }
+    }
+
     func pause() {
-        queue.async { [self] in report = nil }
+        queue.async { [self] in report = nil; voice = nil; tracker = nil }
+    }
+
+    private func observe(_ sample: CMSampleBuffer, at time: Double, recording: VoiceRecording) {
+        guard time.isFinite, time >= origin, time - sampled >= 0.095 else { return }
+        sampled = time
+        let acquired = uptime + (time - origin)
+        let event: LiveCoachEvent? = autoreleasepool {
+            guard ProcessInfo.processInfo.systemUptime - acquired <= 0.35,
+                  CMSampleBufferDataIsReady(sample),
+                  let buffer = CMSampleBufferGetImageBuffer(sample) else { return .lost }
+            let raw = CIImage(cvPixelBuffer: buffer)
+            let scale = min(1, 720 / max(raw.extent.width, raw.extent.height))
+            let input = raw.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            guard let image = photoContext.createCGImage(input, from: input.extent.integral, format: .RGBA8,
+                                                         colorSpace: CGColorSpaceCreateDeviceRGB(), deferred: false),
+                  let pose = try? ClipPoseReader.trainingPortrait(image) else { return .lost }
+            return tracker?.consume(PoseFrame(image: image, people: pose.people, time: time))
+        }
+        guard let event else { return }
+        if event == .lost { voice = nil; tracker = nil }
+        DispatchQueue.main.async { recording.send(recording.id, event, acquired) }
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
@@ -228,6 +297,7 @@ private final class AlignmentSampler: NSObject, @unchecked Sendable, AVCaptureVi
         let timestamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
         if photo != nil { deliverPhoto(sampleBuffer, at: timestamp) }
         let time = timestamp.seconds
+        if let voice { observe(sampleBuffer, at: time, recording: voice); return }
         guard let report, time.isFinite, time - previousSample >= 0.25 || time < previousSample,
               let buffer = CMSampleBufferGetImageBuffer(sampleBuffer),
               CVPixelBufferGetPlaneCount(buffer) >= 1 else { return }
