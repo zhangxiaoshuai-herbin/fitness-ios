@@ -1,10 +1,11 @@
 """Safety regression for an olive-on-olive outfit with intermittent identity loss.
 The complete clip is still recorded. This is not an accuracy or recall test.
 """
+import sys
 from photo_to_report import start_locked, Files, model_files, ROOT, partial, ThreadingHTTPServer, Thread, sync_playwright, expect, os
 
 
-def run(browser,origin):
+def run(browser,origin,slow=False):
     page,errors=start_locked(browser,origin)
     q=page.locator
     expect(q('#coach-mode')).to_have_value('off')
@@ -16,6 +17,37 @@ def run(browser,origin):
         cues.push([event,locked]);fn(event,locked);
       };
     }""")
+    if slow:
+        # Delay delivery, not capture, and use the original model result.
+        # No keypoints, photos or clothing data leave the real worker.
+        page.evaluate("""()=>{
+          const post=Worker.prototype.postMessage;
+          let next=1.25;
+          window.stalls=[];
+          Worker.prototype.postMessage=function(m,...rest){
+            if(m?.coach && m.image){
+              const at=performance.now(), row=stalls.at(-1);
+              if(row && !row.gap){
+                row.gap=Math.round((m.clock-row.clock)*1000);
+                row.sent=Math.round(at-row.start);
+              }
+              if(fixture.currentTime>=next && fixture.currentTime<next+.5 && stalls.length<3){
+                next+=3;
+                const receive=this.onmessage;
+                const sample={start:at,clock:m.clock};
+                stalls.push(sample);
+                this.onmessage=e=>{
+                  sample.ready=Math.round(performance.now()-at);
+                  setTimeout(()=>{
+                    sample.reply=Math.round(performance.now()-at);
+                    receive.call(this,e);
+                  },Math.max(0,250-(performance.now()-at)));
+                };
+              }
+            }
+            return post.call(this,m,...rest);
+          };
+        }""")
     q('#camera-confirm').check()
     q('#camera-record').click()
     q('#camera-stop').wait_for()
@@ -27,6 +59,16 @@ def run(browser,origin):
     cues=page.evaluate('cues')
     completed=[v for v,ok in cues if ok and v and v['complete']]
     print(len(cues),'samples,',sum(ok for v,ok in cues),'locked,',completed)
+    if slow:
+        stalls=page.evaluate('stalls')
+        print('delayed replies (ms)',stalls)
+        assert stalls, 'No controlled delay during live coaching'
+        for row in stalls:
+            assert row['ready']<240 and 240<=row['reply']<320, row
+            assert row['sent']>=row['reply'] and 0<row['gap']<=210, row
+        # Ambiguity may stop coaching during this public clip. A shortened
+        # session is not evidence of surviving all three slowdowns.
+        assert len(stalls)==3, stalls
     assert any(ok for _,ok in cues), 'No confirmed camera frames at all'
     # Always present a genuine ambiguous frame, even if the single-person
     # clip passed without interruption. The same camera keeps recording.
@@ -56,7 +98,7 @@ if __name__=='__main__':
             with sync_playwright() as pw:
                 browser=pw.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_CHROMIUM_EXECUTABLE'),
                     args=['--autoplay-policy=no-user-gesture-required','--enable-unsafe-swiftshader'])
-                run(browser,f'http://127.0.0.1:{server.server_port}/')
+                run(browser,f'http://127.0.0.1:{server.server_port}/',slow='--slow' in sys.argv)
                 browser.close()
         finally:
             server.shutdown()
