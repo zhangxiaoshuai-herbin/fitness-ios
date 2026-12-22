@@ -8,14 +8,29 @@ legacy=cn.fitcalendar.training
 if adb shell pm list packages | tr -d '\r' | grep -Fx -e "package:$pkg" -e "package:$legacy"; then
   echo "Expected a clean emulator"; exit 1
 fi
-adb shell wm size 720x1560
-adb shell wm density 280
-adb shell cmd connectivity airplane-mode enable
-adb shell svc wifi disable
-adb shell svc data disable
 adb install check/legacy.apk
 adb install check/baseline.apk
 adb install check/test.apk
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.HOME
+sleep 6
+adb shell wm size 720x1600
+sleep 3
+adb shell wm density 280
+sleep 5
+# Boot-complete does not guarantee telephony has registered its service.
+for service in phone wifi connectivity; do
+  for attempt in {1..30}; do
+    if adb shell service check "$service" | grep -Fq ': found'; then break; fi
+    sleep 2
+  done
+  adb shell service check "$service" | tee -a upgrade-results/services.txt | grep -F ': found'
+done
+adb shell cmd connectivity airplane-mode enable
+adb shell svc wifi disable
+adb shell svc data disable
+adb shell dumpsys connectivity | grep -i 'active default network' || true
 adb logcat -c
 adb logcat -s TestRunner chromium AndroidRuntime >upgrade-results/log.txt &
 logger=$!
