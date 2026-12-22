@@ -1,8 +1,39 @@
 'use strict';
-importScripts('./pose-model.js','./rep-cycles.js');
+importScripts('./pose-model.js','./rep-cycles.js','./review-tracking.js');
 const liveCoach=RepCycles.live();
 
-let surface, context;
+let surface, context, prior;
+function verifySquat(image,data,people,poses,pixels){
+  const {width:w,height:h}=image;
+  if(!data.allowRetry || !prior || data.coach?.kind!=='squat' ||
+      prior.token!==data.coach.token || prior.run<3 || !(data.clock>prior.at && data.clock-prior.at<=.21) ||
+      poses.length<1 || poses.length>2)return;
+  const views=poses.map((pose,i)=>({pose,body:ReviewTracking.body(pose,people[i],w,h)}));
+  if(views.some(v=>!v.body?.shirt))return;
+  // Recheck this exact picture only. Never switch to a different
+  // timestamp, or to the nearest of two overlapping lifters.
+  const w2=Math.round(w*.87),h2=Math.round(h*.87);
+  const small=new OffscreenCanvas(w2,h2);
+  small.getContext('2d',{alpha:false}).drawImage(image,0,0,w2,h2);
+  const frame=small.transferToImageBitmap();
+  try{
+    const found=detector.detect(frame).landmarks;
+    if(found.length!==1)return;
+    const pose=found[0],people2=OutfitMatcher.people(pixels,found);
+    if(OutfitMatcher.match(data.check,people2)!==0)return;
+    const body=ReviewTracking.body(pose,people2[0],w,h);
+    if(!body?.shirt || !ReviewTracking.sameSide(poses[0],pose,w,h,body.span))return;
+    if(poses.length===2){
+      if(!views.every(v=>ReviewTracking.agrees(poses,pose,w,h,v.body,body)) &&
+          !ReviewTracking.sameSquat([...views,{pose,body}],w,h))return;
+    }else if(!ReviewTracking.agrees([poses[0],pose],pose,w,h,views[0].body,body))return;
+    const planted=[27,28].some(i=>[prior.pose[i],pose[i],...poses.map(p=>p[i])].every(p=>
+      p?.visibility>=.65 && (p.presence??1)>=.65 &&
+      Math.hypot((p.x-pose[i].x)*w,(p.y-pose[i].y)*h)<.055*Math.min(w,h)));
+    if(!planted)return;
+    return {person:people2[0],pose};
+  }finally{frame.close();small.width=small.height=0;}
+}
 function openingMatch(image,cue){
   // Independent checks against the original outfit. Refuse an extra
   // skeleton even when one candidate looks much closer.
@@ -40,9 +71,12 @@ self.onmessage = async ({data,ports}) => {
     }
     context.drawImage(image,0,0);
     const {landmarks} = detector.detect(image);
-    const people=OutfitMatcher.people(context.getImageData(0,0,image.width,image.height),landmarks);
+    const pixels=context.getImageData(0,0,image.width,image.height);
+    let people=OutfitMatcher.people(pixels,landmarks);
     if(data.check){
-      const match=OutfitMatcher.match(data.check,people);
+      let match=OutfitMatcher.match(data.check,people),points=landmarks;
+      const verified=match==null && verifySquat(image,data,people,landmarks,pixels);
+      if(verified){people=[verified.person];points=[verified.pose];match=0;}
       let retry=null;
       if(data.allowRetry && match==null){
         const evidence=OutfitMatcher.reconsider(data.check,people,landmarks,image.width/image.height);
@@ -62,9 +96,12 @@ self.onmessage = async ({data,ports}) => {
         }
       }
       let coach=null;
-      if(data.coach && match===0 && people.length===1 && landmarks.length===1 && !retry){
-        coach=liveCoach.observe(data.coach,data.clock,landmarks[0],image.width,image.height);
-      }else liveCoach.reset();
+      if(data.coach && match===0 && people.length===1 && points.length===1 && !retry){
+        const connected=prior && prior.token===data.coach.token && data.clock>prior.at && data.clock-prior.at<=.21;
+        prior={pose:{27:points[0][27],28:points[0][28]},
+          at:data.clock,token:data.coach.token,run:verified?0:connected?prior.run+1:1};
+        coach=liveCoach.observe(data.coach,data.clock,points[0],image.width,image.height);
+      }else {prior=null;liveCoach.reset();}
       self.postMessage({match: match==null ? null : people[match].box, count:people.length, retry,coach});
     } else {
       // Show numbered candidates on the frozen frame. No face coordinates

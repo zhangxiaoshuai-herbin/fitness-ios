@@ -44,9 +44,18 @@ function recheck(image,observation,resuming=false,scale=.87){
       const single=found[0].fill(null,0,11);
       const one=ReviewTracking.body(single,person,w,h);
       observation.reason='scaled-agreement';
-      if(!one?.shirt || !bodies.every(b=>ReviewTracking.agrees(poses,single,w,h,b,one)))return null;
+      if(!one?.shirt)return null;
+      const exact=bodies.every(b=>ReviewTracking.agrees(poses,single,w,h,b,one));
+      // A truncated waist box cannot agree at the shoulders. It must
+      // independently pass the full two-pair, two-mirror stance check
+      // below. A solo detection by itself never resolves that ambiguity.
       const checked=recheck(image,observation,true,.96);
       if(!checked)return null;
+      if(!exact){
+        observation.reason='primary-agreement';
+        if(!checked.primary || !ReviewTracking.sameSquat(
+            [...checked.primary,{pose:single,body:one},{pose:checked.points,body:checked.p}],w,h))return null;
+      }
       observation.reason='scaled-side';
       if(!follow.corroborated(one,checked.p) || !ReviewTracking.sameSide(single,checked.points,w,h,one.span))return null;
       return checked;
@@ -77,7 +86,7 @@ function recheck(image,observation,resuming=false,scale=.87){
         ReviewTracking.nestedSquat(views,stance,w,h) ||
         ReviewTracking.nestedSquat(views,stance,w,h,[a,b]);
       if(!primary || !ReviewTracking.sameSquat([...primary,a,b],w,h))return null;
-      return {p:a.body,points:a.pose};
+      return {p:a.body,points:a.pose,primary};
     }
     // After a hold require two independently mirrored views. A single
     // downscaled detection cannot establish absence of a second person.
