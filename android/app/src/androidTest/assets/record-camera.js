@@ -26,7 +26,11 @@
     const timestamp=Math.round((performance.now()-start)*1000);
     try {
       let copy;
-      if(['I420','NV12'].includes(frame.format)){
+      if(window.testShift){
+        ctx.fillStyle='#202020';ctx.fillRect(0,0,canvas.width,canvas.height);
+        ctx.drawImage(frame,window.testShift,0);
+        copy=new VideoFrame(canvas,{timestamp});
+      }else if(['I420','NV12'].includes(frame.format)){
         const raw=new Uint8Array(frame.allocationSize());
         const layout=await frame.copyTo(raw);
         copy=new VideoFrame(raw,{format:frame.format,layout,codedWidth:frame.visibleRect.width,

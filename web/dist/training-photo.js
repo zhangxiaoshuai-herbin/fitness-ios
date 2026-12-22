@@ -35,6 +35,9 @@ const TrainingPhoto = (() => {
     const verify=el('photo-verify');
     let followed=false, confirmAgain=false, pendingStamp=-Infinity;
     let retry=null,lastSample=-Infinity,lastCount=0,opening=null;
+    // Only compare a frozen selection with the first fresh frames of this camera.
+    // A later set may reuse the outfit, never this position or an earlier confirmation.
+    let anchor=null,approval=null;
     let reserveTimer,spare;
     const busy=()=>['loading','counting','reading','confirm'].includes(mode);
     const status=text=>{if(hint.textContent!==text) hint.textContent=text;};
@@ -78,7 +81,7 @@ const TrainingPhoto = (() => {
     function stop(){
       generation++;
       clearInterval(tick);clearTimeout(loop);clearTimeout(deadline);clearTimeout(expiry);
-      worker?.terminate();worker=null;
+      worker?.terminate();worker=null;anchor=null;approval=null;
       clearPicture();cue=null;requesting=false;previousTime=-1;
       mode='idle';followed=false;confirmAgain=false;verify.hidden=true;
     }
@@ -140,7 +143,7 @@ const TrainingPhoto = (() => {
         return;
       }
       const pick=(entry,button)=>{
-        chosen=entry.cue;
+        chosen=entry.cue;anchor=entry.box;
         layer.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
         status('绿框里是你吗？确认后按这身衣服找你。');
         buttons();
@@ -161,15 +164,20 @@ const TrainingPhoto = (() => {
       expiry=setTimeout(()=>reset('确认已超时，照片已清除。'),45000);
     }
     function recheck(){
-      verify.hidden=recording;
-      status(recording?'录像继续，先练完这组。停录后再核对黄框。':'跟踪中断过。请确认黄框里是你，再继续跟随。');
+      verify.hidden=recording || !!approval;
+      status(recording?'录像继续，先练完这组。停录后再核对黄框。':
+        approval?'正在重新确认位置…':followed?'跟踪中断过。请确认黄框里是你，再继续跟随。':'请看实时画面，确认黄框里是你。');
     }
     // A tentative observation can only remove a box. A second unclear
     // sample, a stale result, an empty frame or an extra person ends the
     // attempt. Never extend a retry deadline with later evidence.
     function adjacent(a,b){
-      return a && b && Math.hypot(a.x+a.width/2-b.x-b.width/2,
-        a.y+a.height/2-b.y-b.height/2)<Math.max(.055,.55*Math.min(a.height,b.height));
+      if(!a || !b)return false;
+      const dx=a.x+a.width/2-b.x-b.width/2,dy=a.y+a.height/2-b.y-b.height/2;
+      // A squat can move rapidly downwards. Do not allow the same distance
+      // sideways into the next lane, even with a tall upright torso.
+      const lateral=Math.min(.65*Math.min(a.width,b.width),.065*Math.max(1,video.videoHeight/video.videoWidth));
+      return Math.abs(dx)<lateral && Math.hypot(dx,dy)<Math.max(.055,.55*Math.min(a.height,b.height));
     }
     function continuous(a,b){
       if(!adjacent(a,b))return false;
@@ -270,6 +278,18 @@ const TrainingPhoto = (() => {
       const a=previous;previous=match;
       const position=match && fits(match);
       const near=position && adjacent(a,match);
+      // Comparing two live boxes with one another is insufficient. A similar
+      // outfit could have appeared elsewhere while the still was on screen.
+      if(anchor && (!position || !continuous(anchor,match))){
+        anchor=null;confirmAgain=true;
+      }
+      if(approval){
+        if(!near || recording || now-approval.since>1050 || !continuous(approval.box,match)){
+          approval=null;
+        }else if(stamp>=approval.since){
+          approval=null;confirmAgain=false;
+        }
+      }
       let defer=false;
       if(retry){
         if(!confirmAgain && recent && now-retry.since<=420 && count===1 && position &&
@@ -281,7 +301,7 @@ const TrainingPhoto = (() => {
               uncertain && fits(uncertain) && continuous(a,uncertain)){
         retry={box:uncertain,since:stamp,first:false};defer=true;
       }
-      row.dataset.matched=near && !defer?'yes':'no';
+      row.dataset.matched=near && !defer?(confirmAgain?'check':'yes'):'no';
       if(!defer && !near && (followed || (count>1 && !match)))confirmAgain=true;
       verify.hidden=true;
       if(defer){
@@ -291,10 +311,9 @@ const TrainingPhoto = (() => {
         box.className='photo-follow'+(confirmAgain?' photo-check':'');Object.assign(box.style,position);
         layer.append(box);
         if(confirmAgain){
-          row.dataset.matched='check';
           recheck();
         }else{
-          followed=true;
+          followed=true;anchor=null;
           status(owner && !recording?'已跟随。开录时的框会随原片保存在本机，回看请核对。旁人也会入镜。':
             '正在跟随绿框里的人。原片也会拍到旁人。');
         }
@@ -305,7 +324,8 @@ const TrainingPhoto = (() => {
       noteOpening(match,count,stamp,now);
       expiry=setTimeout(()=>{
         layer.replaceChildren();previous=null;retry=null;opening=null;row.dataset.matched='no';verify.hidden=true;
-        if(followed)confirmAgain=true;
+        if(followed || anchor)confirmAgain=true;
+        anchor=null;approval=null;
         status('画面不清楚，已暂停跟随。');
         if(recording)window.CoachVoice?.feedback(null,false);
       },defer?420:1050);
@@ -400,7 +420,9 @@ const TrainingPhoto = (() => {
     }
     verify.onclick=()=>{
       if(recording || !alive() || mode!=='tracking' || !confirmAgain || verify.hidden)return;
-      confirmAgain=false;verify.hidden=true;
+      if(!previous || row.dataset.matched!=='check')return;
+      approval={box:previous,since:performance.now()};
+      verify.hidden=true;
       status('正在重新确认位置…');
     };
     primary.onclick=()=>{
@@ -424,6 +446,7 @@ const TrainingPhoto = (() => {
     },record(value){
       if(recording===value)return;
       if(!value)opening=null;
+      else approval=null;
       discardSpare();
       recording=value;buttons();
       if(confirmAgain && row.dataset.matched==='check')recheck();

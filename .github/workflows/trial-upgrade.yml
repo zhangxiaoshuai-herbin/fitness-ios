@@ -2,7 +2,7 @@ name: 安卓内测版覆盖安装
 on:
   workflow_dispatch:
   push:
-    branches: [ci/android-trial-v94, ci/android-focus-v100]
+    branches: [ci/android-trial-v94, ci/android-focus-v100, ci/android-lock-v101]
     paths: ['android/**', '.github/workflows/trial-upgrade.yml']
 permissions:
   contents: read

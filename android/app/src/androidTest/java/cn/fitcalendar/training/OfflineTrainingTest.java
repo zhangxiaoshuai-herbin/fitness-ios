@@ -513,7 +513,7 @@ public class OfflineTrainingTest {
         js("document.querySelector('dialog[open]').close()");
         assertEquals("3",js("JSON.parse(localStorage.getItem(storageKey)).logs[0].total"));
     }
-    void startLockedCamera() throws Exception {
+    void startFrozenCamera() throws Exception {
         openPage();
         js("FitnessWorkout.start('自由训练','徒手深蹲')");
         waitFor("document.querySelector('#workout-camera')", 12);
@@ -530,8 +530,32 @@ public class OfflineTrainingTest {
         waitFor("document.querySelector('#live').readyState>=2 && !document.querySelector('#training-photo').hidden", 20);
         tap("#photo-action");
         waitFor("document.querySelector('#training-photo')?.dataset.mode==='confirm'", 45);
+    }
+    void startLockedCamera() throws Exception {
+        startFrozenCamera();
         tap("#photo-action");
         waitFor("document.querySelector('#training-photo')?.dataset.matched==='yes'", 25);
+    }
+
+    @Test public void movedDuringPhotoConfirm() throws Exception {
+        checkTrialVersion(false);
+        startFrozenCamera();
+        String row="document.querySelector('#training-photo')";
+        js("window.testShift=-85;window.wasGreen=false;new MutationObserver(()=>{"
+            +"if("+row+".dataset.matched==='yes')window.wasGreen=true;})"
+            +".observe("+row+",{attributes:true,attributeFilter:['data-matched']})");
+        SystemClock.sleep(850);
+        tap("#photo-action");
+        waitFor(row+".dataset.matched==='check' && !document.querySelector('#photo-verify').hidden",25);
+        assertEquals("false",js("window.wasGreen"));
+        tap("#photo-verify");
+        waitFor(row+".dataset.matched==='yes'",18);
+        js("window.testShift=0");
+        waitFor(row+".dataset.matched==='check'",25);
+        SystemClock.sleep(850);
+        assertEquals("\"check\"",js(row+".dataset.matched"));
+        assertEquals("0",js("document.querySelectorAll('#photo-overlay canvas').length"));
+        android.util.Log.i("TestRunner","Lane change required approval before and after first lock");
     }
     // Only the two tests using the bundled public-domain camera fixture call
     // this helper. Retain the failing VP8 sample, never a real camera stream.

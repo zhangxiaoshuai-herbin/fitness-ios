@@ -57,7 +57,7 @@ const doubt = {match:null,count:1,retry:person().box};
 
 // Drive the real UI state machine with deterministic capture and result times.
 // No hardware, worker downloads, DOM dependencies or sleeps.
-async function camera(owner='one') {
+async function camera(owner='one',startFresh=false) {
   let now = 0, tick, worker;
   const timers = new Set(), nodes = new Map();
   const node = () => ({
@@ -109,9 +109,11 @@ async function camera(owner='one') {
     if (row.dataset.matched==='no') assert.equal(el('photo-overlay').children.length,0);
     return row.dataset.matched;
   }
-  assert.equal(await frame(clear),'no');
-  assert.equal(worker.last.allowRetry,false);
-  assert.equal(await frame(clear),'yes');
+  if(!startFresh){
+    assert.equal(await frame(clear),'no');
+    assert.equal(worker.last.allowRetry,false);
+    assert.equal(await frame(clear),'yes');
+  }
   function record(id=owner,stream=input) {
     const recorder = {state:'recording',stream};
     ui.beginRecording(recorder,id);
@@ -141,6 +143,51 @@ async function camera(owner='one') {
   }
   return {frame,worker,verify:el('photo-verify'),ui,video,record,advance,coach,sync};
 }
+
+test('an outfit elsewhere or a disappearance before the first green box needs approval',async()=>{
+  const other={match:person(.61).box,count:1};
+  for(const first of [other,{match:null,count:0},{match:null,count:2},clear]){
+    const {frame,verify,record,ui,worker}=await camera('one',true);
+    assert.equal(await frame(first),'no');
+    const second=first===clear?{match:person(.59).box,count:1}:other;
+    assert.notEqual(await frame(second),'yes');
+    assert.equal(await frame(second),'check');
+    assert.equal(verify.hidden,false);
+    const rec=record();
+    assert.equal(await frame(second),'check');
+    assert.equal(worker.last.allowRetry,false);
+    assert.equal(ui.takeHint(rec,'one'),null);
+  }
+});
+test('confirm only the box actually shown, on a post-tap frame',async()=>{
+  const {frame,verify}=await camera('one',true);
+  const left={match:person(.39).box,count:1};
+  await frame(left);
+  assert.equal(await frame(left),'check');
+  assert.equal(await frame(left,40,0,()=>verify.onclick()),'check');
+  assert.equal(verify.hidden,true);
+  assert.equal(await frame(clear),'no');
+  assert.equal(await frame(clear),'check');
+  assert.equal(verify.hidden,false);
+  verify.onclick();
+  assert.equal(await frame(clear),'yes');
+});
+test('moving down is not a lane change, a sudden sideways jump stops voice and opening hints',async()=>{
+  const {frame,record,ui,coach}=await camera();
+  assert.equal(await frame({...clear,match:{...person().box,y:.32}}),'yes');
+  const {events}=coach();
+  const rec=record();
+  const moved={...clear,match:person(.59).box};
+  assert.equal(await frame(moved),'no');
+  assert.equal(await frame(moved),'check');
+  assert.deepEqual(events.map(e=>e.locked),[false,false]);
+  assert.equal(ui.takeHint(rec,'one'),null);
+});
+test('small position changes in the same lane do not add a confirmation',async()=>{
+  const {frame}=await camera('one',true);
+  assert.equal(await frame({match:person(.51).box,count:1}),'no');
+  assert.equal(await frame({match:person(.52).box,count:1}),'yes');
+});
 
 test('hide immediately, then require two new nearby strict single-person frames', async () => {
   const {frame,worker} = await camera();
