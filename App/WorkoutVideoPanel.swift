@@ -29,6 +29,7 @@ struct WorkoutVideoPanel: View {
     @State private var onlyActions = false
     @State private var expanded = false
     @State private var selectedID: UUID?
+    @State private var focusID: UUID?
     @State private var checking: WorkoutVideoReport.Item?
     @State private var pendingSet: VideoSetRequest?
 
@@ -38,6 +39,10 @@ struct WorkoutVideoPanel: View {
         let canFilter = !queue.isEmpty && queue.count < report.items.count
         let filtering = onlyActions && canFilter
         let visible = filtering ? queue : (expanded ? report.items : Array(report.items.prefix(2)))
+        let focus = filtering ? nil : WorkoutCoachFocus(report: report, workout: workoutID)
+        if let focus {
+            WorkoutFocusView(focus: focus) { focusID = $0 }
+        }
         Panel {
             Text("录像分析").font(.headline)
             Text(report.summary).font(.subheadline).foregroundStyle(Ink.muted)
@@ -62,7 +67,7 @@ struct WorkoutVideoPanel: View {
                     .accessibilityIdentifier("report.needsAction")
             }
             ForEach(visible) { item in
-                videoRow(item)
+                videoRow(item, featured: focus?.shows(item.id) == true)
             }
             if !filtering && report.items.count > 2 {
                 Button(expanded ? "收起录像列表" : "展开其余 \(report.items.count - 2) 段") {
@@ -78,6 +83,15 @@ struct WorkoutVideoPanel: View {
             }
         }
         // Keep navigation alive when verification removes the row from the filter.
+        .navigationDestination(item: $focusID) { id in
+            if let item = report.items.first(where: { $0.id == id }),
+               let moment = WorkoutCoachFocus.Moment(item, in: workoutID) {
+                ClipPlayer(url: store.clipURL(moment.clip), startTime: moment.cue.time, cue: moment.cue)
+                    .id(moment.cue.time)
+            } else {
+                Text("这段录像的结果有变化，请返回报告核对。")
+            }
+        }
         .navigationDestination(item: $selectedID) { id in
             if let clip = report.items.first(where: { $0.id == id })?.clip {
                 if clip.recordedExerciseName != nil { ClipAnalysisView(clip: clip) }
@@ -112,7 +126,7 @@ struct WorkoutVideoPanel: View {
     }
 
     @ViewBuilder
-    private func videoRow(_ item: WorkoutVideoReport.Item) -> some View {
+    private func videoRow(_ item: WorkoutVideoReport.Item, featured: Bool) -> some View {
         let clip = item.clip
         let title = "第 \(item.number) 段 · \(clip.displayStation)"
         Button { selectedID = clip.id } label: {
@@ -127,7 +141,7 @@ struct WorkoutVideoPanel: View {
                 .accessibilityIdentifier("report.analysis.\(item.number)")
         }
         let coaching = RepCoaching(item: item)
-        RepCoachLink(cue: coaching, number: item.number, url: store.clipURL(clip))
+        if !featured { RepCoachLink(cue: coaching, number: item.number, url: store.clipURL(clip)) }
         if item.suggestedCount != nil {
             Button { checking = item } label: {
                 Label("核对次数", systemImage: "checkmark.circle")

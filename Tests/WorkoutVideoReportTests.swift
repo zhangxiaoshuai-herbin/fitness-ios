@@ -17,6 +17,82 @@ final class WorkoutVideoReportTests: XCTestCase {
         return .init(clip: clip, number: 1, phase: phase, sets: sets)
     }
 
+    private func moment(_ workout: UUID, _ number: Int, _ station: GymStation = .rack,
+                        _ issue: SideViewCue.Issue? = .hipsFirst, index: Int = 0) -> WorkoutVideoReport.Item {
+        var clip = TrainingClip(station: station.rawValue, workoutID: workout, review: twoRepetitions())
+        if let issue {
+            clip.review?.sideViewCue = SideViewCue(issue: issue, index: index, time: index == 0 ? 1.5 : 4.5)
+        }
+        return .init(clip: clip, number: number, phase: .complete, sets: [])
+    }
+
+    func testFocusFindsRepeatedIssueEvenOutsideVisibleRowsAndKeepsVideoNumbers() throws {
+        let workout = UUID()
+        let first = moment(workout, 1)
+        let third = moment(workout, 3, index: 1)
+        let other = moment(workout, 5, .airSquat)
+        let selfReview = moment(workout, 6, .rack, nil)
+        let items = [selfReview, other, first, third, moment(workout, 2), moment(UUID(), 4)]
+        let report = WorkoutVideoReport(items: items, unsaved: 2)
+        let focus = try XCTUnwrap(WorkoutCoachFocus(report: report, workout: workout))
+        XCTAssertEqual(focus.count, 3)
+        XCTAssertEqual(focus.latest.id, third.id)
+        XCTAssertEqual(focus.latest.cue.exercise, "杠铃背蹲")
+        XCTAssertEqual(focus.latest.label, "第 3 段 · 第 2 次")
+        XCTAssertEqual(focus.latest.cue.time, 4.5)
+        XCTAssertEqual(focus.first?.id, first.id)
+        XCTAssertEqual(focus.first?.cue.time, 1.5)
+        XCTAssertTrue(focus.shows(third.id))
+        XCTAssertFalse(focus.shows(other.id))
+        XCTAssertFalse(focus.shows(items[4].id))
+        XCTAssertEqual(report.reviewQueue.count, 6)
+        let one = WorkoutVideoReport(items: [first], unsaved: 0)
+        XCTAssertNil(WorkoutCoachFocus(report: one, workout: workout))
+    }
+
+    func testFocusRejectsStaleAndDisputedEvidenceAndNeverPromotesComparisons() throws {
+        let workout = UUID()
+        let valid = moment(workout, 2)
+        let comparison = moment(workout, 1, .airSquat, nil)
+        func focus(_ item: WorkoutVideoReport.Item) -> WorkoutCoachFocus? {
+            WorkoutCoachFocus(report: .init(items: [comparison, item], unsaved: 0), workout: workout)
+        }
+        XCTAssertEqual(focus(valid)?.count, 1)
+        XCTAssertNil(focus(valid)?.first)
+        for phase in [WorkoutVideoReport.Phase.check, .queued, .running, .failed, .paused, .choose, .playback] {
+            XCTAssertNil(focus(.init(clip: valid.clip, number: 2, phase: phase)))
+        }
+        var clip = valid.clip
+        clip.confirmedRepetitions = 1
+        XCTAssertNil(focus(.init(clip: clip, number: 2, phase: .complete)))
+        clip.confirmedRepetitions = 2
+        let linked = SetRecord(exercise: "杠铃背蹲", reps: 3, kilograms: 20, videoClipID: clip.id)
+        XCTAssertNil(focus(.init(clip: clip, number: 2, phase: .complete, sets: [linked])))
+        clip.review?.stopReason = .uncertainMatch
+        XCTAssertNil(focus(.init(clip: clip, number: 2, phase: .complete)))
+        XCTAssertNil(focus(moment(workout, 2, .pushup, nil)))
+        XCTAssertNil(focus(moment(workout, 2, .bench)))
+        XCTAssertNil(focus(moment(workout, 2, .rack, .hipsLow)))
+        XCTAssertNil(focus(moment(UUID(), 2)))
+        XCTAssertNil(focus(moment(workout, 1)))
+        XCTAssertNil(focus(.init(clip: comparison.clip, number: 2, phase: .complete)))
+    }
+
+    func testFocusDoesNotCombineOppositeCuesOrDifferentSquatTemplates() throws {
+        let workout = UUID()
+        let latest = moment(workout, 5, .pushup, .hipsLow)
+        let before = [moment(workout, 1, .pushup, .hipsHigh), moment(workout, 2, .pushup, .hipsHigh),
+                      moment(workout, 3, .rack), moment(workout, 4, .airSquat)]
+        let newer = WorkoutVideoReport(items: [latest] + before, unsaved: 0)
+        let focus = try XCTUnwrap(WorkoutCoachFocus(report: newer, workout: workout))
+        XCTAssertEqual(focus.count, 1)
+        XCTAssertEqual(focus.latest.issue, .hipsLow)
+        XCTAssertEqual(focus.latest.cue.exercise, "俯卧撑")
+        XCTAssertTrue(focus.latest.cue.next.contains("收紧"))
+        let reloaded = WorkoutVideoReport(items: before, unsaved: 0)
+        XCTAssertEqual(WorkoutCoachFocus(report: reloaded, workout: workout)?.latest.issue, .hipsHigh)
+    }
+
     func testCoachPrioritizesTheVisibleIssueAndHonorsEveryCountChange() throws {
         var clip = TrainingClip(station: GymStation.rack.rawValue, workoutID: UUID(), review: twoRepetitions())
         XCTAssertEqual(RepCoaching(item: reportItem(clip))?.time, 1.25)

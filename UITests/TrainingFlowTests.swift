@@ -314,6 +314,59 @@ final class TrainingFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testFocusFindsFirstAndLatestMomentsAndSavesTheCorrection() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
+        app.launchEnvironment["FITNESS_UI_TEST_WINDOW"] = "1"
+        app.launchEnvironment["FITNESS_UI_TEST_TEMPO"] = "1"
+        app.launchEnvironment["FITNESS_UI_TEST_FOCUS"] = "1"
+        app.launch()
+        let report = app.buttons["today.sessionReport"]
+        XCTAssertTrue(report.waitForExistence(timeout: 20))
+        if !report.isHittable { app.swipeUp() }
+        report.tap()
+        let early = app.buttons["focus.jump.1"], late = app.buttons["focus.jump.3"]
+        waitForVisibleAction(early)
+        XCTAssertTrue(app.staticTexts["focus.frequency"].label.contains("2 段"))
+        XCTAssertTrue(app.staticTexts["focus.finding"].label.contains("臀部先抬"))
+        XCTAssertTrue(early.label.contains("第 1 次"))
+        XCTAssertTrue(late.label.contains("第 2 次"))
+        XCTAssertFalse(app.buttons["report.clip.1"].exists)
+        XCTAssertFalse(app.buttons["coach.jump.3"].exists)
+        attachPreview("多段录像的动作重点", in: app)
+        early.tap()
+        let position = app.staticTexts["coach.position"]
+        XCTAssertTrue(position.waitForExistence(timeout: 15))
+        XCTAssertTrue(position.label.replacingOccurrences(of: ",", with: ".").contains("2.50"))
+        let back = app.navigationBars["回看训练"].buttons.firstMatch
+        waitForVisibleAction(back)
+        back.tap()
+        waitForVisibleAction(late)
+        late.tap()
+        XCTAssertTrue(position.waitForExistence(timeout: 15))
+        XCTAssertTrue(position.label.replacingOccurrences(of: ",", with: ".").contains("5.50"))
+        let edit = app.navigationBars.buttons["reminder.open"]
+        waitForVisibleAction(edit)
+        edit.tap()
+        let idea = app.buttons["reminder.idea"]
+        waitForVisibleAction(idea)
+        XCTAssertTrue(idea.label.contains("让肩上的杠和臀部一起升起"))
+        idea.tap()
+        let save = app.buttons["reminder.save"]
+        waitForVisibleAction(save)
+        attachPreview("回放存为下次提醒", in: app)
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 12))
+        waitForVisibleAction(edit)
+        edit.tap()
+        let text = app.descendants(matching: .any)["reminder.text"].firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 12))
+        XCTAssertTrue((text.value as? String)?.contains("让肩上的杠和臀部一起升起") == true)
+        XCTAssertFalse(idea.exists)
+    }
+
+    @MainActor
     func testTapCoachingOpensTheObservedMoment() {
         continueAfterFailure = false
         let app = XCUIApplication()

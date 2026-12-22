@@ -141,10 +141,30 @@ struct FitnessApp: App {
                     clip.confirmedRepetitions = 3
                     logs[0].sets = [SetRecord(exercise: name, reps: 3, kilograms: 40, videoClipID: clip.id)]
                 }
-                let data = AppData(didDismissOnboarding: true, logs: logs, clips: [clip])
+                var recorded = [clip]
+                if !logs.isEmpty, ProcessInfo.processInfo.environment["FITNESS_UI_TEST_FOCUS"] == "1" {
+                    // Same licensed file, different simulated observations. The first
+                    // clip lies below the fold and the latest clip has no form cue.
+                    recorded = (1...4).reversed().map { ordinal in
+                        var part = clip
+                        part.id = UUID()
+                        part.date = clip.date.addingTimeInterval(Double(ordinal - 4) * 60)
+                        if ordinal == 1 {
+                            part.review?.sideViewCue = SideViewCue(issue: .hipsFirst, index: 0, time: 2.5)
+                        } else if ordinal == 3 {
+                            part.review?.sideViewCue = SideViewCue(issue: .hipsFirst, index: 1, time: 5.5)
+                        } else { part.review?.sideViewCue = nil }
+                        return part
+                    }
+                    logs[0] = WorkoutLog(id: logs[0].id, date: .now, name: "周三练腿", sets: [],
+                                         withinPlan: false, capturedClips: recorded.count)
+                }
+                let data = AppData(didDismissOnboarding: true, logs: logs, clips: recorded)
                 let folder = file.deletingLastPathComponent().appending(path: "Clips")
                 try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                try? FileManager.default.copyItem(at: source, to: folder.appending(path: clip.id.uuidString + ".mov"))
+                for part in recorded {
+                    try? FileManager.default.copyItem(at: source, to: folder.appending(path: part.id.uuidString + ".mov"))
+                }
                 try? JSONEncoder().encode(data).write(to: file, options: .atomic)
             }
             _store = StateObject(wrappedValue: FitnessStore(stateURL: file))

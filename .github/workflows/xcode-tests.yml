@@ -115,6 +115,8 @@ jobs:
               -only-testing:FitnessTests/RecordedMotionTests/testNextPoseDefaultsOnlyForSquats
               -only-testing:FitnessTests/SideViewFeedbackTests
               -only-testing:FitnessTests/WorkoutVideoReportTests
+              -only-testing:FitnessTests/MovementReminderTests
+              -only-testing:FitnessUITests/TrainingFlowTests/testFocusFindsFirstAndLatestMomentsAndSavesTheCorrection
               -only-testing:FitnessTests/ClipAnalysisJobTests
               -only-testing:FitnessTests/ReportWaitTests
               -only-testing:FitnessTests/TrainingPhotoLockTests

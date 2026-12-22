@@ -380,6 +380,16 @@ struct ClipPlayer: View {
                         .background(Ink.background)
                 }
             }
-            .onDisappear { player?.pause(); player = nil; positioned = false }.navigationTitle("回看训练")
+            .onDisappear { player?.pause(); player = nil; positioned = false }
+            .navigationTitle("回看训练")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if let cue {
+                    ToolbarItem(placement: .primaryAction) {
+                        MovementReminderButton(action: TrainingReview.Action(cue.exercise, "次"),
+                                               placement: .replay, idea: cue.next)
+                    }
+                }
+            }
     }
 }

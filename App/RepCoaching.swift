@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct RepCoaching {
+    let exercise: String
     let index: Int
     let time: Double
     let observation: String
@@ -10,12 +11,14 @@ struct RepCoaching {
 
     init?(item: WorkoutVideoReport.Item) {
         guard item.phase == .complete, item.replayNotice == nil,
+              let name = item.clip.recordedExerciseName,
               let station = GymStation(rawValue: item.clip.station),
               station == .airSquat || station == .rack || station == .pushup,
               let review = item.currentReview, !review.needsCountCheck,
               review.start >= 0, (review.requestedStart ?? 0) == 0, review.end < Double(Int64.max) / 600,
               review.visibleSamples <= review.samples, review.visibleSamples >= review.completions.count,
               review.validCycles, let cycles = review.cycles else { return nil }
+        exercise = name
         let pushup = station == .pushup
         if let cue = review.sideViewCue {
             guard cycles.indices.contains(cue.index) else { return nil }
@@ -29,15 +32,15 @@ struct RepCoaching {
             switch cue.issue {
             case .hipsFirst:
                 guard !pushup, cue.time > frame.time, cue.time - frame.time <= 0.85 else { return nil }
-                observation = rep + "起身时，臀部先抬了，肩膀没跟上。"
+                observation = rep + cue.issue.finding
                 next = station == .rack ? "脚踩稳，让肩上的杠和臀部一起升起。" : "脚踩稳，让胸口和臀部一起往上走。"
             case .hipsLow:
                 guard pushup else { return nil }
-                observation = rep + "，髋部低于肩和脚踝的连线。"
+                observation = rep + "，" + cue.issue.finding
                 next = "收紧腹部和臀部，推起时让髋跟着胸口一起升起。"
             case .hipsHigh:
                 guard pushup else { return nil }
-                observation = rep + "，臀部高于肩和脚踝的连线。"
+                observation = rep + "，" + cue.issue.finding
                 next = "臀部稍微放低，让肩、髋和脚踝排成一条线。"
             }
             return
@@ -87,6 +90,16 @@ struct RepCoaching {
         case .rack: next = "起身时，肩上的杠和臀部能一起升起吗？"
         case .pushup: next = "下放和推起时，肩、髋和脚踝能保持在一条线上吗？"
         default: return nil
+        }
+    }
+}
+
+extension SideViewCue.Issue {
+    var finding: String {
+        switch self {
+        case .hipsFirst: "起身时，臀部先抬了，肩膀没跟上。"
+        case .hipsLow: "髋部低于肩和脚踝的连线。"
+        case .hipsHigh: "臀部高于肩和脚踝的连线。"
         }
     }
 }
