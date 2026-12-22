@@ -1070,6 +1070,7 @@ final class TrainingFlowTests: XCTestCase {
         XCTAssertEqual(person.value as? String, "已选中")
         XCTAssertEqual(analyze.label, "是我，分析这组")
         XCTAssertFalse(app.buttons["capture.review"].exists)
+        attachPreview("连拍第二组", in: app)
         if !person.isHittable { app.swipeUp() }
         waitForVisibleAction(person)
         person.tap()
@@ -1089,6 +1090,7 @@ final class TrainingFlowTests: XCTestCase {
         XCTAssertEqual(person.value as? String, "未选中")
         XCTAssertFalse(matched.exists)
         XCTAssertFalse(analyze.exists)
+        attachPreview("解锁后第三组", in: app)
     }
 
     @MainActor

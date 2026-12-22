@@ -141,8 +141,21 @@ jobs:
           if [[ -d iPhone.xcresult ]]; then
             xcrun xcresulttool export attachments --path iPhone.xcresult --output-path ReportScreens
           fi
+      - name: 记录连拍各阶段的累计毫秒数
+        if: always() && matrix.scheme == 'Fitness' && inputs.suite == 'iPhone 连拍'
+        run: |
+          if [[ -d iPhone.xcresult ]]; then
+            # Print only bounded numeric stage markers from simulator fixtures.
+            # An upload outage should not erase the observations from the job log.
+            if ! xcrun xcresulttool get log --path iPhone.xcresult --type console |
+                grep -Eo 'FITNESS_PICKER (verified|saved|opening|duration|firstFrame|selectionReady) elapsed_ms=[0-9]{1,10}'; then
+              echo "::warning::没有取到连拍计时，请检查 xcresult 附件"
+            fi
+          fi
       - name: 保存 Xcode 测试结果
+        id: save_results
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.scheme }}-xcresult
@@ -150,6 +163,19 @@ jobs:
             *.xcresult
             ReportScreens/
           retention-days: 7
+      - name: 等待上传服务恢复
+        if: always() && steps.save_results.outcome == 'failure'
+        run: sleep 15
+      - name: 重试上传本次测试结果
+        if: always() && steps.save_results.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.scheme }}-xcresult
+          path: |
+            *.xcresult
+            ReportScreens/
+          retention-days: 7
+          if-no-files-found: error
 
   release:
     if: inputs.suite == '全部' || inputs.suite == '发布包'
