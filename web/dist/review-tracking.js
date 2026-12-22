@@ -343,5 +343,24 @@ globalThis.ReviewTracking = (() => {
     }
     return total<=4*480 && unequal<=16?[a,b]:null;
   }
-  return {body,selectable,create,agrees,sameSide,sameSquat,waistPair,nestedSquat,stanceGrid,stillSquat};
+  // Normalize a left-facing squat during flexion only. Both orientations
+  // use the entire frame, including any other people in the background.
+  function facingLeft(pose,w,h) {
+    return [0,1].some(side=>{
+      const [hip,knee,ankle]=[23,25,27].map(i=>pose?.[i+side]);
+      if(![hip,knee,ankle].every(p=>visible(p) && p.visibility>=.65 && (p.presence??1)>=.65))return false;
+      const dx=(hip.x-knee.x)*w,dy=(hip.y-knee.y)*h;
+      return hip.y<ankle.y && dx>.55*Math.hypot(dx,dy);
+    });
+  }
+  function unflip(points){
+    // Mirror back into camera coordinates before using a previous ankle
+    // or the left and right repetition histories. Do not retain face data.
+    return points.map((_,i)=>{
+      if(i<11)return null;
+      const p=points[i%2?i+1:i-1];
+      return {...p,x:1-p.x};
+    });
+  }
+  return {facingLeft,unflip,body,selectable,create,agrees,sameSide,sameSquat,waistPair,nestedSquat,stanceGrid,stillSquat};
 })();

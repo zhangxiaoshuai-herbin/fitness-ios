@@ -1,5 +1,5 @@
 """Measure the live worker at three 8 Hz phases with local, public-domain videos.
-This checks a single rep after a fresh setup. Report all phases, including misses.
+Check a single rep after a fresh setup and an uninterrupted three-rep set.
 A worker observation is not evidence of an audible cue or full-session recall.
 """
 from functools import partial
@@ -31,10 +31,11 @@ async () => {
   const results={};
   try {
     await infer({});
-    for(const [name,start,end] of [['observed',165,239],['crossing',84,155],['two-lanes',0,168]]){
+    for(const [name,start,end] of [['observed',165,239],['crossing',84,155],['two-lanes',0,168],['set',0,239]]){
+      const file=name==='set'?'observed':name;
       const movie=document.createElement('video');
       movie.muted=true;
-      const url=URL.createObjectURL(await (await fetch('/samples/squat-'+name+'.mp4')).blob());
+      const url=URL.createObjectURL(await (await fetch('/samples/squat-'+file+'.mp4')).blob());
       movie.src=url;
       async function frame(i){
         await new Promise((ok,fail)=>{movie.onseeked=ok;movie.onerror=fail;movie.currentTime=(i+.25)/24;});
@@ -43,14 +44,14 @@ async () => {
       }
       try{
         await new Promise((ok,fail)=>{movie.onloadeddata=ok;movie.onerror=fail;});
-        if(!window.cue){
+        if(!window.cue || name==='set'){
           const shot=await infer({},await frame(start));
           if(shot.options.length!==1 || !shot.options[0].cue)throw new Error('unusable reference');
           window.cue=shot.options[0].cue;
         }
         const phases=results[name]=[];
         for(let phase=0;phase<3;phase++){
-          const token=end*10+phase;
+          const token=start*10000+end*10+phase;
           const result={lost:null,completed:[]};
           for(let i=start+phase;i<end;i+=3){
             const row=await infer({check:window.cue,allowRetry:true,clock:i/24,
@@ -83,7 +84,11 @@ if __name__=='__main__':
             server.shutdown()
     print(results)
     clean=results['observed']
-    assert any(r['completed'] and r['lost'] is None for r in clean)
+    assert all(r['completed'] and r['lost'] is None for r in clean)
+    for phase in results['set']:
+        assert phase['lost'] is None and len(phase['completed'])==3,phase
+        for (frame,issue),target in zip(phase['completed'],[75,147,221]):
+            assert abs(frame-target)<=6 and issue is None,phase
     assert all(len(r['completed'])<=1 and all(i>=210 and issue is None for i,issue in r['completed']) for r in clean)
     for name in ['crossing','two-lanes']:
         assert all(r['lost'] is not None and not r['completed'] for r in results[name])

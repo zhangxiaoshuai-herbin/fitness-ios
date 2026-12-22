@@ -246,6 +246,26 @@ public class OfflineTrainingTest {
         js("fetch('/api/community/offline-probe',{cache:'no-store'}).then(()=>window.network='reachable',()=>window.network='offline')");
         waitFor("window.network==='offline'", 20);
     }
+    @Test public void liveSquatFrames() throws Exception {
+        openPage();
+        loadMovie("squat-observed");
+        js("void(window.cleanSet=movie)");
+        loadMovie("squat-crossing");
+        js("void(window.crossingSet=movie)");
+        loadMovie("squat-two-lanes");
+        js("void(window.sameOutfit=movie)");
+        try (BufferedReader file=new BufferedReader(new InputStreamReader(
+                test.getContext().getAssets().open("live-reps.js"), "UTF-8"))) {
+            StringBuilder script=new StringBuilder();
+            for(String line;(line=file.readLine())!=null;)script.append(line).append((char)10);
+            js(script.toString());
+        }
+        waitFor("window.voiceCheck", 330);
+        String result=js("voiceCheck");
+        android.util.Log.i("TestRunner","Live squat replay "+result);
+        assertEquals(result,"true",js("voiceCheck.ok"));
+    }
+
     @Test public void offlineReport() throws Exception {
         openPage();
         js("window.cover=new Image();cover.src='hero-life.webp'");

@@ -28,9 +28,18 @@ def run(browser,origin):
     completed=[v for v,ok in cues if ok and v and v['complete']]
     print(len(cues),'samples,',sum(ok for v,ok in cues),'locked,',completed)
     assert any(ok for _,ok in cues), 'No confirmed camera frames at all'
-    assert any(not ok for _,ok in cues), 'Fixture did not exercise identity loss'
-    if not cues[-1][1]:
-        expect(q('#coach-control small')).to_contain_text('已暂停')
+    # Always present a genuine ambiguous frame, even if the single-person
+    # clip passed without interruption. The same camera keeps recording.
+    page.evaluate('''async()=>{
+      await new Promise((ok,no)=>{
+        fixture.onloadeddata=ok;fixture.onerror=no;
+        fixture.src='/samples/squat-two-lanes.mp4';
+      });
+    }''')
+    page.wait_for_function("cues.length>="+str(len(cues)+4)+" && !cues.at(-1)[1]",timeout=7000)
+    expect(q('#coach-control small')).to_contain_text('已暂停')
+    later=page.evaluate("cues.slice(-3)")
+    assert all(not ok and not event for event,ok in later),later
     q('#camera-stop').click()
     expect(q('#camera-saved')).to_contain_text('已保存到本次训练')
     assert not page.evaluate('CoachVoice.query()')

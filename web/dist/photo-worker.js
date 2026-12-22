@@ -3,10 +3,47 @@ importScripts('./pose-model.js','./rep-cycles.js','./review-tracking.js');
 const liveCoach=RepCycles.live();
 
 let surface, context, prior;
-function verifySquat(image,data,people,poses,pixels){
+function reflectedView(image,withColors=false){
+  context.setTransform(-1,0,0,1,image.width,0);
+  try{context.drawImage(image,0,0);}finally{context.resetTransform();}
+  const flipped=surface.transferToImageBitmap();
+  try{
+    const poses=detector.detect(flipped).landmarks;
+    if(!withColors)return {poses};
+    context.drawImage(flipped,0,0);
+    return {poses,people:OutfitMatcher.people(context.getImageData(0,0,image.width,image.height),poses)};
+  }
+  finally{flipped.close();}
+}
+// After a verified single-person scale check, one more upright sample
+// may require a second opinion. Both the original and its reflection
+// must be solo and agree on the original stance and the selected outfit.
+function followingSolo(data){
+  return prior?.checkedAt!=null && prior.run<2 &&
+    prior.token===data.coach?.token && prior.kind==='squat' && data.coach?.kind==='squat' &&
+    data.clock>prior.at && data.clock-prior.at<=.21 && data.clock-prior.checkedAt<=.30;
+}
+function verifyReturn(data,poses,people,flipped,pixels){
+  if(!data.allowRetry || !followingSolo(data) || poses.length!==1 || flipped.length!==1)return;
+  const {width:w,height:h}=pixels;
+  const pose=ReviewTracking.unflip(flipped[0]);
+  const [person]=OutfitMatcher.people(pixels,[pose]);
+  const a=ReviewTracking.body(poses[0],people[0],w,h),b=ReviewTracking.body(pose,person,w,h);
+  if(OutfitMatcher.match(data.check,[person])!==0 ||
+      !ReviewTracking.agrees([poses[0],pose],pose,w,h,a,b) ||
+      !ReviewTracking.sameSide(poses[0],pose,w,h,b.span))return;
+  if(planted(pose,poses,w,h))return {person,pose};
+}
+function planted(pose,poses,w,h){
+  return [27,28].some(i=>[prior.pose[i],pose[i],...poses.map(p=>p[i])].every(p=>
+    p?.visibility>=.65 && (p.presence??1)>=.65 &&
+    Math.hypot((p.x-pose[i].x)*w,(p.y-pose[i].y)*h)<.055*Math.min(w,h)));
+}
+function verifySquat(image,data,people,poses,pixels,mirror){
   const {width:w,height:h}=image;
   if(!data.allowRetry || !prior || data.coach?.kind!=='squat' ||
-      prior.token!==data.coach.token || prior.run<3 || !(data.clock>prior.at && data.clock-prior.at<=.21) ||
+      prior.token!==data.coach.token || prior.kind!=='squat' ||
+      (prior.run<3 && !(followingSolo(data) && poses.length===1)) || !(data.clock>prior.at && data.clock-prior.at<=.21) ||
       poses.length<1 || poses.length>2)return;
   const views=poses.map((pose,i)=>({pose,body:ReviewTracking.body(pose,people[i],w,h)}));
   if(views.some(v=>!v.body?.shirt))return;
@@ -18,6 +55,29 @@ function verifySquat(image,data,people,poses,pixels){
   const frame=small.transferToImageBitmap();
   try{
     const found=detector.detect(frame).landmarks;
+    // A second pose near upright may be the same body. Never choose
+    // between detections. Require the original pair, a scaled pair and
+    // one opposite view to agree, including a previously planted foot.
+    if(!prior.bent && poses.length===2 && found.length===2 && prior.run>=3){
+      const members=OutfitMatcher.people(pixels,found);
+      const evidence=OutfitMatcher.reconsider(data.check,people,poses,w/h);
+      if(!evidence?.flip || !OutfitMatcher.reconsider(data.check,members,found,w/h)?.flip)return;
+      const flipped=mirror();
+      if(!OutfitMatcher.verifyFlip(data.check,flipped.people,evidence.box))return;
+      const pose=ReviewTracking.unflip(flipped.poses[0]);
+      const [person]=OutfitMatcher.people(pixels,[pose]);
+      const body=ReviewTracking.body(pose,person,w,h);
+      if(!body || OutfitMatcher.match(data.check,[person])!==0)return;
+      for(const [estimates,looks] of [[poses,people],[found,members]]){
+        for(const [i,p] of estimates.entries()){
+          const b=ReviewTracking.body(p,looks[i],w,h);
+          if(!ReviewTracking.agrees(estimates,pose,w,h,b,body) ||
+              !ReviewTracking.sameSide(p,pose,w,h,body.span))return;
+        }
+      }
+      if(!planted(pose,[...poses,...found],w,h))return;
+      return {person,pose};
+    }
     if(found.length!==1)return;
     const pose=found[0],people2=OutfitMatcher.people(pixels,found);
     if(OutfitMatcher.match(data.check,people2)!==0)return;
@@ -27,10 +87,7 @@ function verifySquat(image,data,people,poses,pixels){
       if(!views.every(v=>ReviewTracking.agrees(poses,pose,w,h,v.body,body)) &&
           !ReviewTracking.sameSquat([...views,{pose,body}],w,h))return;
     }else if(!ReviewTracking.agrees([poses[0],pose],pose,w,h,views[0].body,body))return;
-    const planted=[27,28].some(i=>[prior.pose[i],pose[i],...poses.map(p=>p[i])].every(p=>
-      p?.visibility>=.65 && (p.presence??1)>=.65 &&
-      Math.hypot((p.x-pose[i].x)*w,(p.y-pose[i].y)*h)<.055*Math.min(w,h)));
-    if(!planted)return;
+    if(!planted(pose,poses,w,h))return;
     return {person:people2[0],pose};
   }finally{frame.close();small.width=small.height=0;}
 }
@@ -69,41 +126,49 @@ self.onmessage = async ({data,ports}) => {
       surface = new OffscreenCanvas(image.width,image.height);
       context = surface.getContext('2d',{willReadFrequently:true});
     }
+    const connected=data.coach && prior && prior.token===data.coach.token &&
+      prior.kind===data.coach.kind && data.clock>prior.at && data.clock-prior.at<=.21;
+    // Decide before looking at this frame. Never change orientations
+    // to look for a more convenient person after seeing multiple people.
+    const reflected=connected && data.allowRetry && prior.bent && typeof surface.transferToImageBitmap==='function';
+    const landmarks=reflected ? reflectedView(image).poses.map(ReviewTracking.unflip) : detector.detect(image).landmarks;
     context.drawImage(image,0,0);
-    const {landmarks} = detector.detect(image);
     const pixels=context.getImageData(0,0,image.width,image.height);
     let people=OutfitMatcher.people(pixels,landmarks);
     if(data.check){
       let match=OutfitMatcher.match(data.check,people),points=landmarks;
-      const verified=match==null && verifySquat(image,data,people,landmarks,pixels);
+      let secondary;
+      const mirror=()=>secondary??=reflectedView(image,true);
+      let verified=match==null && verifySquat(image,data,people,landmarks,pixels,mirror);
       if(verified){people=[verified.person];points=[verified.pose];match=0;}
       let retry=null;
-      if(data.allowRetry && match==null){
+      if(!reflected && data.allowRetry && match==null){
         const evidence=OutfitMatcher.reconsider(data.check,people,landmarks,image.width/image.height);
         if(evidence && !evidence.flip)retry=evidence.box;
-        if(evidence?.flip && typeof surface.transferToImageBitmap==='function'){
+        if(evidence && (evidence.flip || followingSolo(data)) && typeof surface.transferToImageBitmap==='function'){
           // Recheck the same pixels mirrored. Do not choose either original
           // skeleton just because the two boxes overlap.
-          context.setTransform(-1,0,0,1,surface.width,0);
-          context.drawImage(image,0,0);context.resetTransform();
-          const flipped=surface.transferToImageBitmap();
-          try{
-            context.drawImage(flipped,0,0);
-            const bits=context.getImageData(0,0,image.width,image.height);
-            const others=OutfitMatcher.people(bits,detector.detect(flipped).landmarks);
-            if(OutfitMatcher.verifyFlip(data.check,others,evidence.box))retry=evidence.box;
-          }finally{flipped.close();}
+          const flipped=mirror();
+          if(OutfitMatcher.verifyFlip(data.check,flipped.people,evidence.box)){
+            verified=verifyReturn(data,landmarks,people,flipped.poses,pixels);
+            if(verified){people=[verified.person];points=[verified.pose];match=0;retry=null;}
+            else retry=evidence.box;
+          }
         }
       }
       let coach=null;
       if(data.coach && match===0 && people.length===1 && points.length===1 && !retry){
-        const connected=prior && prior.token===data.coach.token && data.clock>prior.at && data.clock-prior.at<=.21;
-        prior={pose:{27:points[0][27],28:points[0][28]},
+        prior={kind:data.coach.kind,
+          checkedAt:verified ? (landmarks.length===1 && prior.run>=3 ? data.clock : null)
+            : connected && prior.run===0 ? prior.checkedAt : null,
+          bent:data.coach.kind==='squat' && ReviewTracking.facingLeft(points[0],image.width,image.height),
+          pose:{27:points[0][27],28:points[0][28]},
           at:data.clock,token:data.coach.token,run:verified?0:connected?prior.run+1:1};
         coach=liveCoach.observe(data.coach,data.clock,points[0],image.width,image.height);
       }else {prior=null;liveCoach.reset();}
       self.postMessage({match: match==null ? null : people[match].box, count:people.length, retry,coach});
     } else {
+      prior=null;liveCoach.reset();
       // Show numbered candidates on the frozen frame. No face coordinates
       // or skeleton data ever leave this worker.
       self.postMessage({options:people.map((person,i)=>({
@@ -111,6 +176,7 @@ self.onmessage = async ({data,ports}) => {
       }))});
     }
   } catch {
+    prior=null;liveCoach.reset();
     self.postMessage({failed:true});
   } finally {
     if(image) { image.close(); context?.clearRect(0,0,surface.width,surface.height); }

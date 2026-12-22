@@ -587,3 +587,27 @@ test('held camera timeline emits just one observation for three seeks of one ima
     assert.deepEqual(play.samples.map(s=>s[0]),[2.995,3.12,3.245,3.495,3.745,...(crossing?[]:[3.87+2/24])]);
   }
 });
+
+test('only a visible bent left-facing leg requests whole-frame reflection',()=>{
+  const p=Array(33).fill(null);
+  const place=(i,x,y)=>p[i]={x:x/720,y:y/406,visibility:.9,presence:.87};
+  place(23,425,289);place(25,370,310);place(27,405,378);
+  assert.equal(ReviewTracking.facingLeft(p,720,406),true);
+  p[25].visibility=.39;
+  assert.equal(ReviewTracking.facingLeft(p,720,406),false);
+  place(25,456,310);
+  assert.equal(ReviewTracking.facingLeft(p,720,406),false);
+  place(23,425,205);place(25,411,305);
+  assert.equal(ReviewTracking.facingLeft(p,720,406),false);
+});
+
+test('reflection restores left and right coordinates without propagating facial landmarks',()=>{
+  const pose=Array.from({length:33},(_,i)=>({x:i/64,y:(i+1)/64,visibility:.95,presence:.9}));
+  const restored=ReviewTracking.unflip(pose);
+  assert.deepEqual(restored.slice(0,11),Array(11).fill(null));
+  for(let i=11;i<33;i++){
+    const from=pose[i%2?i+1:i-1];
+    assert.deepEqual(restored[i],{...from,x:1-from.x});
+  }
+  assert.deepEqual(ReviewTracking.unflip(restored).slice(11),pose.slice(11));
+});

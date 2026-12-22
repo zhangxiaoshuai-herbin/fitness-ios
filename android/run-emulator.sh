@@ -12,10 +12,11 @@ case "$suite" in
   rack) methods=(rackCalibration) ;;
   timing) methods=(heldReplay) ;;
   sparse) methods=(sparseReplay regularReplay) ;;
+  live) methods=(liveSquatFrames) ;;
   single) methods=(scopedOrigin offlineReport) ;;
   pushup|pushup14) methods=(pushup) ;;
   multi) methods=(parallelLanes crossing) ;;
-  all) methods=(scopedOrigin offlineReport pushup parallelLanes crossing recordedReport rackCalibration consecutiveSets recordedReplay sessionReplay openingReplay unfinishedReplay terminalReplay oneTopReplay heldReplay sparseReplay regularReplay) ;;
+  all) methods=(scopedOrigin liveSquatFrames offlineReport pushup parallelLanes crossing recordedReport rackCalibration consecutiveSets recordedReplay sessionReplay openingReplay unfinishedReplay terminalReplay oneTopReplay heldReplay sparseReplay regularReplay) ;;
   *) exit 2 ;;
 esac
 adb install android/app/build/outputs/apk/debug/app-debug.apk
