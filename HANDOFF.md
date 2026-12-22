@@ -30,9 +30,11 @@
 
 # 接手时已有的产品和缺口
 
-[打开网页试用](https://fitness-calendar-training.zhw445611.chatgpt.site/)　[查看 GitHub 仓库](https://github.com/zhangxiaoshuai-herbin/fitness-ios)　[查看本轮安卓测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/51019948664)
+[打开网页试用](https://fitness-calendar-training.zhw445611.chatgpt.site/)　[查看 GitHub 仓库](https://github.com/zhangxiaoshuai-herbin/fitness-ios)　[查看本轮安卓测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/51024081326)
 
-网页已部署至 Sites 第 89 版，安卓 v93 是调试签名试用包，安卓构建提交 897c152。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
+网页已部署至 Sites 第 89 版，安卓 v94 内测包来自提交 0f265f7。已有 v92 或 v93 的用户请保留旧应用，按[内测说明](android/TRIAL.md)另装新版。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
+
+[安卓 v94 覆盖安装测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/51024081326)在 Android 15 模拟器通过。使用同一份代码、不同版本号和同一临时测试证书，核对了升级前后训练记录、计划、饮食和录像，并验证能定位播放。交付包在本机独立签名，已核对 55 个内置资源。旧版数据不会自动迁移。电脑 Chromium 已用一段旧 WebM 样片重建并保存 3 次深蹲的报告。安卓真机导入和覆盖安装仍待验证。
 
 [安卓 v93 测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/51019948664)的 14 组共 19 项全部通过。首轮的无耳机提示检查出现「语音已关闭」，未得到预期的「请先连接耳机」。失败截图里有 Pixel Launcher 无响应的系统弹窗，具体原因未定。未更改代码和断言，仅重跑这一组后通过。APK 与未签名 AAB 各 55 个内置资源已核对。网页部署后确认拍照、动作提醒和计次三个脚本与本地相同。
 

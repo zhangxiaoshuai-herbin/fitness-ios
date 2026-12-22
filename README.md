@@ -8,7 +8,7 @@ iOS 使用 SwiftUI，最低 iOS 17。Android 使用内置网页资源和本机�
 
 - [打开健身日历](https://fitness-calendar-training.zhw445611.chatgpt.site/) · [直接看一份训练报告](https://fitness-calendar-training.zhw445611.chatgpt.site/#result?example=upper)
 - [网页版源码](web/)包含手机界面、社区和扫码工位服务。打开 `web/dist/index.html` 可预览本地界面。服务端构建与部署说明见 [Web README](web/README.md)。
-- [Android 试用说明和源码](android/)包含 APK 安装、拍照确认、录像分析与数据留存说明。
+- [Android 试用说明和源码](android/)包含 APK 安装、拍照确认、录像分析与数据留存说明。v94 起使用独立的[安卓内测版](android/TRIAL.md)，已有 v92 或 v93 的用户请保留旧应用。
 - [原生 iOS 源码](App/)使用仓库根目录的 [project.yml](project.yml) 生成 Xcode 工程，测试工作流见 [codemagic.yaml](codemagic.yaml)。
 
 网页版沿用上面的体验地址。当前网页构建对应 Sites 第 89 版，两端都刷新后，扫码连接时应能看到「每次扫码拍一组」和 90 秒的取景时限。若没有这些提示，先不要使用共享工位，改用手机三脚架。体验站与原生 App 分别发布，原生版本见 [App 提交记录](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commits/main/App)。

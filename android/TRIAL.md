@@ -1,0 +1,35 @@
+# 安卓内测版安装与更新
+
+要试用新版，认准安装时显示的「健身日历内测」。保留手机上原来的「健身日历」。不要为安装内测版而卸载旧版、清空存储或关闭系统安全保护。
+
+## 我已经用过 v92 或 v93
+
+两个图标同时保留是正常的。旧调试版使用 `cn.fitcalendar.training`，内测版使用 `cn.fitcalendar.training.trial`。首次打开内测版时没有旧版数据。原有的计划、记录、报告和视频仍在旧应用里。
+
+要重新分析一段旧录像，先在旧版训练报告中下载原片，确认系统文件管理器可以打开。进入内测版，选择对应动作，点「从相册导入」，预览后保存。选择「仅用录像完成」，再点「分析动作」。确认是本人、核对次数后再决定是否计入训练。内测版会生成当天的新记录。历史训练日期、饮食、重量和周计划不会跟随录像导入。只想保留历史时，直接在旧版查看，避免重复记组。
+
+## 已装内测版，后续怎么更新
+
+在同一手机、同一 Android 用户下，打开后续同一签名的内测 APK，选择「更新」。更新后查看最近的报告和本机录像。安装界面若要求先卸载，请取消，核对来源和签名。正式商店版会独立发布，内测数据在不同应用、不同设备和重装之间不会自动同步。
+
+## 给接手开发者
+
+1. 在 `android/app/build.gradle` 增加 `currentCode`。使用 [覆盖安装工作流](../.github/workflows/trial-upgrade.yml)，在 GitHub Actions 手动选择提交所在的分支。确认升级检查成功，核对工作流对应的完整提交。仅下载 `Trial-Unsigned`，校验 GitHub 制品摘要并解压。`Trial-Verification` 使用一次性模拟器证书，切勿发给用户。
+2. 在本机运行 `python android/prepare_assets.py` 和 `python android/verify_package.py <未签名APK路径>`。用 SDK 的 `aapt dump badging` 核对包名、版本号和应用名。验证源码、制品和内置资源后，记录未签名 APK 的 SHA-256。脚本接收的摘要必须来自已核验的这次构建。
+3. 在已初始化内测签名的原 Windows 账户下，用 PowerShell 7.2 或更高版本执行下例。参数依次对应已验证的文件、新的输出文件、Android SDK Build Tools 目录、版本号和摘要。使用 JDK 17 或以上版本，设置 `JAVA_HOME` 或传入 `-JavaHome`。
+
+```powershell
+./android/sign-trial.ps1 -UnsignedApk $verifiedApk -OutputApk $newApk -BuildTools $sdkBuildTools -Version $code -ExpectedSha256 $verifiedDigest
+```
+
+4. 只分发最终签名文件。用 Android SDK 的 [apksigner](https://developer.android.com/tools/apksigner) 执行 `verify --verbose --print-certs`，核对一个签名者及其 SHA-256 指纹。v94 内测公钥证书指纹为 `E0380EE8027FF65CF5EE85657C8B671AA34F03618AE199FC823588BA19479C39`。私钥不可提交，也不要通过聊天或工单传送。
+
+### 保留签名身份
+
+本机已初始化内测密钥，更新时不要再执行 `-Initialize`。首次为完全独立的测试系列创建密钥才使用该选项。脚本遇到现有目录会拒绝重复创建，遇到材料缺失会停止。密钥位于签名账户的 `%LOCALAPPDATA%\FitCalendar\AndroidTrial`，使用当前 Windows 用户的 DPAPI 保护随机口令。仅复制此目录到另一台电脑不足以恢复签名能力。重装系统、更换电脑或移交账户前，负责人需完成受控的离线密钥备份和恢复演练。此密钥只给内测使用，正式应用另行配置[发布签名](https://developer.android.com/studio/publish/app-signing)。
+
+### 验收范围
+
+[v94 测试记录](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/51024081326)对应 Android 15 模拟器。云端先安装旧包名的调试应用，再安装较低版本号的内测测试包。在内测包中记录训练、分析并保存录像，停止进程后用 `adb install -r` 更新。检查旧包路径、内测包版本、整个训练记录摘要、计划、饮食、录像字节和可解码画面。低版本测试包使用本次源代码，只模拟版本号变化。它不能证明 v92 或 v93 可以原地升级，也不覆盖未来数据库结构变化。
+
+`python web/tests/legacy_webm.py <已验证APK路径>` 在电脑 Chromium 中使用 APK 内置资源重新分析一段旧版 WebM 样片。需安装 Python Playwright 及 Chromium。该检查覆盖导入、预览、确认、保存和刷新，未调用真机 Android 文件选择器。
