@@ -156,7 +156,7 @@ struct FitnessApp: App {
                         } else { part.review?.sideViewCue = nil }
                         return part
                     }
-                    logs[0] = WorkoutLog(id: logs[0].id, date: .now, name: "周三练腿", sets: [],
+                    logs[0] = WorkoutLog(id: logs[0].id, date: .now, name: "杠铃背蹲练习", sets: [],
                                          withinPlan: false, capturedClips: recorded.count)
                 }
                 let data = AppData(didDismissOnboarding: true, logs: logs, clips: recorded)

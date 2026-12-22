@@ -34,6 +34,10 @@
 
 网页已部署至 Sites 第 89 版，安卓 v94 内测包来自提交 0f265f7。已有 v92 或 v93 的用户请保留旧应用，按[内测说明](android/TRIAL.md)另装新版。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
 
+第 99 版把多段录像中的一个动作问题放在 iPhone 报告的录像列表上方。每个动作以最近一次有明确依据的提示为准，优先展示出现段数最多的问题。可以分别回看最早和最近的例子。正在分析、计数有争议、片段中断或只显示节奏差异的录像不会作为依据。用户可从回放把建议存为本机练前提醒，已有提醒要自己编辑。
+
+[动作报告测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/51067985588)一次通过 50 项单元测试和 4 项界面测试。[免签发布版归档](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/51067993995)通过。模拟器用同一份样片生成四条演示记录。第 1、3 段的预设提示分别跳到 2.50 秒和 5.50 秒，保存后重新打开提醒能读到原文。这次只验证复盘流程，不能用来推断识别准确率。原始截图中的「周三练腿」为固定测试标题，之后已改成「杠铃背蹲练习」。
+
 第 98 版调整了三脚架连拍。正常录像从校验到首次选人共用同一份影片读取对象。修复过的文件只在原位替换后打开。进入下一组时释放上一段的预览，停录保存时撤下相机预览，调平和器械对齐的界面更新不再反复修改预览角度。训练照只帮助预选，依然需要本人确认分析。
 
 [第一轮连拍测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/51058113739)和[第二轮连拍测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/51063024997)各通过 31 项单元测试和 2 项界面测试，均未重试用例。第一轮上传结果包超时，任务标红。第二轮已上传并核对结果包。未复现上版主线程超时，根因仍未确定。[Mac 训练照测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/51058941483)通过 12 项，[免签 iPhoneOS 归档](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/51058121429)通过。
