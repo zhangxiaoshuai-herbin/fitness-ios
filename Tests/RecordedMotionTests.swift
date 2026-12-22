@@ -6,6 +6,15 @@ import XCTest
 #endif
 
 final class RecordedMotionTests: XCTestCase {
+    func testNextPoseDefaultsOnlyForSquats() {
+        let asset = AVMutableComposition()
+        for station in GymStation.allCases {
+            let reader = ClipPoseReader(asset: asset, station: station.rawValue)
+            XCTAssertEqual(reader.prepareNextPose, station == .rack || station == .airSquat)
+        }
+        XCTAssertFalse(ClipPoseReader(asset: asset, station: "未指定").prepareNextPose)
+    }
+
     #if os(macOS)
     func testCancelledAnalysisCannotAdvanceTheNextSet() async throws {
         let url = try XCTUnwrap(Bundle(for: RecordedMotionTests.self).url(forResource: "squat-observed", withExtension: "mp4"))

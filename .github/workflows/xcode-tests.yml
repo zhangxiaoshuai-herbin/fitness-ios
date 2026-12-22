@@ -50,6 +50,7 @@ jobs:
             scope=(-only-testing:FitnessMotionMacTests/TrainingAppearanceTests)
           elif [[ "${{ inputs.suite == '录像提速' }}" == "true" ]]; then
             scope=(
+              -only-testing:FitnessMotionMacTests/RecordedMotionTests/testNextPoseDefaultsOnlyForSquats
               -only-testing:FitnessMotionMacTests/RecordedMotionTests/testNextPoseTimingAndIdentity
               -only-testing:FitnessMotionMacTests/RecordedMotionTests/testCancelledAnalysisCannotAdvanceTheNextSet
               -only-testing:FitnessMotionMacTests/RecordedMotionTests/testSameVideoCountsOnlyTheExplicitlySelectedLane
@@ -88,6 +89,7 @@ jobs:
             )
           elif [[ "${{ inputs.suite == 'iPhone 动作报告' }}" == "true" ]]; then
             scope=(
+              -only-testing:FitnessTests/RecordedMotionTests/testNextPoseDefaultsOnlyForSquats
               -only-testing:FitnessTests/SideViewFeedbackTests
               -only-testing:FitnessTests/WorkoutVideoReportTests
               -only-testing:FitnessTests/ClipAnalysisJobTests

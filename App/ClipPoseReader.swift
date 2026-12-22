@@ -129,7 +129,7 @@ struct ClipPoseReader {
     let streamFrames: Bool
     var activity: AnalysisActivity?
     var parallelTracking = true
-    var prepareNextPose = true
+    var prepareNextPose: Bool
     var parallelStationChecks = true
 
     func processingTime() async -> Double {
@@ -171,6 +171,9 @@ struct ClipPoseReader {
         parallelStationChecks = !legPress
         usesKnee = station == GymStation.rack.rawValue || station == GymStation.airSquat.rawValue || legPress
         usesPushup = station == GymStation.pushup.rawValue
+        // Only squat footage improved consistently in both timing trials.
+        // Keep prone and fixed-station readers on their established defaults.
+        prepareNextPose = station == GymStation.rack.rawValue || station == GymStation.airSquat.rawValue
     }
 
     func frame(_ seconds: Double) async throws -> PoseFrame {
