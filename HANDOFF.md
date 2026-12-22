@@ -24,11 +24,13 @@
 
 # 接手时已有的产品和缺口
 
-[打开网页试用](https://fitness-calendar-training.zhw445611.chatgpt.site/)　[查看 GitHub 仓库](https://github.com/zhangxiaoshuai-herbin/fitness-ios)　[查看本轮安卓测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/50994698445)
+[打开网页试用](https://fitness-calendar-training.zhw445611.chatgpt.site/)　[查看 GitHub 仓库](https://github.com/zhangxiaoshuai-herbin/fitness-ios)　[查看本轮安卓测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/50999251099)
 
-网页已部署至 Sites 第 83 版，安卓 v88 是调试签名试用包，应用代码见提交 a42c07a。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
+网页已部署至 Sites 第 83 版，安卓 v89 是调试签名试用包，安卓应用代码见提交 d8673c3。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
 
-安卓断网复测 13 组通过 12 组，共 18 项通过 17 项。用 OfflineTrainingTest.heldReplay 回放 squat-held.webm，3.87 秒附近因无法确认同一人而停止计数。保留手动核对入口。模拟相机和连录两组首轮出现遗漏，复跑通过，仍需真机复核。
+安卓 v89 在原工作流中通过了 11 组、16 项测试。两项俯卧撑用例因模拟器掉线未得到结论。[原包复验](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/51001969365)先验证安装包 SHA-256，再用同一测试包验证安卓 14 和 15。安卓 14 已识别到 3 次完整回位。安卓 15 单独复验时模拟器仍然离线，未取得断言结果。合并两次工作流的证据，18 项中有 17 项通过。下一步检查 Android 15 的 MP4 解码和模拟器进程，并做真机验证。桌面 Chromium 直接加载 APK 内资源时俯卧撑的三个回位时间为 3.37、7.12、10.50 秒，此结果不计入模拟器通过数。
+
+深蹲卡帧回归已通过。`OfflineTrainingTest.heldReplay` 对 `squat-held.webm` 记录了 9 个重复采样点，成功越过原先中断的 3.87 秒，识别出两个完整回位。连续两组测试正确记录 2 次和 3 次。旁人横穿时在 4.50 秒提示手工核对。以上是特定模拟器和样片的结果，不能据此推算实际健身房的计数准确率。
 
 ## 各端的实际能力
 
@@ -65,7 +67,7 @@
 
 # 耳机语音教练（安卓试用）
 
-训练者戴着耳机，双手握着器械，也能听到当前动作的要点，知道刚才哪一下需要调整。用户在训练页主动开启，可先试听，训练中随时静音。安卓 v88 有离线中文语音，网页只显示文字，原生 iOS 未接入。下表是目标体验，跨动作总结和真实耳机验收尚未完成。
+训练者戴着耳机，双手握着器械，也能听到当前动作的要点，知道刚才哪一下需要调整。用户在训练页主动开启，可先试听，训练中随时静音。安卓从 v88 开始提供离线中文语音，网页只显示文字，原生 iOS 未接入。下表是目标体验，跨动作总结和真实耳机验收尚未完成。
 
 ## 一次训练里，什么时候说什么
 

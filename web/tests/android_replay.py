@@ -18,6 +18,8 @@ class Files(SimpleHTTPRequestHandler):
         pass
 
     def translate_path(self, path):
+        if path == "/pushup.mp4":
+            return str(ROOT / "Tests/Fixtures/pushup-observed.mp4")
         if path == "/sample.webm":
             return str(ROOT / "Tests/Fixtures/squat-recorded.webm")
         if path in ("/session.webm", "/opening.webm", "/unfinished.webm", "/terminal.webm", "/one-top.webm",
@@ -71,6 +73,42 @@ def review(p, name, start, expected):
     assert len(marks) == len(expected)
     for mark, target in zip(marks, expected):
         assert abs(float(mark.rsplit(":", 1)[-1]) - target) <= 0.3, mark
+
+
+def review_pushups(p):
+    """Exercise the Android assets and MP4 reader, independently of emulator availability."""
+    p.evaluate("""async()=>{
+      FitnessWorkout.start('自由训练','俯卧撑');
+      const source=await(await fetch('/pushup.mp4')).blob();
+      await FitnessClips.save(source,FitnessWorkout.id(),'俯卧撑','mp4',true);
+      window.dispatchEvent(new Event('fitness-clip-ready'));
+      const open=window.trainingSequence;
+      window.decoded=0;
+      window.trainingSequence=(...args)=>{
+        const read=open(...args);
+        if(!read)return;
+        const track=async t=>{
+          const frame=await read(t);
+          if(frame)decoded++;
+          return frame;
+        };
+        return Object.assign(track,read);
+      };
+    }""")
+    p.locator("#workout-video-only").click(timeout=7500)
+    p.locator("#workout-clip").get_by_role("button", name="分析动作", exact=True).first.click()
+    p.locator("#count-confirm").click(timeout=35000)
+    p.wait_for_function(
+        "['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",
+        timeout=45000,
+    )
+    marks=[float(x.rsplit(":",1)[-1]) for x in p.locator(".count-times button").all_text_contents()]
+    decoded=p.evaluate("decoded")
+    print("MP4 pushup",marks,"frames",decoded,flush=True)
+    assert not p.locator("#count-break").count() and decoded>=80
+    assert len(marks)==3 and all(abs(x-y)<=.25 for x,y in zip(marks,(3.40,7.12,10.50)))
+    assert p.locator("#count-apply").inner_text(timeout=1000)=="采用 3 次"
+    assert p.evaluate("JSON.parse(localStorage.getItem(storageKey)).logs[0].sets")==0
 
 
 def compare_two(p):
@@ -198,6 +236,8 @@ def check():
                     p = new_page()
                     review(p, "held", offset, (5, 7.87))
                 print("PASS held recording at all seven start offsets")
+                p.close()
+                review_pushups(new_page())
                 b.close()
         finally:
             srv.shutdown()

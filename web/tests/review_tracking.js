@@ -180,7 +180,7 @@ function mirroredReplay(options={}) {
   }
   class Canvas {
     constructor(w,h){this.width=w;this.height=h;}
-    getContext(){return {drawImage(){},getImageData(){},setTransform(...args){transforms.push(args);}};}
+    getContext(){return {drawImage(){},getImageData(){return options.pixels;},setTransform(...args){transforms.push(args);}};}
     transferToImageBitmap(){return {close(){}};}
   }
   const sandbox={importScripts(){},OffscreenCanvas:Canvas,ReviewTracking,
@@ -189,12 +189,39 @@ function mirroredReplay(options={}) {
     RepCycles:{create(){return {hold(){return true;},add(t,p){samples.push([t,p]);}};}}};
   const worker=require('node:fs').readFileSync(require.resolve('../dist/review-worker.js'),'utf8');
   vm.runInNewContext(worker,sandbox);
-  const image=options.waist?{width:720,height:406}:{width:400,height:300};
+  const image=options.waist || options.pixels?{width:720,height:406}:{width:400,height:300};
   async function run(time,poses,retryLast=false){
     scene.push(poses);
     return sandbox.run({type:'sample',image,time,retryLast});
   }
   async function trial(){
+    if(options.pixels){
+      const [a,x,b,y,u,v,r,s,t]=stationaryViews().map(({body,pose})=>{
+        body.shirt??=[120,121,82];
+        pose[11].detected=body;
+        return pose;
+      });
+      const sample=(time,pts,duration,retryLast=false)=>sandbox.run({type:'sample',image,time,stamp:{pts,duration},retryLast});
+      scene.push([r],[r],[r]);
+      await sandbox.run({type:'preview',time:2.995,image});
+      await sandbox.run({type:'select',index:0,kind:'squat'});
+      assert.ok((await sample(3.12,3.11,.121)).ok);
+      assert.ok((await sample(3.245,3.231,.176)).ok);
+      assert.ok((await sample(3.37,3.231,.176)).held);
+      // Model the preceding verified duplicate. The second ambiguity
+      // uses all six observations from the Android fixture verbatim.
+      const extra=structuredClone(s);
+      extra[26].visibility=.20;
+      scene.push([s,extra],[s,extra],[flip(s)],[flip(s)]);
+      assert.ok((await sample(3.495,3.407,.285)).verifiedResume);
+      assert.ok((await sample(3.62,3.407,.285)).held);
+      scene.push([t]);
+      assert.ok((await sample(3.745,3.692,.180)).ok);
+      if(options.change)options.change(options.pixels);
+      scene.push([a,x],[a,x],[a,x],[b,y],[flip(u)],[flip(v)]);
+      for(const dt of [0,1/24])assert.ok((await sample(3.87+dt,3.872,.207)).retry);
+      return sample(3.87+2/24,3.872,.207,true);
+    }
     if(options.waist){
       const [a,x,b,y,u,v,...history]=(options.frame||waistViews()).map(({body,pose})=>{
         pose[11].detected=body;
@@ -546,4 +573,17 @@ test('a missing far ankle requires an unchanged, textured patch and a single con
     (_,img)=>{for(let y=240;y<265;y++)img.data.fill(223,(y*720+360)*4,(y*720+388)*4);},
     (_,img)=>{for(let y=240;y<295;y++)for(let x=360;x<405;x++)img.data.fill(63,(y*720+x)*4,(y*720+x)*4+3);}
   ])assert.equal(verify(edit),null,String(edit));
+});
+
+test('held camera timeline emits just one observation for three seeks of one image',async()=>{
+  for(const crossing of [false,true]){
+    const data=Buffer.alloc(720*406*4,255);
+    for(let i=0;i<data.length;i+=4)if(i/4%720<415)data.fill(30,i,i+3);
+    const play=mirroredReplay({pixels:{width:720,height:406,data},change:crossing?()=>{
+      for(let y=250;y<289;y++)for(let x=350;x<377;x++)data.fill(145,(720*y+x)*4,(720*y+x)*4+3);
+    }:null});
+    const result=await play.trial();
+    assert.equal(!!result.ok,!crossing);
+    assert.deepEqual(play.samples.map(s=>s[0]),[2.995,3.12,3.245,3.495,3.745,...(crossing?[]:[3.87+2/24])]);
+  }
 });
