@@ -175,6 +175,9 @@ actor ClipPreviewReader {
               check.time >= requested - 1.0 / 600,
               FrameContinuity.check(previous: frame.time, requested: requested, actual: check.time) == .advance,
               let other = photo.match(in: check), check.association.isDistinct(other),
+              frame.image.width == check.image.width, frame.image.height == check.image.height,
+              !frame.people[index].torso.changesLane(to: check.people[other].torso, width: frame.image.width,
+                                                     height: frame.image.height),
               !TrainingAppearance.didReverse(frame.people[index], in: frame.image, check.people[other], in: check.image)
         else { return false }
         return frame.people[index].torso.uniqueMatch(in: check.association.torsos) == other &&

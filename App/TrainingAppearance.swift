@@ -129,6 +129,9 @@ struct TrainingAppearance: Equatable, Sendable {
             guard previous.people.indices.contains(selected), current.people.indices.contains(candidate)
             else { return true }
             let person = current.people[candidate]
+            guard previous.image.width == current.image.width, previous.image.height == current.image.height,
+                  !previous.people[selected].torso.changesLane(to: person.torso, width: current.image.width,
+                                                               height: current.image.height) else { return true }
             if missing.contains(where: { $0.uniqueMatch(in: [person.torso]) != nil }) { return true }
             if TrainingAppearance.didReverse(previous.people[selected], in: previous.image, person, in: current.image) {
                 return true

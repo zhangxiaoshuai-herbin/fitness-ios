@@ -25,6 +25,10 @@ struct LiveRepCoach {
     let station: GymStation
     private var prior: PoseFrame?
     private var continuity: TrainingAppearance.ClipContinuity?
+    // A missing detection can reset the two-vote start without giving the
+    // next lane permission to inherit a candidate. Never store this in the
+    // training photo. Its camera angle may differ from this recording.
+    private var startingTorso: TorsoLocation?
     private var verified = false
     private(set) var stopped = false
     private var segment: LiveCoachSegment
@@ -38,6 +42,7 @@ struct LiveRepCoach {
     mutating func lose() -> LiveCoachEvent? {
         guard !stopped else { return nil }
         stopped = true
+        startingTorso = nil
         prior = nil
         continuity = nil
         segment = LiveCoachSegment(pushup: station == .pushup)
@@ -50,6 +55,10 @@ struct LiveRepCoach {
             return verified ? lose() : resetCandidate()
         }
         let person = frame.people[0]
+        if let startingTorso, startingTorso.changesLane(to: person.torso, width: frame.image.width,
+                                                       height: frame.image.height) {
+            return lose()
+        }
         if let previous = prior {
             let elapsed = frame.time - previous.time
             guard elapsed > 0, elapsed <= 0.26,
@@ -66,11 +75,13 @@ struct LiveRepCoach {
             // Two independent outfit matches in a stable starting position.
             guard extended, reference.match(in: frame) == 0 else { return resetCandidate() }
             if prior == nil {
+                if startingTorso == nil { startingTorso = person.torso }
                 continuity = TrainingAppearance.ClipContinuity(person: person, image: frame.image)
                 prior = frame
                 return nil
             }
             verified = true
+            startingTorso = nil
             prior = frame
             _ = segment.add(person, width: frame.image.width, height: frame.image.height, time: frame.time,
                             left: l, right: r)

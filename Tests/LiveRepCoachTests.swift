@@ -20,7 +20,45 @@ final class LiveRepCoachTests: XCTestCase {
         XCTAssertTrue(coach.stopped)
     }
 
-    private func setup(_ t: Double) throws -> PoseFrame {
+    func testSameOutfitCannotMoveToTheNextLaneBeforeOrAfterVoiceStarts() throws {
+        let first = try setup(0)
+        let ref = try XCTUnwrap(TrainingAppearance(frame: first, person: 0))
+        for dx in [-0.09, 0.09] {
+            for phase in ["pending", "missing", "confirmed"] {
+                var coach = LiveRepCoach(reference: ref, station: .rack)
+                XCTAssertNil(coach.consume(first))
+                var time = 0.125
+                if phase == "missing" {
+                    XCTAssertNil(coach.consume(PoseFrame(image: first.image, people: [], time: time)))
+                    time += 0.125
+                } else if phase == "confirmed" {
+                    XCTAssertEqual(coach.consume(try setup(time)), .matched)
+                    time += 0.125
+                }
+                let other = try setup(time, offset: dx)
+                // Both outfit matching and the ordinary reach gate still pass.
+                XCTAssertEqual(ref.match(in: other), 0)
+                XCTAssertEqual(first.people[0].torso.uniqueMatch(in: other.association.torsos), 0)
+                XCTAssertEqual(coach.consume(other), .lost, phase)
+                XCTAssertTrue(coach.stopped)
+                XCTAssertNil(coach.consume(try setup(time + 0.125, offset: dx)))
+                XCTAssertNil(coach.consume(try setup(time + 0.25)))
+                XCTAssertNil(coach.consume(try setup(time + 0.375)))
+            }
+        }
+    }
+
+    func testNearbyStartAndFreshRecordingCanUseTheirOwnPositions() throws {
+        let ref = try XCTUnwrap(TrainingAppearance(frame: setup(0), person: 0))
+        for dx in [-0.20, 0.0, 0.20] {
+            var coach = LiveRepCoach(reference: ref, station: .airSquat)
+            XCTAssertNil(coach.consume(try setup(0, offset: dx)))
+            XCTAssertEqual(coach.consume(try setup(0.125, offset: dx + 0.012)), .matched)
+            XCTAssertFalse(coach.stopped)
+        }
+    }
+
+    private func setup(_ t: Double, offset: CGFloat = 0) throws -> PoseFrame {
         let ctx = try XCTUnwrap(CGContext(data: nil, width: 400, height: 600, bitsPerComponent: 8, bytesPerRow: 0,
                                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
         ctx.setFillColor(red: 0.15, green: 0.4, blue: 0.8, alpha: 1)
@@ -33,11 +71,11 @@ final class LiveRepCoachTests: XCTestCase {
         ]
         var joints: [VNHumanBodyPoseObservation.JointName: PosePerson.Joint] = [:]
         for (i, name) in names.enumerated() {
-            let p = CGPoint(x: i < 4 ? 0.45 : 0.55, y: 0.85 - 0.22 * CGFloat(i % 4))
+            let p = CGPoint(x: offset + (i < 4 ? 0.45 : 0.55), y: 0.85 - 0.22 * CGFloat(i % 4))
             joints[name] = .init(location: p, confidence: 0.97)
         }
-        let subject = PosePerson(joints: joints, torso: .init(center: CGPoint(x: 0.5, y: 0.74), span: 0.22),
-                                 box: CGRect(x: 0.4, y: 0.5, width: 0.2, height: 0.4))
+        let subject = PosePerson(joints: joints, torso: .init(center: CGPoint(x: offset + 0.5, y: 0.74), span: 0.22),
+                                 box: CGRect(x: offset + 0.4, y: 0.5, width: 0.2, height: 0.4))
         return PoseFrame(image: image, people: [subject], time: t)
     }
 

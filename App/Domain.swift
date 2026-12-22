@@ -802,6 +802,18 @@ struct TorsoLocation: Codable, Equatable {
             distance <= max(0.025, min(0.11, span * 0.48))
     }
 
+    // Only compare samples in the same fixed camera view. The radial reach
+    // above allows vertical travel during a rep. A sharp sideways move can
+    // transfer the track to a different lifter even inside that radius.
+    // Use this as a veto after matching, never to prune a competing torso.
+    func changesLane(to other: Self, width: Int, height: Int) -> Bool {
+        guard width > 0, height > 0, span.isFinite, other.span.isFinite,
+              span > 0, other.span > 0, center.x.isFinite, other.center.x.isFinite else { return true }
+        let viewLimit = 0.065 * Double(max(width, height)) / Double(width)
+        let bodyLimit = max(0.025, 0.34 * min(span, other.span))
+        return abs(center.x - other.center.x) >= min(viewLimit, bodyLimit)
+    }
+
     func uniqueMatch(in candidates: [TorsoLocation]) -> Int? {
         var match: Int?
         for (index, other) in candidates.enumerated() {

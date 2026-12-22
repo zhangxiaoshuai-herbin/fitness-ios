@@ -193,6 +193,37 @@ final class TrainingAppearanceTests: XCTestCase {
         XCTAssertTrue(check.conflicts(from: flipped, selected: 1, to: changed, candidate: 0))
     }
 
+    func testHorizontalShiftBlocksBothPreselectionAndOngoingTracking() throws {
+        let first = try scene([(0.50, blue, black)])
+        let ref = try XCTUnwrap(TrainingAppearance(frame: first, person: 0))
+        for x in [0.42, 0.58] {
+            let moved = try scene([(x, blue, black)])
+            let second = PoseFrame(image: moved.image, people: moved.people, time: 0.21)
+            XCTAssertEqual(ref.match(in: second), 0)
+            XCTAssertEqual(first.association.successor(of: 0, in: second.association,
+                                                       tracked: second.people[0].box), 0)
+            XCTAssertFalse(ClipPreviewReader.corroborates(ref, index: 0, in: first, with: second))
+            var identity = TrainingAppearance.ClipContinuity(person: first.people[0], image: first.image)
+            XCTAssertTrue(identity.conflicts(from: first, selected: 0, to: second, candidate: 0))
+            // A manual restart at the new location is independent.
+            var fresh = TrainingAppearance.ClipContinuity(person: second.people[0], image: second.image)
+            XCTAssertFalse(fresh.conflicts(from: second, selected: 0, to: second, candidate: 0))
+        }
+    }
+
+    func testLateralVetoDoesNotPruneAnAmbiguousNeighbourOrRejectVerticalMotion() {
+        func torso(_ x: Double, _ y: Double) -> TorsoLocation {
+            TorsoLocation(center: CGPoint(x: x, y: y), span: 0.28)
+        }
+        let origin = torso(0.5, 0.6), lower = torso(0.51, 0.5), side = torso(0.585, 0.6)
+        XCTAssertFalse(origin.changesLane(to: lower, width: 720, height: 406))
+        XCTAssertTrue(origin.changesLane(to: side, width: 720, height: 406))
+        XCTAssertEqual(origin.uniqueMatch(in: [lower]), 0)
+        XCTAssertNil(origin.uniqueMatch(in: [lower, side]))
+        XCTAssertTrue(origin.changesLane(to: torso(0.60, 0.6), width: 406, height: 720))
+        XCTAssertTrue(origin.changesLane(to: lower, width: 0, height: 720))
+    }
+
     func testPhotoConfirmationRejectsRepeatedFramesDropoutsAndChangesOfWearer() throws {
         let first = try scene([(0.25, blue, black), (0.75, red, black)])
         let photo = try XCTUnwrap(TrainingAppearance(frame: first, person: 0))
