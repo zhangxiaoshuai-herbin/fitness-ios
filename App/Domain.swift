@@ -334,6 +334,7 @@ struct MotionReview: Codable, Equatable {
     var requestedStart: Double?
     var requestedEnd: Double?
     var skippedRanges: [TrackingGap]?
+    var sideViewCue: SideViewCue?
 
     var startsMidClip: Bool { (requestedStart ?? 0) > 0 || start > 0.25 }
     var hasTrackingGaps: Bool { skippedRanges?.isEmpty == false }

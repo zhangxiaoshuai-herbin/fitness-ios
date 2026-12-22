@@ -24,6 +24,8 @@ targets:
       - Tests/RepFrameReaderTests.swift
       - App/GymStation.swift
       - App/ClipPoseReader.swift
+      - App/SideViewFeedback.swift
+      - Tests/SideViewFeedbackTests.swift
       - App/ClipPreviewReader.swift
       - App/TrainingAppearance.swift
       - Tests/TrainingAppearanceTests.swift

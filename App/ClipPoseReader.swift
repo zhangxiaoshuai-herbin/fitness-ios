@@ -377,6 +377,8 @@ struct ClipPoseReader {
         }
         var identity = TrainingAppearance.ClipContinuity(person: person, image: seed.image)
         var movement = BilateralMovementTrack()
+        var sideView = SideViewTrack(pushup: usesPushup)
+        sideView.add(person, width: seed.image.width, height: seed.image.height, at: seed.time)
         movement.add(left: angle(person, side: .left, image: seed.image),
                      right: angle(person, side: .right, image: seed.image), at: seed.time)
         var samples = 1, end = seed.time
@@ -449,13 +451,16 @@ struct ClipPoseReader {
             previousIndex = match
             end = next.time
             samples += 1
+            sideView.add(target, width: next.image.width, height: next.image.height, at: end)
             movement.add(left: angle(target, side: .left, image: next.image),
                          right: angle(target, side: .right, image: next.image), at: end, requestedTime: frameRequest)
             if samples.isMultiple(of: 4) { await progress(min(1, (end-seed.time)/max(interval,duration-seed.time))) }
         }
         let finished = await processingTime()
-        return movement.review(start: seed.time, end: end, samples: samples, stop: stopReason,
+        var review = movement.review(start: seed.time, end: end, samples: samples, stop: stopReason,
                                processingSeconds: max(0, finished - started), usesKnee: usesKnee)
+        if usesPushup || usesKnee { review.sideViewCue = sideView.firstCue(in: review) }
+        return review
     }
 
     private struct OpticalMatch: Sendable {
