@@ -235,6 +235,19 @@ public class OfflineTrainingTest {
         assertEquals("0",js("document.querySelector('#live').srcObject.getAudioTracks().length"));
         waitFor("document.querySelector('#live').readyState>=2 && !document.querySelector('#training-photo').hidden", 18);
         screenshot("camera");
+        // The emulator has no routed headphones. It must decline speaker output
+        // before loading any speech service, including when offline.
+        assertFalse(HeadsetCoach.headphones(android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER));
+        assertTrue(HeadsetCoach.headphones(android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES));
+        assertTrue(HeadsetCoach.headphones(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP));
+        assertNull(HeadsetCoach.prompt("untrusted"));
+        waitFor("window.trainingHeadset?.available()",8);
+        assertEquals("\"off\"",js("document.querySelector('#coach-mode').value"));
+        js("const mode=document.querySelector('#coach-mode');mode.value='live';mode.dispatchEvent(new Event('change'))");
+        waitFor("document.querySelector('#coach-control small').textContent.includes('请先连接耳机')",12);
+        assertEquals("\"off\"",js("document.querySelector('#coach-mode').value"));
+        assertEquals("0",js("document.querySelector('#live').srcObject.getAudioTracks().length"));
+        screenshot("headsetBlocked");
         js("window.lens=document.querySelector('#live').srcObject.getVideoTracks()[0]");
         tap("#camera-start");
         waitFor("lens.readyState==='ended'", 5);

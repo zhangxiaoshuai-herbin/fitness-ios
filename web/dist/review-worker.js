@@ -27,15 +27,30 @@ function observe(image,time) {
   for (const pose of poses) pose.fill(null,0,11);
   return {poses,bodies,w,h,time};
 }
-function recheck(image,observation,resuming=false){
+function recheck(image,observation,resuming=false,scale=.87){
   const {w,h,bodies,poses}=observation;
-  const width=Math.round(w*.87),height=Math.round(h*.87);
+  const width=Math.round(w*scale),height=Math.round(h*scale);
   const small=new OffscreenCanvas(width,height);
   const c=small.getContext('2d',{willReadFrequently:true});
   c.drawImage(image,0,0,width,height);
   const sample=small.transferToImageBitmap();
   try {
     const found=detector.detect(sample).landmarks;
+    observation.reason='scaled-'+found.length;
+    // A merged detection must match BOTH original candidates, followed
+    // by a new pair at another scale and both independent mirror checks.
+    if(resuming && found.length===1 && scale===.87){
+      const [person]=OutfitMatcher.people(ctx.getImageData(0,0,w,h),found);
+      const single=found[0].fill(null,0,11);
+      const one=ReviewTracking.body(single,person,w,h);
+      observation.reason='scaled-agreement';
+      if(!one?.shirt || !bodies.every(b=>ReviewTracking.agrees(poses,single,w,h,b,one)))return null;
+      const checked=recheck(image,observation,true,.96);
+      if(!checked)return null;
+      observation.reason='scaled-side';
+      if(!follow.corroborated(one,checked.p) || !ReviewTracking.sameSide(single,checked.points,w,h,one.span))return null;
+      return checked;
+    }
     // Only recheck an isolated, persistent double detection. A third
     // detection, a disagreement with a single detection, or a bystander
     // in recent frames must never be resolved by mirroring.
@@ -47,14 +62,17 @@ function recheck(image,observation,resuming=false){
         pose.fill(null,0,11);
         views.push({body:ReviewTracking.body(pose,people[i],w,h),pose});
       }
+      observation.reason="geometry";
       const duplicate=ReviewTracking.sameSquat(views,w,h);
       if(!duplicate && (stance?.length!==3 || !ReviewTracking.waistPair(views,w,h)))return null;
+      observation.reason="mirror";
       const region={left:0,width:w};
       const a=inspectLane(image,observation,region,.87,true);
       if(!a)return null;
       const b=inspectLane(image,observation,region,.72,true);
       if(!b || !follow.corroborated(a.body,b.body) ||
           !ReviewTracking.sameSide(a.pose,b.pose,w,h,a.body.span))return null;
+      observation.reason="stance-agreement";
       const primary=duplicate?views:
         ReviewTracking.nestedSquat(views,stance,w,h) ||
         ReviewTracking.nestedSquat(views,stance,w,h,[a,b]);
@@ -155,7 +173,7 @@ async function run({type,image,time,index,kind,retryLast,stamp}) {
         // image of a solo lifter would not exclude somebody crossing here.
         if(!follow.next(bodies,time).retry)return {...gap,reason:'ambiguous'};
         const checked=recheck(image,raw,true);
-        if(!checked || !planted(accepted.pose,checked.points,w,h))return {...gap,reason:'views'};
+        if(!checked || !planted(accepted.pose,checked.points,w,h))return {...gap,reason:raw.reason||'views'};
         const single=follow.next([checked.p],time);
         if(single.index!==0)return single;
         soloSamples=0;stance.length=0;

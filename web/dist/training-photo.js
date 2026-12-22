@@ -275,10 +275,12 @@ const TrainingPhoto = (() => {
         layer.replaceChildren();previous=null;retry=null;opening=null;row.dataset.matched='no';verify.hidden=true;
         if(followed)confirmAgain=true;
         status('画面不清楚，已暂停跟随。');
+        if(recording)window.CoachVoice?.feedback(null,false);
       },defer?420:1050);
       // Keep a slow inference from adding another full pause before the
       // next preview. Only one worker request may be in flight.
-      const gap=Math.min(205,Math.max(65,315-(now-stamp)));
+      const coaching=recording && window.CoachVoice?.query();
+      const gap=coaching?Math.max(12,128-(now-stamp)):Math.min(205,Math.max(65,315-(now-stamp)));
       next(defer?48:opening?65:gap);
     }
     async function sample(freeze){
@@ -311,10 +313,17 @@ const TrainingPhoto = (() => {
           clearTimeout(deadline);requesting=false;
           if(data.failed){fail();return;}
           if(freeze) choose(data.options);
-          else highlight(performance.now()-stamp<900?data.match:null,data.count,data.retry,stamp);
+          else {
+            const age=performance.now()-stamp;
+            highlight(age<900?data.match:null,data.count,data.retry,stamp);
+            if(recording)window.CoachVoice?.feedback(data.coach,
+              age<370 && data.count===1 && row.dataset.matched==='yes' && !retry && !confirmAgain);
+          }
         };
         const allowRetry=!freeze && row.dataset.matched==='yes' && !confirmAgain && lastCount===1 && stamp-lastSample<=370;
-        worker.postMessage({image,check:freeze?null:cue,allowRetry},[image]);
+        const coach=recording && !freeze && !confirmAgain && !retry && row.dataset.matched==='yes' ?
+          window.CoachVoice?.query() : null;
+        worker.postMessage({image,check:freeze?null:cue,allowRetry,coach,clock:previousTime},[image]);
       }catch{if(token===generation)fail();}
     }
     function prepare(saved){

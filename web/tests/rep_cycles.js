@@ -285,3 +285,23 @@ test('squat cue compares shoulder rise to hip rise only on the ascent',()=>{
   for(const edit of [()=>{},(p,i)=>lean(p,i+3),(p,i)=>{lean(p,i);p[12].visibility=.68;}])
     assert.equal(squat(edit).cycles[0].issue,undefined);
 });
+
+test('live coach waits for return and resets on subject loss, delayed frames or new set',()=>{
+  const run=(scenario,sign=1)=>{
+    const coach=RepCycles.live(),events=[];
+    rep.forEach((angle,i)=>{
+      const points=pose('pushup',angle);
+      if(i>=3 && i<=5)for(const k of [23,24])points[k].y+=.105*sign;
+      const token=scenario==='new'&&i>=5?2:1;
+      const sample=coach.observe(scenario==='lost' && i===5?null:{kind:'pushup',token},
+        i/8+(scenario==='delay' && i>=5?.24:0),points,720,406);
+      if(sample)events.push([i,sample]);
+    });
+    return events;
+  };
+  for(const scenario of ['lost','new','delay'])assert.deepEqual(run(scenario),[]);
+  for(const sign of [1,-1]){
+    const events=run('solo',sign);
+    assert.deepEqual(events,[[8,{token:1,complete:true,issue:sign>0?'hipsLow':'hipsHigh'}]]);
+  }
+});

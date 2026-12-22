@@ -1,5 +1,6 @@
 'use strict';
-importScripts('./pose-model.js');
+importScripts('./pose-model.js','./rep-cycles.js');
+const liveCoach=RepCycles.live();
 
 let surface, context;
 function openingMatch(image,cue){
@@ -60,7 +61,11 @@ self.onmessage = async ({data,ports}) => {
           }finally{flipped.close();}
         }
       }
-      self.postMessage({match: match==null ? null : people[match].box, count:people.length, retry});
+      let coach=null;
+      if(data.coach && match===0 && people.length===1 && landmarks.length===1 && !retry){
+        coach=liveCoach.observe(data.coach,data.clock,landmarks[0],image.width,image.height);
+      }else liveCoach.reset();
+      self.postMessage({match: match==null ? null : people[match].box, count:people.length, retry,coach});
     } else {
       // Show numbered candidates on the frozen frame. No face coordinates
       // or skeleton data ever leave this worker.

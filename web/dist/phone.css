@@ -620,3 +620,8 @@ body[data-screen=camera] .page-head .muted,.camera-grid h3{overflow-wrap:anywher
 dialog .clip-count:is(.quick-review,[data-state=pick],[data-state=count])~:is(.return-markers,.clip-verification){display:none}
 dialog:has(.quick-review) :is(.clip-tools,.opening-jump){display:none}
 dialog:has(.quick-review) video{max-height:24vh!important}
+
+#coach-control:not([hidden]){margin:10px 0 14px;padding:10px 12px;background:#252824;border-radius:14px}
+#coach-control label{display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:650}
+#coach-control select{min-height:40px;max-width:60%;font:inherit;color:var(--lime)}
+#coach-control small{display:block;font-size:.85rem;line-height:1.5;color:#d7dccf;margin-top:5px}

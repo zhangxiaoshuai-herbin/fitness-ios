@@ -246,7 +246,8 @@ function mirroredReplay(options={}) {
     if(options.otherLook)a[11].shirt=[0,0,240];
     const scaled=pair();
     if(options.third)scaled.push(pose(.45));
-    scene.push(pair(),options.justOne?[a]:scaled,options.double?[flip(a),flip(b)]:[flip(a)],options.noBody?[]:[flip(b)]);
+    if(options.merged)scene.push(pair(),[pose()],scaled,[flip(a)],[flip(b)]);
+    else scene.push(pair(),options.justOne?[a]:scaled,options.double?[flip(a),flip(b)]:[flip(a)],options.noBody?[]:[flip(b)]);
     if(options.hold)return sandbox.run({type:'sample',image,time:.625,stamp:options.unstamped?null:{pts:.625,duration:.125}});
     return sandbox.run({type:'sample',image,time:.5+2/24,retryLast:true});
   }
@@ -460,5 +461,17 @@ test('a duplicate after a hold needs a planted foot and independent corroboratio
     const result=await check.trial();
     assert.ok(result.stop,option);
     assert.equal(check.samples.length,4,option);
+  }
+});
+
+test('one merged detection on a held frame still requires a pair at the other scale and both mirrors',async()=>{
+  const replay=mirroredReplay({hold:true,merged:true});
+  assert.equal((await replay.trial()).verifiedResume,true);
+  assert.equal(replay.transforms.length,2);
+  assert.equal(replay.samples.length,5);
+  for(const option of ['third','otherKnee','otherShirt','otherLook','clear','secondFoot']){
+    const check=mirroredReplay({hold:true,merged:true,[option]:true});
+    assert.ok((await check.trial()).stop,option);
+    assert.equal(check.samples.length,4);
   }
 });

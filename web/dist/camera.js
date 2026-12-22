@@ -65,6 +65,7 @@ const FitnessCamera = (() => {
       '<div class="frame-feedback"><p class="capture-status" id="camera-status" role="status"></p><button type="button" id="camera-undo" hidden>撤销上个点</button></div><progress id="capture-progress" max="1" value="0" aria-label="机位稳定度"></progress>'+
       (state?.fitnessStationLink?'<p class="muted" id="station-remaining"></p>':'')+
       (general?'<label class="framing-confirm"><input type="checkbox" id="camera-confirm" disabled>已试做，确认动作全程在画面内</label>':'')+
+      '<div id="coach-control" hidden><label><span>'+(window.trainingHeadset?'耳机语音':'动作提醒')+'</span><select id="coach-mode" class="select" aria-label="训练提醒方式"><option value="off">关闭</option><option value="live">全程提示</option><option value="rest">只在组间</option></select></label><small></small></div>'+
       '<div id="camera-workout-choice" class="section-gap" hidden><label><input id="camera-attach" type="checkbox"> <span></span></label></div>'+
       '<div class="actions">'+button('打开摄像头','start-camera','primary','id="camera-start"')+
       button('重新标记','reset-points','quiet','id="camera-reset" hidden')+button('开始录像','record','primary','id="camera-record" hidden disabled')+
@@ -300,6 +301,7 @@ const FitnessCamera = (() => {
     el('camera-stop').onclick=()=>finishRecording();
     if (stream) video.srcObject=stream;
     timer=setInterval(evaluate,180);
+    if(stream)CoachVoice.mount(exercise?.name,owner(),data.logs);
     paintPoints();
     controls();
   }
@@ -323,6 +325,7 @@ const FitnessCamera = (() => {
         return;
       }
       stream=input;
+      CoachVoice.mount(exercise?.name,owner(),data.logs);
       if(FitnessStation.connected()){
         previewEnd=performance.now()+stationPreviewMs;
         previewTimer=setTimeout(()=>{if(stream===input)expirePreview();},stationPreviewMs);
@@ -336,6 +339,7 @@ const FitnessCamera = (() => {
   }
 
   function close(message='') {
+    CoachVoice.close();
     ++request; pending=false;
     TrainingPhoto.close();
     clearPreviewLimit();
@@ -401,6 +405,7 @@ const FitnessCamera = (() => {
         interruption='';
         const type=active.mimeType||chunks[0]?.type||'video/webm';
         const clip=new Blob(chunks,{type});
+        CoachVoice.end(!!stopped || !clip.size || lostWorkout());
         if (clip.size) {
           if (lastVideo) URL.revokeObjectURL(lastVideo.url);
           const savedOwner=FitnessWorkout.acceptsRecording(recordingOwner)?recordingOwner:undefined;
@@ -440,6 +445,7 @@ const FitnessCamera = (() => {
       TrainingPhoto.beginRecording?.(active,recordingOwner);
       clearPreviewLimit();
       recorder=active;hint='';interruption='';
+      CoachVoice.start(active,recordingOwner,label);
       limit=setTimeout(()=>{
         if(recorder===active && active.state==='recording'){
           finishRecording('本段已录满 3 分钟。');

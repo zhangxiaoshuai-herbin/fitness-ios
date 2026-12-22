@@ -160,3 +160,19 @@ window.trainingSequence = (video, canvas, end, signal) => {
     });
   };
 };
+
+// This origin receives a new port whenever the packaged page loads.
+window.trainingHeadset=(()=>{
+  let port,listener;
+  window.addEventListener('message',event=>{
+    if(event.source || event.data!=='training-headset' || event.ports?.length!==1)return;
+    port?.close();
+    port=event.ports[0];
+    port.onmessage=e=>listener?.(e.data);
+    port.start();
+  });
+  return {listen:fn=>{listener=fn;},available:()=>!!port,send(id){
+    if(port)port.postMessage(id);
+    else if(id==='on')listener?.('error');
+  }};
+})();

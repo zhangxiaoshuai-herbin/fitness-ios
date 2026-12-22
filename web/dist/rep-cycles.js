@@ -195,6 +195,7 @@ globalThis.RepCycles = (() => {
       });
       samples.set(time,profile(observed[0],observed[1],kind==='squat'));
       if (!observed.some(Boolean)) gap = true;
+      return observed.some(Boolean);
     }
     function finish(details=false) {
       // Coverage and confidence decide the preferred observation, never the
@@ -231,5 +232,26 @@ globalThis.RepCycles = (() => {
     }
     return {add, finish, hold};
   }
-  return {create};
+  // Short-lived live analysis. Discard an interrupted cycle entirely.
+  // The saved report always runs its own independent full-video analysis.
+  function live(){
+    let track,token,kind,start,last;
+    function reset(){track=null;last=null;}
+    function observe(options,time,points,w,h){
+      if(!options || !Number.isInteger(options.token) || !['pushup','squat'].includes(options.kind) ||
+          !points || !Number.isFinite(time) || time<0){reset();return null;}
+      if(!track || options.token!==token || options.kind!==kind || time<=last || time-last>.21 || time-start>12){
+        token=options.token;kind=options.kind;track=create(kind);start=time;
+      }
+      last=time;
+      if(!track.add(time,points,w,h)){reset();return null;}
+      const result=track.finish(true);
+      if(!result.cycles.length)return null;
+      const cycle=result.cycles[0];
+      reset();
+      return !result.partial && time-cycle.end/1000<=.32 ? {token,complete:true,issue:cycle.issue||null} : null;
+    }
+    return {observe,reset};
+  }
+  return {create,live};
 })();

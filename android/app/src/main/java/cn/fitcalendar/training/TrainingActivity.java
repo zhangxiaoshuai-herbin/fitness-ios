@@ -25,6 +25,7 @@ public final class TrainingActivity extends Activity {
     private ValueCallback<Uri[]> picker;
     private String media;
     private VideoExport export;
+    private HeadsetCoach coach;
     private boolean foreground;
 
     static boolean trusted(Uri uri) {
@@ -64,7 +65,14 @@ public final class TrainingActivity extends Activity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         CookieManager.getInstance().setAcceptThirdPartyCookies(page, false);
         export = new VideoExport(this, page);
+        coach = new HeadsetCoach(this);
         page.setWebViewClient(new WebViewClient() {
+            @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap icon) {
+                coach.release();
+            }
+            @Override public void onPageFinished(WebView view,String url) {
+                if (url!=null && trusted(Uri.parse(url)) && !isDestroyed()) coach.connect(view);
+            }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 return resource(request.getUrl(), request.getMethod(), request.isForMainFrame());
             }
@@ -183,13 +191,14 @@ public final class TrainingActivity extends Activity {
             });
     }
     @Override protected void onResume() { super.onResume(); foreground = true; page.onResume(); }
-    @Override protected void onPause() { foreground = false; page.onPause(); super.onPause(); }
+    @Override protected void onPause() { foreground = false; coach.pause(); page.onPause(); super.onPause(); }
     @Override protected void onStop() {
         if (pending != null) { pending.deny(); pending = null; }
         super.onStop();
     }
     @Override protected void onDestroy() {
         finishPick(null);
+        coach.release();
         export.close();
         ((ViewGroup)page.getParent()).removeView(page);
         page.destroy();

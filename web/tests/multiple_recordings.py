@@ -12,7 +12,7 @@ from photo_to_report import start_locked
 from recording_subject import ROWS
 
 
-def check(browser, origin, android_camera=None):
+def check(browser, origin, android_camera=None, save="edit"):
     page,errors=start_locked(browser,origin,android_camera)
     q=page.locator
     def click(label):
@@ -81,6 +81,22 @@ def check(browser, origin, android_camera=None):
         expect(q('#count-apply')).to_have_text('改次数或填重量')
         expect(q('#count-save')).to_be_visible()
         expect(q('#count-only')).to_have_count(i)
+        if save!='edit':
+            assert log()['sets']==1-i
+            expect(q('.clip-verification')).to_be_hidden()
+            expect(q('#count-save')).to_have_text('保存这组，继续下一段' if i else '保存这组 · 2 次')
+            if i and save=='only':
+                q('#count-only').click()
+                expect(q('dialog[open]')).to_have_count(0)
+                expect(q('.clip-series .checked')).to_have_count(1)
+                assert log()['total']==3 and log()['entries'][0]['videoClipID']==clips[1]['id']
+                page.reload()
+                expect(q('.clip-detail')).to_have_count(2)
+                expect(q('dialog[open]')).to_have_count(0)
+                q('.clip-detail').first.get_by_role('button',name='分析动作').click()
+            else:
+                q('#count-save').click()
+            continue
         q('#count-apply').click()
         q('dialog [name=kg]').fill(str(10+i*5))
         assert log()['sets']==1-i
@@ -102,7 +118,9 @@ def check(browser, origin, android_camera=None):
     saved=log()
     assert (saved['sets'],saved['total'])==(2,5)
     assert [e['videoClipID'] for e in saved['entries']]==[c['id'] for c in clips]
-    assert [(e['amount'],e['kg']) for e in saved['entries']]==[(2,10),(3,15)]
+    expected=[(2,10),(3,15)] if save=='edit' else [(2,None),(3,None)]
+    assert [(e['amount'],e['kg']) for e in saved['entries']]==expected
+    assert all(len(e['motionReview']['cycles'])==e['amount'] for e in saved['entries'])
     q('.clip-series button').nth(1).click()
     q('.clip-detail').nth(1).get_by_role('button',name='回看',exact=True).click()
     expect(q('dialog [name=reps]')).to_have_value('3')
@@ -111,7 +129,7 @@ def check(browser, origin, android_camera=None):
     expect(q('.motion-summary')).to_have_count(1)
     assert log()['entries'][0]==saved['entries'][0] and log()['sets']==2 and log()['total']==6
     assert not errors, errors
-    print('PASS one photo, 2 + 3, reverse review, reload, isolated correction')
+    print('PASS one photo, 2 + 3, reverse review, reload, isolated correction',save)
     page.close()
 
 
@@ -119,7 +137,10 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--android-fixture',action='store_true',
         help='Run the emulator camera input in Chromium after python android/prepare_assets.py')
-    android=parser.parse_args().android_fixture
+    parser.add_argument('--save',choices=['edit','next','only'],default='edit',
+        help='Edit weight, save and continue, or save only the current clip')
+    args=parser.parse_args()
+    android=args.android_fixture
     app=ROOT.parent/'android/app'
     camera=app/'src/androidTest/assets/record-camera.js' if android else None
     root=app/'build/generated/fitness' if android else ROOT/'dist'
@@ -132,7 +153,7 @@ if __name__=='__main__':
             with sync_playwright() as pw:
                 browser=pw.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_CHROMIUM_EXECUTABLE'),
                     args=['--autoplay-policy=no-user-gesture-required','--enable-unsafe-swiftshader'])
-                check(browser,f'http://127.0.0.1:{server.server_port}/',camera)
+                check(browser,f'http://127.0.0.1:{server.server_port}/',camera,args.save)
                 browser.close()
         finally:
             server.shutdown()
