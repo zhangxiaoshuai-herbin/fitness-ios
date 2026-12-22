@@ -345,6 +345,11 @@ struct ClipPoseReader {
     }
 
     func angle(_ person: PosePerson, side: PoseSide, image: CGImage) -> LimbSample? {
+        Self.limb(person, side: side, image: image, usesKnee: usesKnee, usesPushup: usesPushup)
+    }
+
+    static func limb(_ person: PosePerson, side: PoseSide, image: CGImage,
+                     usesKnee: Bool, usesPushup: Bool) -> LimbSample? {
         let joints: [VNHumanBodyPoseObservation.JointName]
         switch (usesKnee, side) {
         case (true, .left): joints = [.leftHip, .leftKnee, .leftAnkle]

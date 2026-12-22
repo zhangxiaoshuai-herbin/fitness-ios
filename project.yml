@@ -25,6 +25,8 @@ targets:
       - App/GymStation.swift
       - App/ClipPoseReader.swift
       - App/SideViewFeedback.swift
+      - App/LiveRepCoach.swift
+      - Tests/LiveRepCoachTests.swift
       - Tests/SideViewFeedbackTests.swift
       - App/ClipPreviewReader.swift
       - App/TrainingAppearance.swift

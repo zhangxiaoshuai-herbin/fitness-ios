@@ -7,7 +7,7 @@ on:
         description: 测试范围
         type: choice
         default: 全部
-        options: [全部, 原生录像, 录像提速, 训练照, iPhone, iPhone 训练照, iPhone 动作报告, iPhone 工位与取景, iPhone 工位, 发布包]
+        options: [全部, 原生录像, 录像提速, 语音跟踪, 训练照, iPhone, iPhone 语音, iPhone 训练照, iPhone 动作报告, iPhone 工位与取景, iPhone 工位, 发布包]
       motion_runner:
         description: 原生录像测试机（默认 Apple 芯片，排队超时时可单独改用 Intel）
         type: choice
@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scheme: ${{ fromJSON((inputs.suite == '原生录像' || inputs.suite == '录像提速' || inputs.suite == '训练照') && '["FitnessMotionMac"]' || startsWith(inputs.suite, 'iPhone') && '["Fitness"]' || '["FitnessMotionMac","Fitness"]') }}
+        scheme: ${{ fromJSON((inputs.suite == '原生录像' || inputs.suite == '录像提速' || inputs.suite == '语音跟踪' || inputs.suite == '训练照') && '["FitnessMotionMac"]' || startsWith(inputs.suite, 'iPhone') && '["Fitness"]' || '["FitnessMotionMac","Fitness"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,6 +48,8 @@ jobs:
           scope=()
           if [[ "${{ inputs.suite == '训练照' }}" == "true" ]]; then
             scope=(-only-testing:FitnessMotionMacTests/TrainingAppearanceTests)
+          elif [[ "${{ inputs.suite == '语音跟踪' }}" == "true" ]]; then
+            scope=(-only-testing:FitnessMotionMacTests/LiveRepCoachTests -only-testing:FitnessMotionMacTests/TrainingAppearanceTests -only-testing:FitnessMotionMacTests/SideViewFeedbackTests)
           elif [[ "${{ inputs.suite == '录像提速' }}" == "true" ]]; then
             scope=(
               -only-testing:FitnessMotionMacTests/RecordedMotionTests/testNextPoseDefaultsOnlyForSquats
