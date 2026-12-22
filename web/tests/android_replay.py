@@ -190,6 +190,14 @@ def check():
                     review(p, name, start, expected)
                     if name == 'terminal':
                         compare_two(p)
+                # The first reliable camera frame depends on warmup. Vary
+                # the analysis grid without rewriting the VP8 timestamps.
+                # 120 ms was already checked in the standard loop.
+                for offset in (30, 60, 90, 105, 135, 150):
+                    p.close()
+                    p = new_page()
+                    review(p, "held", offset, (5, 7.87))
+                print("PASS held recording at all seven start offsets")
                 b.close()
         finally:
             srv.shutdown()

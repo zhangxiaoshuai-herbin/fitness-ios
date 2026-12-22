@@ -268,5 +268,80 @@ globalThis.ReviewTracking = (() => {
     }
     return true;
   }
-  return {body,selectable,create,agrees,sameSide,sameSquat,waistPair,nestedSquat};
+  // A stalled VP8 camera can produce an extra short waist skeleton at
+  // depth. Compare a transient grid of colour means in the PREVIOUS
+  // subject's fixed coordinates. Never centre it on a new candidate.
+  function stanceGrid(image,anchor) {
+    if(!image)return null;
+    const {width:w,height:h,data}=image;
+    if(!anchor || !data || data.length!==w*h*4 || !(anchor.span>=50))return null;
+    const step=anchor.span/9, left=anchor.x-10*step, top=anchor.y-8*step;
+    if(!(left>=0 && top>=0 && left+20*step<=w && top+24*step<=h))return null;
+    const grid=new Uint8Array(20*24*3);
+    let low=255,high=0;
+    for(let j=0;j<24;j++)for(let i=0;i<20;i++){
+      const x0=Math.round(left+i*step),x1=Math.round(left+(i+1)*step);
+      const y0=Math.round(top+j*step),y1=Math.round(top+(j+1)*step);
+      let r=0,g=0,b=0;
+      for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
+        const k=(y*w+x)*4;
+        if(data[k+3]!==255)return null;
+        r+=data[k];g+=data[k+1];b+=data[k+2];
+      }
+      const n=(x1-x0)*(y1-y0),idx=(j*20+i)*3;
+      grid[idx]=r/n;grid[idx+1]=g/n;grid[idx+2]=b/n;
+      const light=(r+g+b)/(3*n);
+      low=Math.min(low,light);high=Math.max(high,light);
+    }
+    return high-low>=70?grid:null;
+  }
+  function stillSquat(views,history,w,h,mirrors,prior,pixels){
+    if(!prior?.grid || history?.length!==3 || mirrors?.length!==2 ||
+       prior.pose!==history[2] || pixels?.width!==w || pixels?.height!==h)return null;
+    const sorted=waistPair(views,w,h);
+    if(!sorted)return null;
+    const [a,x,b,y]=sorted, strong=[a,b,...mirrors];
+    if(!sameSquat(strong,w,h) || !prior.body?.shirt ||
+       changed(prior.body.shirt,a.body.shirt) || changed(x.body.shirt,y.body.shirt))return null;
+    const unit=prior.body.span;
+    const near=(p,q,r)=>visible(p) && visible(q) && Math.hypot((p.x-q.x)*w,(p.y-q.y)*h)<unit*r;
+    // Both feet were seen separately before this frame and remain in
+    // exactly those positions in both independent, single-person mirrors.
+    if(near(prior.pose[27],prior.pose[28],.35))return null;
+    for(const i of [27,28]){
+      if(!history.every(p=>near(p[i],prior.pose[i],.15)))return null;
+      if(!mirrors.every(m=>m.pose[i]?.visibility>=.85 && near(m.pose[i],prior.pose[i],.13)))return null;
+      if(strong.some(v=>visible(v.pose[i]) && !near(v.pose[i],prior.pose[i],.15)))return null;
+    }
+    for(const v of strong)if(![11,12,23,24].every(i=>near(v.pose[i],prior.pose[i],.22)))return null;
+    // Allow exactly one unobserved far ankle in the two short boxes;
+    // a visible conflicting ankle or a distinct knee rules this out.
+    if(![0,1].some(side=>{
+      const leg=25+side,foot=27+side,far=28-side;
+      return [a,b].every(v=>near(v.pose[leg],prior.pose[leg],.16)) &&
+        mirrors.every(v=>near(v.pose[leg],prior.pose[leg],.27)) &&
+        [[x,a],[y,b]].every(([v,parent])=>v.pose[foot]?.visibility>=.85 &&
+          near(v.pose[foot],prior.pose[foot],.27) && v.pose[leg]?.visibility>=.85 &&
+          near(v.pose[leg],parent.pose[leg],.27) && mirrors.some(m=>near(v.pose[leg],m.pose[leg],.24))) &&
+        [x,y].filter(v=>!visible(v.pose[far]) && !visible(v.pose[far-2])).length===1 &&
+        [x,y].some(v=>v.pose[far]?.visibility>=.85 && near(v.pose[far],prior.pose[far],.19));
+    }))return null;
+    for(const [full,inner] of [[a,x],[b,y]]){
+      const p=full.body,q=inner.body;
+      if(q.span<.45*p.span || q.span>.70*p.span || dot(p,q)<.65 || overlap(p.box,q.box)<.9 ||
+         q.box.width*q.box.height>.48*p.box.width*p.box.height || q.y-p.y<.15*p.span)return null;
+    }
+    if(![11,12,23,24].every(i=>near(x.pose[i],y.pose[i],.18)))return null;
+    const grid=stanceGrid(pixels,prior.body);
+    if(!grid || grid.length!==prior.grid.length)return null;
+    let total=0,unequal=0;
+    for(let i=0;i<grid.length;i+=3){
+      const delta=(Math.abs(grid[i]-prior.grid[i])+Math.abs(grid[i+1]-prior.grid[i+1])+Math.abs(grid[i+2]-prior.grid[i+2]))/3;
+      if(delta>55)return null;
+      if(delta>20)unequal++;
+      total+=delta;
+    }
+    return total<=4*480 && unequal<=16?[a,b]:null;
+  }
+  return {body,selectable,create,agrees,sameSide,sameSquat,waistPair,nestedSquat,stanceGrid,stillSquat};
 })();

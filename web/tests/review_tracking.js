@@ -504,3 +504,46 @@ test('a second ambiguity following a hold needs an intervening unique frame, pla
     assert.equal(other.samples.length,resume==='noSolo'?5:6);
   }
 });
+
+// 3.872 s of public squat-held.webm. These six views and three prior
+// poses came from the Android test only. No images or user data here.
+function stationaryViews(){
+  return observations([
+    [[122,123,83],[[401.679,215.941,100],[444.698,204.584,100],[428.677,297.753,100],[450.322,294.447,100],[372.282,314.702,99.03],[434.585,320.613,27.54],[404.016,374.112,97.3],[450.832,357.259,41.1]]],
+    [[92,81,57],[[403.51,255.497,100],[415.294,255.574,100],[386.872,303.184,100],[392.177,301.188,99.99],[380.598,335.067,98.93],[386.005,324.596,18.34],[407.238,360.003,98.93],[414.379,346.419,32.39]]],
+    [[115,117,81],[[402.348,220.898,100],[445.713,215.457,99.99],[429.845,300.978,100],[452.592,297.9,100],[373.267,311.852,98.15],[436.057,314.826,19.97],[403.181,376.154,95.3],[447.138,355.25,29.91]]],
+    [[81,66,46],[[410.436,247.313,100],[427.859,257.775,100],[390.332,302.575,100],[399.436,304.48,99.99],[370.143,324.51,98.91],[398.217,324.069,82.38],[391.762,361.562,99.29],[441.42,357.291,90.06]]],
+    [[112,111,77],[[394.856,219.265,100],[440.988,206.95,99.99],[426.987,299.815,100],[453.034,293.98,99.99],[376.684,315.088,99.16],[433.359,319.869,83.22],[402.737,374.82,97.17],[452.596,361.372,94.45]]],
+    [[105,105,73],[[394.068,222.6,100],[441.72,217.214,99.99],[426.804,300.41,100],[454.429,300.207,99.98],[382.441,329.468,99.1],[432.833,324.317,80.32],[402.983,377.256,95.19],[453.726,363.167,90.25]]],
+    [null,[[404.671,169.309,99.99],[452.046,171.429,99.92],[433.765,269.51,99.99],[458.486,265.073,99.97],[370.523,298.124,98.93],[434.579,302.83,44.44],[409.051,380.916,99.07],[455.015,361.095,66.09]]],
+    [null,[[397.644,194.092,100],[443.92,186.088,99.99],[430.213,282.292,100],[461.751,278.685,99.99],[377.514,312.993,99.41],[437.711,315.74,74.94],[406.072,380.318,98.53],[455.184,363.772,91.69]]],
+    [null,[[402.894,211.952,100],[445.165,204.067,99.99],[424.462,289.838,100],[446.901,290.152,99.99],[368.968,313.246,99.69],[433.273,317.358,42.24],[401.546,379.106,99.44],[453.628,357.91,67.26]]]
+  ]);
+}
+
+test('a missing far ankle requires an unchanged, textured patch and a single consistent stance',()=>{
+  function verify(edit=()=>{}){
+    const views=stationaryViews(),history=views.slice(6).map(v=>v.pose);
+    const prior=views[8];
+    // Synthetic colour pattern. The observation table only stores joints
+    // for the three previous frames, so supply a matching anchor here.
+    prior.body.shirt=[120,121,82];
+    const data=Buffer.alloc(720*406*4,255),image={data,width:720,height:406};
+    for(let i=0;i<data.length;i+=4)if(i/4%720<415)data.fill(30,i,i+3);
+    prior.grid=ReviewTracking.stanceGrid(image,prior.body);
+    edit(views,image);
+    assert.equal(ReviewTracking.nestedSquat(views.slice(0,4),history,720,406,views.slice(4,6)),null);
+    return ReviewTracking.stillSquat(views.slice(0,4),history,720,406,views.slice(4,6),prior,image);
+  }
+  assert.ok(verify());
+  for(const edit of [
+    v=>v[8].grid=null, v=>v[8].body.shirt=[245,0,0],
+    v=>v[3].pose[28].visibility=.25, v=>v[1].pose[28].visibility=.9,
+    v=>v[3].pose[27].x+=.11, v=>v[1].pose[25].x-=.12,
+    v=>v[5].pose[28].visibility=.5, v=>v[4].pose[27].x+=.15,
+    v=>v[6].pose[27].y+=.11, v=>v[2].body.shirt=[230,55,0],
+    (_,img)=>img.data.fill(255),
+    (_,img)=>{for(let y=240;y<265;y++)img.data.fill(223,(y*720+360)*4,(y*720+388)*4);},
+    (_,img)=>{for(let y=240;y<295;y++)for(let x=360;x<405;x++)img.data.fill(63,(y*720+x)*4,(y*720+x)*4+3);}
+  ])assert.equal(verify(edit),null,String(edit));
+});

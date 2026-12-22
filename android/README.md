@@ -92,4 +92,6 @@ gradle -p android :app:assembleDebug :app:bundleRelease
 
 在同一环境运行 `python web/tests/android_replay.py` 可重放曾在 3.69 秒中断的公开测试录像。脚本按原解码时间顺序读取，在中断位置额外请求两次复核并重取预读帧，比较原片对应的像素，再验证三次回位的时间。安卓设备上的对应测试为 `recordedReplay`。两者的结果需要分开核对。
 
+同一条命令还会重放 `squat-held.webm`。脚本让分析分别从 30、60、90、105、120、135 和 150 毫秒开始，保持原片的停顿、帧顺序和时间戳。七次均应只识别到约 5.0 秒和 7.87 秒的两个回位。若出现「需要核对」、额外回位或偏差超过 0.3 秒，测试会失败。另在安卓模拟器用 `heldReplay` 验证 120 毫秒起点。若设备只在重叠识别框时中断，先查看日志中的 `held samples and holds`，核对时间戳、站位和同帧缩放复核结果。
+
 安装包在 `android/app/build/outputs/apk/debug/app-debug.apk`。GitHub Actions 的[安卓工作流](../.github/workflows/android.yml)也会单独编译测试包并启动模拟器。独立测试组共用同一次构建的安装包。录制测试把已知样片送进模拟摄像头，经过应用内的录像器和本机存储后分析，另有单独导入原片的对照测试。模拟器不会替代实体手机的录制、温升和耗电测试。

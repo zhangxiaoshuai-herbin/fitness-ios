@@ -105,7 +105,9 @@ function recheck(image,observation,resuming=false,scale=.87){
       observation.reason="stance-agreement";
       const primary=duplicate?views:
         ReviewTracking.nestedSquat(views,history,w,h) ||
-        ReviewTracking.nestedSquat(views,history,w,h,[a,b]);
+        ReviewTracking.nestedSquat(views,history,w,h,[a,b]) ||
+        (observation.resumedStance && ReviewTracking.stillSquat(
+          views,history,w,h,[a,b],accepted,pixels));
       if(!primary || !ReviewTracking.sameSquat([...primary,a,b],w,h))return null;
       return {p:a.body,points:a.pose,primary};
     }
@@ -227,6 +229,8 @@ async function run({type,image,time,index,kind,retryLast,stamp}) {
     const verdict=follow.next(bodies,time);
     if(verdict.retry && retryLast){
       raw.resumedStance=resumedStance(raw,stamp);
+      if(raw.resumedStance && (!(accepted.duration>0 && accepted.duration<=.21) ||
+          stamp.pts-accepted.pts>.21))raw.resumedStance=null;
       if(resumed && !raw.resumedStance)return {...verdict,reason:'recent-stance',detected:soloSamples};
       const checked=recheck(image,raw,!!raw.resumedStance);
       if(!checked || (raw.resumedStance && !planted(accepted.pose,checked.points,w,h)))
@@ -249,6 +253,10 @@ async function run({type,image,time,index,kind,retryLast,stamp}) {
       if(stance.length>3)stance.shift();
     }
     remember(stamp,poses[verdict.index]);
+    if(resumed && accepted && stance && bodies.length===1 && bodies[0]?.shirt){
+      accepted.body=bodies[0];
+      accepted.grid=ReviewTracking.stanceGrid(ctx.getImageData(0,0,w,h),bodies[0]);
+    }
     reps.add(time,poses[verdict.index],w,h);
     return {ok:true};
   }
