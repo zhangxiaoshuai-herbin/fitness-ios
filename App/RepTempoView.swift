@@ -155,6 +155,7 @@ private struct RepTempoView: View {
             }
         }
         .navigationTitle("逐次节奏").navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
         .toolbar {
             if let exercise = ImportedExercise.allCases.first(where: { $0.cameraStation == station }) {
                 ToolbarItem(placement: .primaryAction) {

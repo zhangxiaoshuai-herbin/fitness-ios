@@ -499,10 +499,18 @@ final class TrainingFlowTests: XCTestCase {
         XCTAssertTrue(current.label.contains("定格到回位 1.0 秒"), current.label)
         attachPreview("分段慢放", in: app)
         let second = app.buttons["tempo.rep.2"]
+        let trainingTab = app.tabBars.buttons["训练"]
+        XCTAssertFalse(trainingTab.exists && trainingTab.isHittable)
         if !second.isHittable { app.swipeUp() }
+        waitForVisibleAction(second)
         second.tap()
+        // The old loop may still be enabled until SwiftUI applies the new selection.
+        let switched = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND label CONTAINS %@", "第 2 次"), object: current
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [switched], timeout: 10), .completed, current.label)
         waitForPlayer()
-        XCTAssertTrue(current.label.contains("第 2 次"))
+        XCTAssertTrue(current.label.contains("第 2 次"), current.label)
         XCTAssertTrue(current.label.contains("定格到回位 1.1 秒"), current.label)
         parts.buttons["整次"].tap()
         waitForPlayer()
@@ -516,6 +524,7 @@ final class TrainingFlowTests: XCTestCase {
         attachPreview("逐次节奏与循环慢放", in: app)
         app.navigationBars["逐次节奏"].buttons.firstMatch.tap()
         XCTAssertTrue(link.waitForExistence(timeout: 10))
+        waitForVisibleAction(trainingTab)
     }
 
     @MainActor
