@@ -71,6 +71,13 @@ private struct RepTempoView: View {
     @State private var selected = 0
     @State private var part = RepBreakdown.Part.whole
     @State private var speed = 0.5
+    private struct PlaybackRequest: Equatable {
+        let url: URL
+        let window: ClosedRange<Double>
+        let attempt: Int
+    }
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var attempt = 0
     @StateObject private var playback = RepPlayback()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -156,7 +163,7 @@ private struct RepTempoView: View {
                 }
             }
         }
-        .task(id: comparing ? nil : playbackRange) {
+        .task(id: comparing ? nil : PlaybackRequest(url: url, window: playbackRange, attempt: attempt)) {
             guard !comparing, !Task.isCancelled else { return }
             await playback.load(url: url, window: playbackRange, speed: speed,
                                 autoplay: !reduceMotion && scenePhase == .active)
@@ -176,7 +183,22 @@ private struct RepTempoView: View {
                 .accessibilityIdentifier("tempo.summary")
             if breakdown == nil { Text(cue).font(.subheadline).foregroundStyle(Ink.muted) }
             preview.id("repPreview")
-            controls
+            if playback.failed {
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
+                layout {
+                    Button("重试慢放") { attempt += 1 }
+                        .buttonStyle(ActionButton())
+                        .accessibilityIdentifier("tempo.retry")
+                    NavigationLink {
+                        ClipPlayer(url: url, startTime: playbackRange.lowerBound)
+                    } label: {
+                        Text("看原片")
+                    }.buttonStyle(ActionButton(prominent: false))
+                        .accessibilityIdentifier("tempo.original")
+                }
+            } else {
+                controls
+            }
             if let breakdown {
                 Picker("回放片段", selection: $part) {
                     ForEach(RepBreakdown.Part.allCases, id: \.self) { option in
@@ -217,10 +239,9 @@ private struct RepTempoView: View {
             Color.black
             RepVideoLayer(player: playback.player)
             if playback.failed {
-                Text(breakdown != nil && part != .whole
-                     ? "这一段暂时无法循环。可以切回整次，或返回录像详情查看原片。"
-                     : "无法播放这一段，请返回录像详情查看原片。")
-                    .padding().frame(maxWidth: .infinity, maxHeight: .infinity)
+                Text("这段慢放暂时打不开")
+                    .font(.subheadline).multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if !playback.ready {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -315,44 +336,82 @@ final class RepPlayback: ObservableObject {
     @Published private(set) var playing = false
     @Published private(set) var failed = false
 
+    typealias BeforeInspection = @MainActor () async throws -> Void
+    private let timeout: Duration
+    private let beforeInspection: BeforeInspection?
+
+    init(timeout: Duration = .seconds(8), beforeInspection: BeforeInspection? = nil) {
+        self.timeout = timeout
+        self.beforeInspection = beforeInspection
+    }
+
+    private static func inspectVideo(_ asset: AVURLAsset, _ window: ClosedRange<Double>) async throws -> Bool {
+        let length = try await asset.load(.duration).seconds
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        guard let track = tracks.first, length.isFinite, window.lowerBound >= 0, window.upperBound <= length,
+              window.upperBound - window.lowerBound >= RepBreakdown.minimumPlaybackDuration
+        else { throw CocoaError(.fileReadCorruptFile) }
+        let size = try await track.load(.naturalSize)
+        let transform = try await track.load(.preferredTransform)
+        let display = size.applying(transform)
+        return abs(display.height) > abs(display.width)
+    }
+
     func load(url: URL, window: ClosedRange<Double>, speed: Double, autoplay: Bool) async {
         guard !Task.isCancelled else { return }
         clear()
         let id = token
         allowAutoplay = autoplay
-        do {
-            let asset = AVURLAsset(url: url)
-            let length = try await asset.load(.duration).seconds
-            let tracks = try await asset.loadTracks(withMediaType: .video)
-            guard let track = tracks.first, length.isFinite, window.lowerBound >= 0, window.upperBound <= length,
-                  window.upperBound - window.lowerBound >= RepBreakdown.minimumPlaybackDuration
-            else { throw CocoaError(.fileReadCorruptFile) }
-            let size = try await track.load(.naturalSize)
-            let transform = try await track.load(.preferredTransform)
-            guard token == id, !Task.isCancelled else { return }
-            let display = size.applying(transform)
-            portrait = abs(display.height) > abs(display.width)
-            let range = CMTimeRange(start: CMTime(seconds: window.lowerBound, preferredTimescale: 6000),
-                                    end: CMTime(seconds: window.upperBound, preferredTimescale: 6000))
-            let item = AVPlayerItem(asset: asset)
-            player.isMuted = true
-            let looper = AVPlayerLooper(player: player, templateItem: item, timeRange: range)
-            loop = looper
-            for _ in 0..<200 {
-                guard token == id, !Task.isCancelled else { return }
-                if looper.status == .failed || player.currentItem?.status == .failed { break }
-                if looper.status == .ready, player.currentItem?.status == .readyToPlay {
-                    ready = true
-                    if allowAutoplay { play(speed: speed) }
-                    return
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: timeout)
+        let asset = AVURLAsset(url: url)
+        // Keep the deadline independent of AVFoundation's first asynchronous
+        // read. A cancelled decoder can return late, even after a new request.
+        let prepare = Task { @MainActor [weak self, beforeInspection = self.beforeInspection] in
+            do {
+                #if DEBUG && targetEnvironment(simulator)
+                if ProcessInfo.processInfo.environment["FITNESS_UI_TEST_REPLAY_STALL"] == "1",
+                   self?.didStall == false {
+                    self?.didStall = true
+                    try await Task.sleep(for: .seconds(30))
                 }
-                try await Task.sleep(for: .milliseconds(50))
+                #endif
+                try await beforeInspection?()
+                try Task.checkCancellation()
+                let vertical = try await Self.inspectVideo(asset, window)
+                guard let self, self.token == id, !Task.isCancelled else { return }
+                self.portrait = vertical
+                let range = CMTimeRange(start: CMTime(seconds: window.lowerBound, preferredTimescale: 6000),
+                                        end: CMTime(seconds: window.upperBound, preferredTimescale: 6000))
+                self.player.isMuted = true
+                self.loop = AVPlayerLooper(player: self.player, templateItem: AVPlayerItem(asset: asset), timeRange: range)
+            } catch {
+                guard let self, self.token == id, !Task.isCancelled else { return }
+                self.clear()
+                self.failed = true
             }
-        } catch is CancellationError { return } catch { /* Show the original-clip fallback below. */ }
-        guard token == id, !Task.isCancelled else { return }
+        }
+        defer {
+            prepare.cancel()
+            if token != id || !ready { asset.cancelLoading() }
+        }
+        while token == id && !Task.isCancelled && clock.now < deadline {
+            if loop?.status == .failed || player.currentItem?.status == .failed { break }
+            if loop?.status == .ready, player.currentItem?.status == .readyToPlay {
+                ready = true
+                if allowAutoplay { play(speed: speed) }
+                return
+            }
+            do { try await Task.sleep(for: .milliseconds(50)) } catch { break }
+        }
+        guard token == id else { return }
         clear()
         failed = true
     }
+
+    #if DEBUG && targetEnvironment(simulator)
+    private var didStall = false
+    #endif
 
     func play(speed: Double) {
         guard ready else { return }

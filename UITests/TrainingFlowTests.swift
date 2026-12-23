@@ -403,6 +403,54 @@ final class TrainingFlowTests: XCTestCase {
     }
 
     @MainActor
+    private func stalledReplay() -> XCUIApplication {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
+        app.launchEnvironment["FITNESS_UI_TEST_WINDOW"] = "1"
+        app.launchEnvironment["FITNESS_UI_TEST_TEMPO"] = "1"
+        app.launchEnvironment["FITNESS_UI_TEST_REPLAY_STALL"] = "1"
+        app.launch()
+        let report = app.buttons["today.sessionReport"]
+        XCTAssertTrue(report.waitForExistence(timeout: 20))
+        if !report.isHittable { app.swipeUp() }
+        waitForVisibleAction(report)
+        report.tap()
+        let link = app.buttons["tempo.open"]
+        XCTAssertTrue(link.waitForExistence(timeout: 15))
+        if !link.isHittable { app.swipeUp() }
+        waitForVisibleAction(link)
+        link.tap()
+        let retry = app.buttons["tempo.retry"]
+        waitForVisibleAction(retry)
+        XCTAssertTrue(app.buttons["tempo.original"].exists)
+        XCTAssertFalse(app.buttons["tempo.play"].exists)
+        return app
+    }
+
+    @MainActor
+    func testStalledReplayCanRetryTheSelectedRepetition() {
+        let app = stalledReplay()
+        let current = app.staticTexts["tempo.current"]
+        let before = current.label
+        XCTAssertTrue(before.contains("第 1 次"))
+        attachPreview("慢放超时恢复入口", in: app)
+        app.buttons["tempo.retry"].tap()
+        waitForVisibleAction(app.buttons["tempo.play"])
+        XCTAssertEqual(current.label, before)
+        XCTAssertFalse(app.buttons["tempo.retry"].exists)
+        attachPreview("重试后恢复第一遍", in: app)
+    }
+
+    @MainActor
+    func testStalledReplayOpensOriginalWithoutAnotherAttempt() {
+        let app = stalledReplay()
+        app.buttons["tempo.original"].tap()
+        XCTAssertTrue(app.navigationBars["回看训练"].waitForExistence(timeout: 20))
+        attachPreview("慢放超时后打开原片", in: app)
+    }
+
+    @MainActor
     func testReportOpensLoopForEachRepetitionAndChangesSpeed() {
         continueAfterFailure = false
         let app = XCUIApplication()

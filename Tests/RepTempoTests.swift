@@ -79,6 +79,60 @@ final class RepTempoTests: XCTestCase {
     }
 
     @MainActor
+    func testDeadlineAlsoCoversAStalledFirstRead() async throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "squat-observed", withExtension: "mp4"))
+        let playback = RepPlayback(timeout: .milliseconds(200)) {
+            try await Task.sleep(for: .seconds(20))
+        }
+        let clock = ContinuousClock()
+        let started = clock.now
+        await playback.load(url: url, window: 1.125...3.25, speed: 1, autoplay: true)
+        XCTAssertLessThan(started.duration(to: clock.now), .seconds(5))
+        XCTAssertTrue(playback.failed)
+        XCTAssertFalse(playback.ready)
+        XCTAssertFalse(playback.playing)
+        XCTAssertNil(playback.loop)
+        XCTAssertNil(playback.player.currentItem)
+        playback.clear()
+        XCTAssertFalse(playback.failed)
+    }
+
+    @MainActor
+    func testLateFirstReadCannotReplaceAnotherRepetition() async throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "squat-observed", withExtension: "mp4"))
+        var suspended: CheckedContinuation<Void, Never>?
+        var first = true
+        let playback = RepPlayback {
+            if first {
+                first = false
+                await withCheckedContinuation { suspended = $0 }
+            }
+        }
+        defer { suspended?.resume(); playback.clear() }
+        let pending = Task { @MainActor in
+            await playback.load(url: url, window: 1.125...3.25, speed: 1, autoplay: true)
+        }
+        for _ in 0..<100 {
+            if suspended != nil { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertNotNil(suspended)
+        let second = 4.375...6.375
+        await playback.load(url: url, window: second, speed: 1, autoplay: false)
+        let active = try XCTUnwrap(playback.loop)
+        suspended?.resume()
+        suspended = nil
+        await pending.value
+        await Task.yield()
+        XCTAssertTrue(playback.loop === active)
+        XCTAssertTrue(playback.ready)
+        XCTAssertFalse(playback.failed)
+        XCTAssertFalse(playback.playing)
+        playback.play(speed: 1)
+        try await assertLoop(playback, within: second)
+    }
+
+    @MainActor
     func testPlayerActuallyLoopsOnlyTheChosenRangeAndReleasesIt() async throws {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "squat-observed", withExtension: "mp4"))
         let playback = RepPlayback()
