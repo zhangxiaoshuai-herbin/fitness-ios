@@ -37,16 +37,16 @@ final class RepComparisonTests: XCTestCase {
         XCTAssertTrue(other.summary.contains("大约 18°"))
     }
 
-    func testDurationExtremesAtHalfSecondAndTies() throws {
-        let motion = report([2.25, 2.5, 2, 2.5], angles: [80.01, 95, 92, 92])
+    func testClearDurationExtremesAndTies() throws {
+        let motion = report([2.25, 3, 2, 3], angles: [80.01, 95, 92, 92])
         let pair = try XCTUnwrap(RepComparison(review: motion, confirmed: nil))
         XCTAssertEqual(pair.reason, .duration)
         XCTAssertTrue(pair.hasContrast)
         XCTAssertEqual([pair.first.index, pair.second.index], [1, 2])
-        XCTAssertEqual(pair.durationDifference, 0.5)
+        XCTAssertEqual(pair.durationDifference, 1)
         XCTAssertEqual(pair.angleDifference, 3)
-        XCTAssertTrue(pair.summary.contains("第 2 次往返比第 3 次多用约 0.5 秒"))
-        let rounded = report([1.1, 1.6])
+        XCTAssertTrue(pair.summary.contains("第 2 次往返比第 3 次多用约 1.0 秒"))
+        let rounded = report([1.1, 1.8])
         XCTAssertEqual(RepComparison(review: rounded, confirmed: nil)?.reason, .duration)
     }
 
@@ -57,7 +57,25 @@ final class RepComparisonTests: XCTestCase {
             XCTAssertEqual(pair.reason, .firstAndLast)
             XCTAssertFalse(pair.hasContrast)
             XCTAssertEqual([pair.first.index, pair.second.index], [0, 2])
-            XCTAssertTrue(pair.summary.contains("不到半秒"))
+            let tempo = try XCTUnwrap(motion.tempo)
+            XCTAssertTrue(tempo.summary.contains(durations[0] == 2 ? "用时接近" : "含中间休息"))
+            XCTAssertTrue(pair.summary.contains(durations[0] == 2 ? "用时接近" : "分别用时约"))
+            XCTAssertFalse(pair.summary.contains("半秒"))
+        }
+    }
+
+    func testSamplingPhaseCannotTurnOneSquatRecordingIntoConflictingAdvice() throws {
+        // Windows from the same recording with different first-frame offsets.
+        for durations in [[2.125, 1.75, 1.625], [2.0, 1.75, 1.625], [2.125, 1.875, 1.75]] {
+            let motion = report(durations, angles: [74, 76, 72])
+            let tempo = try XCTUnwrap(motion.tempo)
+            XCTAssertEqual(tempo.difference, .uncertain)
+            let pair = try XCTUnwrap(RepComparison(review: motion, confirmed: 3))
+            XCTAssertEqual(pair.reason, .firstAndLast)
+            XCTAssertEqual([pair.first.index, pair.second.index], [0, 2])
+            XCTAssertTrue(pair.summary.contains("分别用时约"))
+            XCTAssertFalse(pair.summary.contains("接近"))
+            XCTAssertNil(pair.splitSummary)
         }
     }
 
@@ -104,7 +122,7 @@ final class RepComparisonTests: XCTestCase {
             BendFrame(time: 1.5, angle: 75, points: joints, requestedTime: 1.582)
         ]
         for frame in invalid {
-            var motion = report([1.5, 2], angles: [75, 98])
+            var motion = report([1.5, 2.5], angles: [75, 98])
             motion.cycles?[0].bendFrame = frame
             let pair = try XCTUnwrap(RepComparison(review: motion, confirmed: 2))
             XCTAssertEqual(pair.reason, .duration)

@@ -584,7 +584,7 @@ struct ClipPoseReader {
 /// and the caller still receives the exact request order and actual frame times.
 struct ClipFrameBatch {
     typealias Frame = (image: CGImage, actualTime: CMTime)
-    static let interval = 0.125
+    static let interval = RepTempo.sampleInterval
     let generator: AVAssetImageGenerator
     let size: Int
     private let streaming: Bool

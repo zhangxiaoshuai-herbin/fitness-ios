@@ -530,12 +530,39 @@ struct RepTempo {
         longestIndex = values.firstIndex(of: sorted[sorted.count-1]) ?? 0
     }
 
-    // Four sampling intervals at 8 Hz. This is a replay prompt, not a form score.
-    var showsContrast: Bool { spread >= 0.5 - 0.000_001 }
+    // A display rule, not a confidence interval. Move each duration
+    // by one sample in opposite directions before comparing them.
+    static let sampleInterval = 0.125
+    enum Difference { case clear, close, uncertain }
+
+    static func difference(_ lhs: Double, _ rhs: Double) -> Difference {
+        let fast = min(lhs, rhs)
+        let delta = abs(lhs - rhs)
+        func threshold(_ value: Double) -> Double { max(0.45, value * 0.25) }
+        let epsilon = 0.000_001
+        if delta - 2 * sampleInterval >= threshold(fast + sampleInterval) - epsilon { return .clear }
+        if delta + 2 * sampleInterval < threshold(fast - sampleInterval) - epsilon { return .close }
+        return .uncertain
+    }
+
+    var difference: Difference { Self.difference(shortest, longest) }
+    var showsContrast: Bool { difference == .clear }
+
+    // At least two complete cycles with no tracking gaps.
+    var meanReturnInterval: Double {
+        (cycles[cycles.count - 1].end - cycles[0].end) / Double(cycles.count - 1)
+    }
     var summary: String {
-        if !showsContrast { return "这 \(cycles.count) 次往返用时相差不到 0.5 秒" }
-        return "第 \(longestIndex + 1) 次比第 \(shortestIndex + 1) 次多用约 " +
-            String(format: "%.1f", spread) + " 秒"
+        switch difference {
+        case .clear:
+            return "第 \(longestIndex + 1) 次比第 \(shortestIndex + 1) 次多用约 " +
+                String(format: "%.1f", spread) + " 秒"
+        case .close:
+            return "这 \(cycles.count) 次往返用时接近"
+        case .uncertain:
+            let interval = meanReturnInterval.formatted(.number.precision(.fractionLength(0...1)))
+            return "平均每隔约 \(interval) 秒回位一次，含中间休息"
+        }
     }
 }
 

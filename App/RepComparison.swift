@@ -90,7 +90,7 @@ struct RepComparison {
             let lhs = breakdowns[first.index].duration(for: part)
             let rhs = breakdowns[second.index].duration(for: part)
             let gap = abs(lhs - rhs)
-            guard gap >= 0.5 - 0.000_001 else { continue }
+            guard RepTempo.difference(lhs, rhs) == .clear else { continue }
             let (longer, shorter) = lhs > rhs ? (first, second) : (second, first)
             let seconds = String(format: "%.1f", gap)
             sentences.append("「\(part.rawValue)」这段，第 \(longer.index + 1) 次比第 \(shorter.index + 1) 次多用约 \(seconds) 秒。")
@@ -109,7 +109,12 @@ struct RepComparison {
             let seconds = String(format: "%.1f", durationDifference)
             return "第 \(longer.index + 1) 次往返比第 \(shorter.index + 1) 次多用约 \(seconds) 秒。"
         case .firstAndLast:
-            return "这组动作里，用时最长和最短的两次相差不到半秒。"
+            if RepTempo.difference(first.duration, second.duration) == .close {
+                return "这两次往返用时接近。"
+            }
+            let a = String(format: "%.1f", first.duration)
+            let b = String(format: "%.1f", second.duration)
+            return "这两次往返分别用时约 \(a) 秒和 \(b) 秒。"
         }
     }
 

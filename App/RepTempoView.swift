@@ -20,7 +20,7 @@ struct RepTempoLink: View {
                 Label(isExcerpt ? "选段节奏" : "逐次节奏", systemImage: "chart.bar.fill")
                     .font(.subheadline.bold())
                 Spacer()
-                Text("中位 \(seconds(tempo.median)) 秒")
+                Text("单次中位 \(seconds(tempo.median)) 秒")
                     .font(.footnote.monospacedDigit()).foregroundStyle(Ink.muted)
             }
             if showsSummary {
@@ -173,6 +173,7 @@ private struct RepTempoView: View {
     @ViewBuilder private var playbackContent: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(tempo.summary).font(.title3.bold())
+                .accessibilityIdentifier("tempo.summary")
             if breakdown == nil { Text(cue).font(.subheadline).foregroundStyle(Ink.muted) }
             preview.id("repPreview")
             controls
@@ -196,7 +197,7 @@ private struct RepTempoView: View {
             HStack {
                 Text(isExcerpt ? "选段内的往返" : "每次往返用时").font(.headline)
                 Spacer()
-                Text("中位 \(seconds(tempo.median)) 秒").font(.footnote.monospacedDigit())
+                Text("单次中位 \(seconds(tempo.median)) 秒").font(.footnote.monospacedDigit())
                     .foregroundStyle(Ink.muted)
             }
             Text("点任一行循环回看，竖线标出中位用时。")

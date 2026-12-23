@@ -18,8 +18,11 @@ final class RepTempoTests: XCTestCase {
         XCTAssertEqual(tempo.median, 1.75)
         XCTAssertEqual(tempo.shortestIndex, 0)
         XCTAssertEqual(tempo.longestIndex, 1)
-        XCTAssertTrue(tempo.showsContrast)
-        XCTAssertTrue(tempo.summary.contains("第 2 次比第 1 次"))
+        XCTAssertEqual(tempo.difference, .uncertain)
+        XCTAssertFalse(tempo.showsContrast)
+        XCTAssertEqual(tempo.meanReturnInterval, 3.625)
+        XCTAssertTrue(tempo.summary.contains("含中间休息"))
+        XCTAssertFalse(tempo.summary.contains("多用"))
         motion.requestedEnd = 10.125
         XCTAssertTrue(motion.needsCountCheck)
         XCTAssertNotNil(motion.comparableTempo(confirmed: 3))
@@ -28,6 +31,23 @@ final class RepTempoTests: XCTestCase {
         XCTAssertFalse(tied.showsContrast)
         XCTAssertEqual(tied.longestIndex, 0)
         XCTAssertEqual(tied.shortestIndex, 2)
+    }
+
+    func testWholeSampleAndRelativeMarginsApplyInBothDirections() {
+        XCTAssertEqual(ClipFrameBatch.interval, 0.125)
+        for swap in [false, true] {
+            func verdict(_ a: Double, _ b: Double) -> RepTempo.Difference {
+                swap ? RepTempo.difference(b, a) : RepTempo.difference(a, b)
+            }
+            XCTAssertEqual(verdict(1, 1.199), .close)
+            XCTAssertEqual(verdict(1, 1.2), .uncertain)
+            XCTAssertEqual(verdict(1, 1.699), .uncertain)
+            XCTAssertEqual(verdict(1, 1.7), .clear)
+            XCTAssertEqual(verdict(4, 4.7), .close)
+            XCTAssertEqual(verdict(4, 4.75), .uncertain)
+            XCTAssertEqual(verdict(4, 5.28), .uncertain)
+            XCTAssertEqual(verdict(4, 5.28125), .clear)
+        }
     }
 
     func testNoComparisonForAmbiguousIncompleteOrInvalidTiming() {

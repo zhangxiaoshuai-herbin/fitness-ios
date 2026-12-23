@@ -2,13 +2,13 @@ import XCTest
 @testable import Fitness
 
 final class WorkoutVideoReportTests: XCTestCase {
-    private func twoRepetitions(start: Double = 0) -> MotionReview {
+    private func twoRepetitions(start: Double = 0, secondEnd: Double = 5, secondAngle: Double = 70) -> MotionReview {
         let points = [CGPoint(x: 0.3, y: 0.2), CGPoint(x: 0.4, y: 0.5), CGPoint(x: 0.7, y: 0.4)]
         let cycles = [
             ObservedCycle(start: 0.5, bent: 1, end: 2, bendFrame: BendFrame(time: 1.25, angle: 90, points: points)),
-            ObservedCycle(start: 3, bent: 4, end: 5, bendFrame: BendFrame(time: 4.25, angle: 70, points: points))
+            ObservedCycle(start: 3, bent: 4, end: secondEnd, bendFrame: BendFrame(time: 4.25, angle: secondAngle, points: points))
         ]
-        return MotionReview(start: start, end: 6, completions: [2, 5], visibleSamples: 48,
+        return MotionReview(start: start, end: 6, completions: [2, secondEnd], visibleSamples: 48,
                             samples: 48, interrupted: false, cycles: cycles)
     }
 
@@ -151,8 +151,26 @@ final class WorkoutVideoReportTests: XCTestCase {
         XCTAssertNil(RepCoaching(item: reportItem(clip)))
     }
 
+    func testHalfSecondCanPromptAReplayButCannotOverrideAPostureCue() throws {
+        var clip = TrainingClip(station: GymStation.rack.rawValue, review: twoRepetitions())
+        XCTAssertTrue(try XCTUnwrap(RepCoaching(item: reportItem(clip))).observation.contains("屈膝"))
+        clip.review = twoRepetitions(secondAngle: 89)
+        let cue = try XCTUnwrap(RepCoaching(item: reportItem(clip)))
+        XCTAssertTrue(cue.selfCheck)
+        XCTAssertEqual(cue.observation, "平均每隔约 3 秒回位一次，含中间休息。")
+        XCTAssertEqual(cue.time, 4.25)
+        clip.review?.sideViewCue = SideViewCue(issue: .hipsFirst, index: 0, time: 1.5)
+        let posture = try XCTUnwrap(RepCoaching(item: reportItem(clip)))
+        XCTAssertFalse(posture.selfCheck)
+        XCTAssertTrue(posture.observation.contains("臀部先抬"))
+        XCTAssertEqual(posture.time, 1.5)
+    }
+
     func testCoachMayCompareDurationButNeverInventAPostureIssue() {
         var clip = TrainingClip(station: GymStation.airSquat.rawValue, review: twoRepetitions())
+        clip.review?.cycles?[0].bendFrame = nil
+        XCTAssertNil(RepCoaching(item: reportItem(clip)))
+        clip.review = twoRepetitions(secondEnd: 5.5)
         clip.review?.cycles?[0].bendFrame = nil
         XCTAssertTrue(RepCoaching(item: reportItem(clip))?.observation.contains("慢了") == true)
         clip.review?.cycles?[1].bendFrame = nil

@@ -85,6 +85,7 @@ struct RepComparisonView: View {
                     .font(.footnote).foregroundStyle(Ink.muted)
             }
             Text(comparison.summary + comparison.detail)
+                .accessibilityIdentifier("compare.summary")
                 .font(.footnote).foregroundStyle(Ink.muted)
         }
         .task(id: request) {

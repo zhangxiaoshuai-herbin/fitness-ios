@@ -39,13 +39,13 @@ final class RepBreakdownTests: XCTestCase {
     }
 
     func testBothSegmentsMayDifferEvenWhenTotalTimesMatch() throws {
-        let motion = review([cycle(0, 0.75, 2), cycle(3, 4.25, 5)])
+        let motion = review([cycle(0, 0.5, 2), cycle(3, 4.5, 5)])
         let pair = try XCTUnwrap(RepComparison(review: motion, confirmed: nil))
         XCTAssertEqual(pair.reason, .firstAndLast)
         let note = try XCTUnwrap(pair.splitSummary)
-        XCTAssertTrue(note.contains("「到定格」这段，第 2 次比第 1 次多用约 0.5 秒"))
-        XCTAssertTrue(note.contains("「定格到回位」这段，第 1 次比第 2 次多用约 0.5 秒"))
-        let smaller = review([cycle(0, 0.75, 2), cycle(3, 4.249, 5)])
+        XCTAssertTrue(note.contains("「到定格」这段，第 2 次比第 1 次多用约 1.0 秒"))
+        XCTAssertTrue(note.contains("「定格到回位」这段，第 1 次比第 2 次多用约 1.0 秒"))
+        let smaller = review([cycle(0, 0.75, 2), cycle(3, 4.25, 5)])
         XCTAssertNil(try XCTUnwrap(RepComparison(review: smaller, confirmed: nil)).splitSummary)
     }
 

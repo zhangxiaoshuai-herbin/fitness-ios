@@ -63,14 +63,13 @@ struct RepCoaching {
             next = pushup ? "保持身体成一条线，试着每次下放到相近的高度。" : "脚踩稳，在能控制的范围里，每次蹲到相近的高度。"
             return
         }
-        let durations = cycles.map { $0.end - $0.start }
-        guard let shortest = durations.min(), let longest = durations.max() else { return nil }
-        if longest - shortest >= max(0.45, shortest * 0.25) {
-            guard let slow = durations.firstIndex(of: longest), let fast = durations.firstIndex(of: shortest),
-                  let bend = RepComparison.Entry(index: slow, cycle: cycles[slow]).frame else { return nil }
+        guard let tempo = review.tempo else { return nil }
+        if tempo.showsContrast {
+            let slow = tempo.longestIndex, fast = tempo.shortestIndex
+            guard let bend = RepComparison.Entry(index: slow, cycle: cycles[slow]).frame else { return nil }
             index = slow
             time = bend.time
-            let delta = (longest - shortest).formatted(.number.precision(.fractionLength(1)))
+            let delta = tempo.spread.formatted(.number.precision(.fractionLength(1)))
             observation = "第 \(slow + 1) 次比第 \(fast + 1) 次慢了 \(delta) 秒。"
             next = "如果没有刻意停顿，试着让每次动作的节奏接近。"
             return
@@ -84,7 +83,8 @@ struct RepCoaching {
         let part = pushup ? "肘" : "膝"
         let gap = (high - low).rounded()
         let amount = gap < 1 ? "不到 1°" : "约 \(Int(gap))°"
-        observation = "这 \(frames.count) 次动作在最低点的\(part)关节夹角，画面里最大相差\(amount)。"
+        observation = tempo.difference == .uncertain ? tempo.summary + "。" :
+            "这 \(frames.count) 次动作在最低点的\(part)关节夹角，画面里最大相差\(amount)。"
         switch station {
         case .airSquat: next = "起身时，胸口和臀部能一起往上走吗？"
         case .rack: next = "起身时，肩上的杠和臀部能一起升起吗？"

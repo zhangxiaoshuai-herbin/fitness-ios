@@ -288,6 +288,9 @@ final class TrainingFlowTests: XCTestCase {
         let first = app.buttons["compare.rep.1"], last = app.buttons["compare.rep.3"]
         XCTAssertTrue(first.waitForExistence(timeout: 15))
         XCTAssertTrue(last.waitForExistence(timeout: 10))
+        let summary = app.staticTexts["compare.summary"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 10))
+        XCTAssertTrue(summary.label.contains("分别用时约"), summary.label)
         let beforeFirst = first.label, beforeLast = last.label
         let slider = app.sliders["compare.progress"]
         XCTAssertTrue(slider.waitForExistence(timeout: 10))
@@ -420,6 +423,9 @@ final class TrainingFlowTests: XCTestCase {
         waitForVisibleAction(link)
         link.tap()
         XCTAssertTrue(app.navigationBars["逐次节奏"].waitForExistence(timeout: 12))
+        let summary = app.staticTexts["tempo.summary"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 10))
+        XCTAssertTrue(summary.label.contains("平均每隔约 3 秒回位一次，含中间休息"), summary.label)
         let control = app.buttons["tempo.play"]
         let current = app.staticTexts["tempo.current"]
         func waitForPlayer() {

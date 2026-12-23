@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scheme: ${{ fromJSON((inputs.suite == '原生录像' || inputs.suite == '录像提速' || inputs.suite == '语音跟踪' || inputs.suite == '训练照') && '["FitnessMotionMac"]' || startsWith(inputs.suite, 'iPhone') && '["Fitness"]' || '["FitnessMotionMac","Fitness"]') }}
+        scheme: ${{ fromJSON((inputs.suite == '原生录像' || inputs.suite == '录像提速' || inputs.suite == '语音跟踪' || inputs.suite == '训练照') && '["FitnessMotionMac"]' || (startsWith(inputs.suite, 'iPhone') && inputs.suite != 'iPhone 动作报告') && '["Fitness"]' || '["FitnessMotionMac","Fitness"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,7 +46,14 @@ jobs:
         run: |
           echo "Native host: $(uname -m)"
           scope=()
-          if [[ "${{ inputs.suite == '训练照' }}" == "true" ]]; then
+          if [[ "${{ inputs.suite == 'iPhone 动作报告' }}" == "true" ]]; then
+            # The simulator can skip Vision. Require real decoding on the Mac as well.
+            scope=(
+              -only-testing:FitnessMotionMacTests/RepComparisonTests
+              -only-testing:FitnessMotionMacTests/RepBreakdownTests
+              -only-testing:FitnessMotionMacTests/RecordedMotionTests/testBarbellSquatAgainstThreeObservedCycles
+            )
+          elif [[ "${{ inputs.suite == '训练照' }}" == "true" ]]; then
             scope=(-only-testing:FitnessMotionMacTests/TrainingAppearanceTests)
           elif [[ "${{ inputs.suite == '语音跟踪' }}" == "true" ]]; then
             scope=(-only-testing:FitnessMotionMacTests/LiveRepCoachTests -only-testing:FitnessMotionMacTests/TrainingAppearanceTests -only-testing:FitnessMotionMacTests/SideViewFeedbackTests)
@@ -118,6 +125,10 @@ jobs:
               -only-testing:FitnessTests/RecordedMotionTests/testNextPoseDefaultsOnlyForSquats
               -only-testing:FitnessTests/SideViewFeedbackTests
               -only-testing:FitnessTests/WorkoutVideoReportTests
+              -only-testing:FitnessTests/RepTempoTests
+              -only-testing:FitnessTests/RepComparisonTests
+              -only-testing:FitnessTests/RepBreakdownTests
+              -only-testing:FitnessTests/RecordedMotionTests/testBarbellSquatAgainstThreeObservedCycles
               -only-testing:FitnessTests/MovementReminderTests
               -only-testing:FitnessUITests/TrainingFlowTests/testFocusFindsFirstAndLatestMomentsAndSavesTheCorrection
               -only-testing:FitnessTests/ClipAnalysisJobTests
