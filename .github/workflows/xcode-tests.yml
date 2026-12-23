@@ -171,7 +171,7 @@ jobs:
           # Only recover from an XCTest runner bootstrap timeout, never a failed test.
           if [[ "$status" == 65 && -d iPhone.xcresult ]] &&
              grep -Fq "Test Suite 'FitnessTests.xctest' passed" build/test.log &&
-             grep -Eq 'FitnessUITests-Runner .*failed to initialize for UI testing.*Timed out while loading Accessibility\.' build/test.log &&
+             grep -Eq 'FitnessUITests-Runner .*failed to initialize for UI testing.*Timed out (while loading Accessibility\.|waiting for AX loaded notification)' build/test.log &&
              ! grep -Eq 'Test Case .*FitnessUITests|Test (Case|Suite) .* failed|: error: |Iteration 2 of' build/test.log; then
             echo "::warning::界面测试尚未执行，辅助功能初始化超时。保留首次结果并重启模拟器一次。"
             mv iPhone.xcresult StartupTimeout.xcresult
