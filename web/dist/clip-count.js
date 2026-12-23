@@ -562,8 +562,10 @@ const ClipCount=(()=>{
         });
         let picked=null;
         const boxes=[];
+        const timing=' 从 '+clock(Math.round(from*1000))+' 开始，请确认还没开始第一次动作。';
         function pick(index){
           picked=index;confirm.disabled=index===null;
+          if(index!==null)note.textContent='已选 '+(index+1)+' 号，请核对绿框。'+timing;
           boxes.forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.person)===index)));
         }
         options.forEach(({box,selectable},i)=>{
@@ -575,14 +577,21 @@ const ClipCount=(()=>{
           image.append(b);boxes.push(b);
         });
         const hint=row.subjectHint;
-        const matches=hint && Math.abs(row.subjectHintMs-from*1000)<=65 ? options.map((p,i)=>{
-          const b=p.box;
-          return p.selectable && Math.hypot(b.x+b.width/2-hint.x-hint.width/2,
-            b.y+b.height/2-hint.y-hint.height/2)<.28*hint.height ? i : -1;
+        // A solo detection must not override a conflicting opening position.
+        // Count competing boxes before checking who can be selected.
+        const atOpening=hint && Math.abs(row.subjectHintMs-from*1000)<=65;
+        const matches=atOpening ? options.map(({box:b},i)=>{
+          if(!b)return -1;
+          const dx=b.x+b.width/2-hint.x-hint.width/2,dy=b.y+b.height/2-hint.y-hint.height/2;
+          const ratio=(a,b)=>Math.min(a,b)/Math.max(a,b);
+          return Math.hypot(dx,dy)<.28*hint.height &&
+            Math.abs(dx)<Math.min(.05,.35*Math.min(hint.width,b.width)) &&
+            ratio(hint.height,b.height)>.72 && ratio(hint.width,b.width)>.58 ? i : -1;
         }).filter(i=>i>=0):[];
-        pick(matches.length===1?matches[0]:options.length===1?0:null);
-        note.textContent=(picked===null?'点自己的编号。':matches.length?'已按开录位置预选，请核对绿框。':'确认绿框里是你。')+
-          ' 从 '+clock(Math.round(from*1000))+' 开始，请确认还没开始第一次动作。';
+        const suggestion=matches.length===1 && options[matches[0]].selectable ? matches[0] : null;
+        pick(hint?suggestion:options.length===1 && options[0].selectable?0:null);
+        const prompt=atOpening?'位置和开录时对不上，请点自己的编号。':'请点自己的编号。';
+        note.textContent=(picked===null?prompt:hint?'已按开录位置预选，请核对绿框。':'确认绿框里是你。')+timing;
         area.append(image,confirm);panel.scrollIntoView({block:'nearest'});
         job.pickTimeout=setTimeout(()=>{
           if(active===job && panel.dataset.state==='pick')reset('长时间未确认，选人画面已收起。');
@@ -591,8 +600,15 @@ const ClipCount=(()=>{
       state('loading');note.textContent='正在准备本机识别，首次需下载约 16 MB…';
       try{
         source.preload='auto';source.muted=true;source.playsInline=true;
-        await media('loadeddata',()=>{source.src=video.currentSrc||video.src;});
-        if(!Number.isFinite(source.duration))await media('seeked',()=>{source.currentTime=1e8;});
+        // The decoder and the local model can warm up together. Only this
+        // dialog owns them. Do not submit a frame until both are ready.
+        async function openMovie(){
+          await media('loadeddata',()=>{source.src=video.currentSrc||video.src;});
+          if(!Number.isFinite(source.duration))await media('seeked',()=>{source.currentTime=1e8;});
+        }
+        job.worker=new Worker('./review-worker.js');
+        await Promise.all([openMovie(),send('init')]);
+        check();
         const bounds=range.read();
         const from=bounds?bounds[0]/1000:0;
         end=bounds?Math.min(bounds[1]/1000,source.duration):source.duration;
@@ -601,8 +617,6 @@ const ClipCount=(()=>{
         }
         const scale=Math.min(1,720/Math.max(source.videoWidth,source.videoHeight));
         canvas.width=Math.round(source.videoWidth*scale);canvas.height=Math.round(source.videoHeight*scale);
-        job.worker=new Worker('./review-worker.js');
-        await send('init');
         const saved=row.subjectHintMs/1000;
         const attempts=[0,.25,.5,1,2,3,4,5,6,7,8].map(d=>from+d);
         if(row.subjectHint && saved>=from && saved<end-.5 && saved-from<=1)attempts.unshift(saved);

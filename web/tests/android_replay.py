@@ -37,15 +37,15 @@ def check_focus(p):
     }""", timeout=5000)
 
 
-def review(p, name, start, expected):
+def review(p, name, start, expected, *, displaced=False):
     print(name, start)
     p.evaluate(
-        """async([name,start])=>{
+        """async([name,start,x])=>{
          FitnessWorkout.start('自由训练','徒手深蹲');
          const movie=await(await fetch('/'+name+'.webm')).blob();
-         await FitnessClips.save(movie,FitnessWorkout.id(),'徒手深蹲','webm',false,{owner:FitnessWorkout.id(),subjectHintMs:start,subjectHint:{x:.52,y:.3,width:.18,height:.3}});
+         await FitnessClips.save(movie,FitnessWorkout.id(),'徒手深蹲','webm',false,{owner:FitnessWorkout.id(),subjectHintMs:start,subjectHint:{x,y:.3,width:.18,height:.3}});
          window.dispatchEvent(new Event('fitness-clip-ready'));
-       }""", [name, start]
+       }""", [name, start, .17 if displaced else .52]
     )
     p.locator("#workout-video-only").click(timeout=7500)
     p.locator("#workout-clip").get_by_role(
@@ -60,6 +60,16 @@ def review(p, name, start, expected):
     p.locator("#count-confirm").wait_for(timeout=35000)
     print(p.locator(".count-note").inner_text())
     assert f"0:00.{start // 10:02d}" in p.locator(".count-note").inner_text()
+    if displaced:
+        assert p.locator('[data-person]').count() == 1
+        assert p.locator('#count-confirm').is_disabled()
+        assert p.locator('[data-person][aria-pressed=true]').count() == 0
+        assert '请点自己的编号' in p.locator('.count-note').inner_text()
+        p.locator('[data-person]').click()
+        assert '已选 1 号' in p.locator('.count-note').inner_text()
+    else:
+        assert '按开录位置预选' in p.locator('.count-note').inner_text()
+    assert p.locator('#count-confirm').is_enabled()
     p.locator("#count-confirm").click()
     p.wait_for_function(
         "['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",
@@ -224,6 +234,9 @@ def check():
                 print(out)
                 assert len(out) == 7 and all(v[2] == 0 for v in out)
                 review(p, "sample", 66, (4.7, 7.7, 10.7))
+                p.close()
+                p = new_page()
+                review(p, "sample", 66, (4.7, 7.7, 10.7), displaced=True)
                 for name, start, expected in (
                     ("held", 120, (5, 7.87)),
                     ("sparse", 115, (5.24, 8.36, 11.36)),

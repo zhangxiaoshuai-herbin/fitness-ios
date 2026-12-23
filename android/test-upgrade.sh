@@ -60,4 +60,5 @@ last="$(report_digest After)"
 [[ -n "$first" && "$first" == "$last" ]]
 run_test repeatedCueReplay
 run_test movedDuringPhotoConfirm
+run_test displacedOpeningReplay
 echo "Trial $before -> $after preserved full report $last; legacy still installed" | tee upgrade-results/verified.txt

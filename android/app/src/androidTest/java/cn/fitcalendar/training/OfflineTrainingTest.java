@@ -143,8 +143,10 @@ public class OfflineTrainingTest {
                 +"wrap.stamp=read.stamp;wrap.terminal=async t=>{let f=await read.terminal(t);tailTrace.push([t,f?.time]);return f};return wrap}");
         }
         int start=recordingStart(file);
+        boolean moved="displacedOpening".equals(tag);
+        String x=moved?".17":".52";
         String params=start>0
-            ? "'webm',false,{owner:FitnessWorkout.id(),subjectHintMs:"+start+",subjectHint:{x:.52,y:.3,width:.18,height:.3}}"
+            ? "'webm',false,{owner:FitnessWorkout.id(),subjectHintMs:"+start+",subjectHint:{x:"+x+",y:.3,width:.18,height:.3}}"
             : "'mp4',true";
         js("FitnessClips.save(movie,FitnessWorkout.id(),'" + movement + "',"+params+")"
             + ".then(()=>window.dispatchEvent(new Event('fitness-clip-ready'))).catch(e=>window.testError=e.message)");
@@ -153,6 +155,19 @@ public class OfflineTrainingTest {
         waitFor(analyze,20);
         js("if(!document.querySelector('dialog[open]')) "+analyze+".click()");
         waitFor("document.querySelector('#count-confirm')",45);
+        if (moved) {
+            // Same video and real detector as recordedReplay, but the earlier
+            // camera selection was in another lane. A single body cannot win.
+            assertEquals("1",js("document.querySelectorAll('[data-person]').length"));
+            assertEquals("true",js("document.querySelector('#count-confirm').disabled && "
+                +"!document.querySelector('[data-person][aria-pressed=true]') && "
+                +"document.querySelector('.count-note').innerText.includes('请点自己的编号')"));
+            js("document.querySelector('#count-confirm').click()");
+            assertEquals("\"pick\"",js("document.querySelector('.clip-count').dataset.state"));
+            tap("[data-person]");
+            assertEquals("true",js("!document.querySelector('#count-confirm').disabled && "
+                +"document.querySelector('.count-note').innerText.includes('已选 1 号')"));
+        }
         if ("lanes".equals(tag)) {
             assertEquals("true",js("document.querySelector('#count-confirm').disabled"));
             assertTrue(Integer.parseInt(js("document.querySelectorAll('[data-person]').length"))>=2);
@@ -827,6 +842,11 @@ public class OfflineTrainingTest {
     @Test public void unfinishedReplay() throws Exception {
         openPage();
         extraReview("squat-unfinished","徒手深蹲","unfinished");
+    }
+    @Test public void displacedOpeningReplay() throws Exception {
+        checkTrialVersion(false);
+        openPage();
+        extraReview("squat-recorded","徒手深蹲","displacedOpening");
     }
     @Test public void recordedReplay() throws Exception {
         openPage();
