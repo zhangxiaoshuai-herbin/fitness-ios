@@ -376,7 +376,13 @@ public class OfflineTrainingTest {
             String time=i==0?"2.5":"5.5";
             waitFor("document.querySelector('"+button+"')?.textContent==='"+label+"'",20);
             js("document.querySelector('.report-focus').scrollIntoView({block:'center'})");
-            tap(button);
+            if(i==0)tap(button);
+            else {
+                // Deliver the first close after the next player has opened.
+                js("window.oldPlayer=document.querySelector('dialog video');"
+                    +"document.querySelector('dialog').close();document.querySelector('"+button+"').click()");
+                waitFor("!oldPlayer.hasAttribute('src') && oldPlayer!==document.querySelector('dialog video')",10);
+            }
             waitFor("((v)=>v && v.readyState>=2 && !v.seeking && v.paused && Math.abs(v.currentTime-"+time+")<.04)(document.querySelector('dialog video'))",30);
             android.util.Log.i("TestRunner","Replay "+time+" "+js("((v)=>[v.currentTime,v.readyState,v.seeking,v.controls,document.querySelector('.count-note')?.textContent])(document.querySelector('dialog video'))"));
             waitFor("document.querySelector('dialog .cue-transport') && !document.querySelector('dialog video').controls",10);
@@ -386,8 +392,10 @@ public class OfflineTrainingTest {
                 tap("dialog .note-save");
                 waitFor("document.querySelector('dialog .move-note small')?.innerText.includes('已保存')",8);
             }
-            js("document.querySelector('dialog').close()");
-            waitFor("!document.querySelector('dialog[open]') && document.querySelector('.focus-links')",15);
+            if(i==1){
+                js("window.lastPlayer=document.querySelector('dialog video');document.querySelector('dialog').close()");
+                waitFor("!lastPlayer.hasAttribute('src') && !document.querySelector('dialog[open]') && document.querySelector('.focus-links')",15);
+            }
         }
         assertEquals(original,js("JSON.stringify(data.logs[0])"));
         js("FitnessWorkout.start('自由训练','杠铃背蹲')");

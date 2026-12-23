@@ -69,14 +69,14 @@ const RepCompare=(()=>{
       observer.disconnect();
       controller.abort();
       document.removeEventListener('visibilitychange',visibility);
-      dialog.removeEventListener('close',dispose);
+      detachClose();
       video.pause();video.removeAttribute('src');video.load();
       for(const slot of slots)slot.picture.replaceChildren();
       if(dialog.open && root.isConnected)dialog.close();
     }
     function visibility(){if(document.hidden)dispose();}
     document.addEventListener('visibilitychange',visibility);
-    dialog.addEventListener('close',dispose,{once:true});
+    const detachClose=onDialogClose(root,dispose);
     function wait(type,action){
       return new Promise((ok,no)=>{
         const timer=setTimeout(fail,6500);

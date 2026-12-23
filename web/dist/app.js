@@ -654,6 +654,18 @@ function render() {
   else FitnessClips.release();
 }
 
+// A dialog's close event is queued. It can arrive after the same dialog
+// has already opened another clip. Keep the new owner's listener armed.
+function onDialogClose(owner,cleanup){
+  function closed(){
+    if(dialog.open && dialog.contains(owner))return;
+    detach();
+    cleanup();
+  }
+  function detach(){dialog.removeEventListener('close',closed);}
+  dialog.addEventListener('close',closed);
+  return detach;
+}
 function openDialog(title,content){
   dialog.innerHTML='<div class="panel-head"><h2 id="dialog-title">'+title+'</h2>'+button('关闭','close','compact quiet')+'</div>'+content;
   if(!dialog.open) dialog.showModal();

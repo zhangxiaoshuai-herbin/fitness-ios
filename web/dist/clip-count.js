@@ -337,11 +337,11 @@ const ClipCount=(()=>{
       for(const event of paintEvents)video.removeEventListener(event,positioned);
       observer.disconnect();release();movement.removeEventListener('change',change);
       document.removeEventListener('visibilitychange',hide);
-      dialog.removeEventListener('close',dispose);
+      detachClose();
     }
     movement.addEventListener('change',change);
     document.addEventListener('visibilitychange',hide);
-    dialog.addEventListener('close',dispose);
+    const detachClose=onDialogClose(panel,dispose);
     reset();
 
     function result(job,data,stop){

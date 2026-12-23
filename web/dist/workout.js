@@ -1198,7 +1198,7 @@ const FitnessWorkout = (() => {
       dialog.close();
       alertText('已保存更正');
     });
-    dialog.addEventListener('close',()=>{if(page()==='result')render();},{once:true});
+    onDialogClose(dialog.firstElementChild,()=>{if(!dialog.open && page()==='result')render();});
   }
 
   document.addEventListener('click',event=>{
@@ -1287,7 +1287,7 @@ const FitnessWorkout = (() => {
     };
     video.addEventListener('pause',()=>{if(!video.ended)stop();});
     video.addEventListener('error',stop);
-    dialog.addEventListener('close',stop,{once:true});
+    onDialogClose(video,stop);
     for(const event of ['loadedmetadata','durationchange','error'])video.addEventListener(event,ready);
     for(const button of panel.querySelectorAll('[data-at]'))button.onclick=()=>{
       if(!total||video.seeking){note.textContent='请等画面停稳后再设置。';return;}
@@ -1499,11 +1499,12 @@ const FitnessWorkout = (() => {
         }catch{notice.textContent='暂时无法读取录像或训练记录，请稍后重试。';}
         finally{submit.disabled=false;}
       };
-      dialog.addEventListener('close',()=>{
-        if(page()!=='result')return;
+      onDialogClose(video,()=>{
+        // Rendering revokes the report's blob URLs, including the next clip.
+        if(dialog.open || !dialog.contains(video) || page()!=='result')return;
         try{data={...defaults,...JSON.parse(localStorage.getItem(storageKey)||'{}')};}catch{}
         render();
-      },{once:true});
+      });
     }
     const unique=id=>entries.filter(e=>e.videoClipID===id).length===1;
     return {linked,unique,open,captured:log.capturedClips};

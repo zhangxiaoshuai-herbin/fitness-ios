@@ -84,9 +84,9 @@ const FitnessClips=(()=>{
       status.textContent='当前浏览器不能播放这段录像，请尝试 H.264 格式的 MP4。';submit.disabled=true;
     };
     video.src=url;
-    dialog.addEventListener('close',()=>{
+    onDialogClose(video,()=>{
       video.pause();video.removeAttribute('src');video.load();URL.revokeObjectURL(url);
-    },{once:true});
+    });
     submit.onclick=async()=>{
       if(!visible() || submit.disabled)return;
       if(!stillCurrent()){status.textContent='这次训练已更新，请关闭后重新选择录像。';submit.disabled=true;return;}
@@ -144,7 +144,7 @@ const FitnessClips=(()=>{
     video.addEventListener('loadeddata',paint);
     const observer=new ResizeObserver(paint);
     observer.observe(video);
-    dialog.addEventListener('close',()=>observer.disconnect(),{once:true});
+    onDialogClose(video,()=>observer.disconnect());
   }
   function playbackTools(video,bounds=null){
     const tools=element('div',null,'clip-tools');
@@ -284,10 +284,10 @@ const FitnessClips=(()=>{
     video.addEventListener('error',()=>{pause();repeat.disabled=true;note.textContent='无法播放这段录像，请检查本机文件。';});
     function visibility(){if(document.hidden)pause();}
     document.addEventListener('visibilitychange',visibility);
-    dialog.addEventListener('close',()=>{
+    onDialogClose(video,()=>{
       document.removeEventListener('visibilitychange',visibility);
       pause();video.removeAttribute('src');video.load();
-    },{once:true});
+    });
     video.src=url;
   }
 
@@ -342,7 +342,7 @@ const FitnessClips=(()=>{
         dialog.append(video,playbackTools(video));
         if(review)review.open(row,video,order);
         openingReview(row,video);
-        dialog.addEventListener('close',()=>{video.pause();video.removeAttribute('src');video.load();},{once:true});
+        onDialogClose(video,()=>{video.pause();video.removeAttribute('src');video.load();});
       };
       const download=element('a','下载','button quiet compact');download.href=url;download.download='训练录像-'+row.time+'.'+row.ext;
       const remove=element('button','删除','button quiet compact');remove.type='button';

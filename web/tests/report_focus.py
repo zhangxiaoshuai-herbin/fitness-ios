@@ -66,8 +66,22 @@ def check(br,origin,width):
         assert q('dialog video').evaluate('v=>v.readyState>=2 && !v.controls && v.paused && Math.abs(v.currentTime-2.5)<.025')
     else:
         jump(0,2.5)
-    close()
-    jump(1,5.5)
+    if width==402:
+        # The first close event may run after the next clip has opened.
+        # Force that ordering instead of relying on WebView scheduling.
+        p.evaluate("""()=>{
+          window.previousPlayer=dialog.querySelector('video');
+          dialog.close();
+          document.querySelectorAll('.focus-links button')[1].click();
+        }""")
+        p.wait_for_function("""()=>{
+          const v=dialog.querySelector('video');
+          return !previousPlayer.hasAttribute('src') && v!==previousPlayer && dialog.open &&
+            v?.readyState>=2 && !v.seeking && v.paused && Math.abs(v.currentTime-5.5)<.025;
+        }""")
+    else:
+        close()
+        jump(1,5.5)
     expect(q('dialog .cue-transport')).to_have_count(1)
     assert q('dialog video').evaluate("v=>!v.controls")
     shot('dialog .move-note','replay')
@@ -78,7 +92,9 @@ def check(br,origin,width):
     expect(q('dialog textarea')).to_have_value('稳住躯干，脚踩住地面，让肩上的杠和臀部一起升起。')
     q('dialog .note-save').click()
     expect(q('dialog .move-note small')).to_contain_text('已保存')
+    p.evaluate("window.lastPlayer=dialog.querySelector('video')")
     close()
+    p.wait_for_function("!lastPlayer.hasAttribute('src')")
     assert p.evaluate('data.logs[0]')==original
     p.reload()
     jump(1,5.5)
