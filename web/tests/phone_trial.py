@@ -73,7 +73,7 @@ def check(browser, width):
         const key = 'fitness.qa.trial.v1';
         const older = JSON.parse(localStorage.getItem(key))[1];
         for (const field of ['resume','before','after','verdict','cameraCase','cameraResult','duration','processing',
-                             'searchResult','searchAction','manualResult','splitResult','stationEnd','stationDownload',
+                             'searchResult','searchAction','manualResult','splitResult','tempoResult','stationEnd','stationDownload',
                              'stationSwap','appWrite','appReady','appVideo','appVideoState',
                              'photoCase','photoPick','photoAction'])
             delete older[field];
@@ -437,7 +437,7 @@ def check_review_timing(browser, width):
         q("#delay").fill("1")
         q("#video").fill("6")
         q("#saved").select_option(label="次数、重量和组数都正确")
-        q("#replayCheck summary").click()
+        q("#replayCheck > summary").click()
         expect(q("#pairResult")).to_have_value("")
         expect(q("#cueResult")).to_have_value("")
 
@@ -482,7 +482,7 @@ def check_review_timing(browser, width):
     expect(q("#pairDelay")).to_have_value("")
     expect(q("#cueResult")).to_have_value("")
     q("#report").select_option(label="正常打开")
-    q("#replayCheck summary").click()
+    q("#replayCheck > summary").click()
     q("#pairResult").select_option(index=5)
     store_row()
     page.reload()
@@ -527,8 +527,9 @@ def check_manual_and_split(browser, width):
     q("#auto").fill("98")
     q("#report").select_option(index=1)
     q("#delay").fill("98")
-    q("#replayCheck summary").click()
+    q("#replayCheck > summary").click()
     q("#splitResult").select_option(index=3)
+    expect(q("#tempoCheck")).to_be_hidden()
     q("#exercise").select_option(label="徒手深蹲（仅录像）")
     expect(q("#manualGuide")).to_contain_text("四角虚线")
     for field in ("state", "auto", "actual", "report", "saved", "splitResult"):
@@ -563,19 +564,40 @@ def check_manual_and_split(browser, width):
         q("#auto").fill("3")
         q("#report").select_option(index=1)
         q("#saved").select_option(index=1)
-        q("#replayCheck summary").click()
+        q("#replayCheck > summary").click()
         expect(q("#splitResult")).to_have_value("")
         q("#splitResult").select_option(index=index)
+        expect(q("#tempoResult")).to_have_value("")
         if index == 1:
+            expect(q("#tempoCheck details p")).not_to_be_visible()
+            q("#tempoCheck summary").click()
+            expect(q("#tempoCheck details p")).to_be_visible()
+            q("#tempoResult").select_option(index=3)
+            q("#actual").fill("1")
+            expect(q("#tempoCheck")).to_be_hidden()
+            expect(q("#tempoResult")).to_have_value("")
+            q("#auto").fill("1")
+            expect(q("#tempoResult")).to_be_disabled()
+            q("#actual").fill("3")
+            q("#auto").fill("3")
+            expect(q("#tempoCheck details p")).not_to_be_visible()
+            q("#tempoResult").select_option(index=2)
             q("#report").select_option(index=2)
             expect(q("#splitResult")).to_have_value("")
             q("#report").select_option(index=1)
-            q("#replayCheck summary").click()
+            q("#replayCheck > summary").click()
             q("#splitResult").select_option(index=index)
+            expect(q("#tempoResult")).to_have_value("")
+        q("#tempoResult").select_option(index={1:1,2:5,4:3,7:2}[index])
         q("button[type=submit]").click()
     page.reload()
     expect(q("#list li")).to_have_count(7)
-    expect(q("#issueLinks a")).to_have_count(2)
+    expect(q("#issueLinks a")).to_have_count(3)
+    expect(q("#result")).to_contain_text("节奏读数 · 分清 1 段 · 易混淆 1 段 · 提示矛盾 1 段 · 未同时显示 1 段")
+    assert page.evaluate("""() => {
+      const row = rows.find(r=>r.tempoResult);
+      return validRow(row) && !validRow({...row,auto:1}) && !validRow({...row,tempoResult:"其他"});
+    }""")
     expect(q("#result")).to_contain_text("实测 4 段，跟对本人且计数完成 4 段")
     expect(q("#result")).to_contain_text("切换正常 1 段 · 仅整次（符合预期）1 段")
     expect(q("#result")).to_contain_text("分段异常 1 段 · 无法判断 1 段")
@@ -583,7 +605,9 @@ def check_manual_and_split(browser, width):
     expect(q("#list")).to_contain_text("切换后仍播原片段")
     q("#export").click()
     text = q("#feedback").input_value()
-    assert "需复查 · 分段慢放 · 切换后仍播原片段" in text
+    assert "需复查 · 节奏读数 · 同一组对照在两页的快慢提示不一致" in text
+    assert "分段慢放 · 切换后仍播原片段" in text
+    assert "需复查 · 节奏读数 · 把回位间隔当成了单次用时" in text
     assert "不满足分段条件，只有整次回放" in text
     assert "徒手深蹲（仅录像）" in text and "误用杠铃深蹲或深蹲架" in text
     assert "99" not in text and "98" not in text
@@ -591,9 +615,10 @@ def check_manual_and_split(browser, width):
     q("#export").click()
     text = q("#feedback").input_value()
     assert "未做动作分析 3 次" in text and "计数完成" not in text and "分段慢放" not in text
+    assert "节奏读数" not in text
     q("#buildFilter").select_option("202")
     expect(q("#coverageTitle")).to_contain_text("1 / 15")
-    expect(q("#issueLinks a")).to_have_count(1)
+    expect(q("#issueLinks a")).to_have_count(2)
     expect(q("#result")).not_to_contain_text("徒手深蹲")
     assert page.evaluate("document.body.scrollWidth <= innerWidth")
     assert not errors, errors

@@ -224,6 +224,15 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 </select></label>
 <label id="pairTiming" hidden>看到两张画面（秒）<input id="pairDelay" type="number" inputmode="decimal" min="0" max="86400" step="any" placeholder="没计时就留空" disabled></label>
 <p class="hint">从点「两次对照」开始计时。两张画面都显示时停表。中途退出或重试，按第一次的实际结果填写。仅整段跟踪完整、有两次以上有效往返、次数一致的录像可对照。斜轨腿举还需先核对。</p>
+<div id="tempoCheck" hidden>
+<label>看完报告，能分清两种时间吗<select id="tempoResult" disabled>
+<option value="">没试这项</option><option>能分清单次用时和回位间隔</option><option>把回位间隔当成了单次用时</option><option>同一组对照在两页的快慢提示不一致</option><option>没看懂时间指什么</option><option>没同时看到两种时间</option>
+</select></label>
+<p class="hint">先听试练者说说两个数字各指什么，再展开核对。</p>
+<details><summary>查看两种时间的区别</summary>
+<p class="hint">单次用时从动作开始算到回位。回位间隔从上次回位算到这次回位，包含中间休息。只显示一种时间也可能正常。</p>
+</details>
+</div>
 <label>从报告点「逐次慢放」<select id="splitResult" disabled>
 <option value="">没试这项</option><option>三种回放切换和循环都正常</option><option>不满足分段条件，只有整次回放</option><option>符合条件却没有分段</option><option>切换后仍播原片段</option><option>循环越界或串到其他次数</option><option>分段卡住或无法播放</option><option>无法判断是否满足分段条件</option>
 </select></label>
@@ -275,7 +284,7 @@ const appFields = [...appTimes,"appVideoState"];
 const photoFields = ["photoCase","photoPick","photoAction"];
 const voiceFields = ["voiceRoute","voiceMode","voiceResult","voiceWait"];
 const voiceExercises = ["深蹲","徒手深蹲","俯卧撑"];
-const followUp = [...voiceFields,"pickerWait",...stationFields,...appFields,...photoFields,"duration","processing","resume","before","after","verdict","cameraCase","cameraResult","searchResult","searchAction","pairResult","pairDelay","cueResult","manualResult","splitResult"];
+const followUp = [...voiceFields,"pickerWait",...stationFields,...appFields,...photoFields,"duration","processing","resume","before","after","verdict","cameraCase","cameraResult","searchResult","searchAction","pairResult","pairDelay","cueResult","manualResult","splitResult","tempoResult"];
 const cameraInstructions = [
   "建议在空场地测试。只测相机时，跟踪结果可选「没有做分析」。",
   "先调平并对齐，切换器械再切回来。旧的对齐和确认应清空，重新对齐并确认后才可开拍。",
@@ -392,6 +401,13 @@ function update() {
   $("appVideo").disabled = !canReview || !!$("appVideoState").value;
   $("replayCheck").hidden = $("cueResult").disabled = !canReview;
   $("splitResult").disabled = $("pairResult").disabled = !full || !canReview;
+  const comparable = full && canReview && $("actual").valueAsNumber >= 2 &&
+    $("actual").valueAsNumber === $("auto").valueAsNumber && $("actual").validity.valid && $("auto").validity.valid;
+  $("tempoCheck").hidden = $("tempoResult").disabled = !comparable;
+  if (!comparable) {
+    $("tempoResult").value="";
+    $("tempoCheck").querySelector("details").open=false;
+  }
   if (!canReview) {
     $("cueResult").value="";
     $("replayCheck").open=false;
@@ -425,6 +441,7 @@ const validRow = row => row &&
   (row.exercise === $("manualSquat").value
     ? row.state === choice("state",6) && !!row.manualResult && row.actual == null && row.auto == null
     : !row.manualResult) &&
+  (!row.tempoResult || (complete(row) && row.actual >= 2 && row.actual === row.auto && row.report === choice("report",1))) &&
   (!row.splitResult || (complete(row) && row.report === choice("report",1))) &&
   (!photoFields.some(id=>row[id]) || (photoFields.every(id=>row[id]) && row.exercise!==$("manualSquat").value)) &&
   (!stationFields.some(id=>row[id]) || [choice("source",1),choice("source",2)].includes(row.source)) &&
@@ -560,6 +577,11 @@ function summary(rows) {
   if (only) extra.push("未做动作分析 "+only+" 次，不计入训练统计");
   if (only===rows.length) return extra.join("\n").trim();
   const done = rows.filter(complete);
+  const timing = done.filter(r=>r.tempoResult);
+  if (timing.length) {
+    const count = i => timing.filter(r=>r.tempoResult===choice("tempoResult",i)).length;
+    extra.push("节奏读数 · 分清 "+count(1)+" 段 · 易混淆 "+(count(2)+count(4))+" 段 · 提示矛盾 "+count(3)+" 段 · 未同时显示 "+count(5)+" 段");
+  }
   const splits = done.filter(r=>r.splitResult);
   if (splits.length) {
     const count = i => splits.filter(r=>r.splitResult===choice("splitResult",i)).length;
@@ -681,6 +703,7 @@ function label(r) {
 }
 function reviewDetail(r) {
   return [r.pairResult ? "两次对照 · "+r.pairResult+(Number.isFinite(r.pairDelay) ? " · 等待 "+r.pairDelay+" 秒" : "") : "",
+    r.tempoResult ? "节奏读数 · "+r.tempoResult : "",
     r.splitResult ? "分段慢放 · "+r.splitResult : "",
     r.cueResult ? "练前提醒 · "+r.cueResult : ""].filter(Boolean).join(" / ");
 }
@@ -698,6 +721,7 @@ function issues(r) {
   if (is("voiceResult",5,6,7,8,9,10)) reasons.push("耳机 · "+r.voiceResult);
   if (is("pairResult",2,3,4,6)) reasons.push(r.pairResult);
   if (r.manualResult && !is("manualResult",1,8)) reasons.push(r.manualResult);
+  if (is("tempoResult",2,3,4)) reasons.push("节奏读数 · "+r.tempoResult);
   if (is("splitResult",3,4,5,6)) reasons.push("分段慢放 · "+r.splitResult);
   if (is("cueResult",2,3,4)) reasons.push(r.cueResult);
   if (!is("state",6)) {
@@ -875,11 +899,12 @@ for(const id of ["source","exercise"]) $(id).addEventListener("change",()=>{
 });
 for(const id of ["source","exercise","scene"]) $(id).addEventListener("change",()=>{
   for (const field of [...appFields,...photoFields,...voiceFields,"pickerWait"]) $(field).value="";
-  $("manualResult").value=$("splitResult").value=$("pairResult").value=$("cueResult").value="";
+  $("tempoResult").value=$("manualResult").value=$("splitResult").value=$("pairResult").value=$("cueResult").value="";
   update();
 });
 for (const id of appTimes) $(id).addEventListener("invalid",()=>{ $("appWaitCheck").open=true; });
 for(const id of [...stationFields,"appVideoState","state","report","resume","pairResult"]) $(id).addEventListener("change",update);
+for (const id of ["actual","auto"]) $(id).addEventListener("input",update);
 $("trial").onsubmit = event => {
   event.preventDefault();
   const row = Object.fromEntries(fields.map(id => {
@@ -892,7 +917,7 @@ $("trial").onsubmit = event => {
   rows.push(row); keep();
   $("error").textContent="";
   $("note").textContent=selected("state",6) ? "已记下检查结果，不计入训练统计。" : "已记下第 "+rows.length+" 段。下一段可沿用机型和动作。";
-  [...stationFields,...photoFields,...voiceFields,"appVideoState","state","report","saved","cameraCase","cameraResult","searchResult","searchAction","pairResult","cueResult","manualResult","splitResult",...numeric].forEach(id => $(id).value="");
+  [...stationFields,...photoFields,...voiceFields,"appVideoState","state","report","saved","cameraCase","cameraResult","searchResult","searchAction","pairResult","cueResult","manualResult","splitResult","tempoResult",...numeric].forEach(id => $(id).value="");
   update();
 };
 $("clear").onclick = () => {
