@@ -61,4 +61,5 @@ last="$(report_digest After)"
 run_test repeatedCueReplay
 run_test movedDuringPhotoConfirm
 run_test displacedOpeningReplay
+run_test preparedFrameReplay
 echo "Trial $before -> $after preserved full report $last; legacy still installed" | tee upgrade-results/verified.txt

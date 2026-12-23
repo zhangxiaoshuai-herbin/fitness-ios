@@ -32,7 +32,14 @@ function planted(a,b,w,h){
   return [27,28].some(i=>strong(a[i]) && strong(b[i]) &&
     Math.hypot((a[i].x-b[i].x)*w,(a[i].y-b[i].y)*h)<.055*Math.min(w,h));
 }
-function observe(image,time) {
+// The model runs in IMAGE mode. Only the stateless landmarks may be
+// computed ahead. Never send face landmarks or use another frame's result.
+function landmarks(image){
+  const poses=detector.detect(image).landmarks;
+  for(const pose of poses)pose.fill(null,0,11);
+  return poses;
+}
+function observe(image,time,prepared) {
   const w=image.width,h=image.height;
   if (!frame) {
     frame=new OffscreenCanvas(w,h);
@@ -40,11 +47,10 @@ function observe(image,time) {
   }
   if (frame.width!==w || frame.height!==h) throw new Error('录像尺寸改变');
   ctx.drawImage(image,0,0);
-  const poses=detector.detect(image).landmarks;
+  const poses=prepared?.time===time && prepared.w===w && prepared.h===h &&
+    Array.isArray(prepared.poses)?prepared.poses:landmarks(image);
   const people=OutfitMatcher.people(ctx.getImageData(0,0,w,h),poses);
   const bodies=poses.map((pose,i)=>ReviewTracking.body(pose,people[i],w,h));
-  // The user only sees boxes. No face points are needed for confirmation.
-  for (const pose of poses) pose.fill(null,0,11);
   return {poses,bodies,w,h,time};
 }
 function recheck(image,observation,resuming=false,scale=.87){
@@ -158,10 +164,11 @@ function recoverLane(image,raw,region){
   raw.poses.push(a.pose);
   return true;
 }
-async function run({type,image,time,index,kind,retryLast,stamp}) {
+async function run({type,image,time,index,kind,retryLast,stamp,prepared}) {
   // Re-encoded video can produce a second low-confidence torso at the
   // bottom of a squat. Keep the live preview's separate sensitivity.
   if (type==='init') {await prepare(0.5);return {ready:true};}
+  if (type==='infer')return {time,w:image.width,h:image.height,poses:landmarks(image)};
   if (type==='preview') {
     preview=observe(image,time);
     const {bodies}=preview;
@@ -192,7 +199,7 @@ async function run({type,image,time,index,kind,retryLast,stamp}) {
         return {ok:true,held:true};
       }
     }
-    const raw=observe(image,time);
+    const raw=observe(image,time,prepared);
     const {bodies,poses,w,h}=raw;
     if(held){
       // Never bridge a cut, a crossing or an unverified player seek. A

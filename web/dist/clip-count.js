@@ -313,7 +313,7 @@ const ClipCount=(()=>{
     function release(){
       if(!active)return;
       const job=active;active=null;
-      clearTimeout(job.pickTimeout);job.controller.abort();job.worker?.terminate();
+      clearTimeout(job.pickTimeout);job.controller.abort();job.worker?.terminate();job.helper?.terminate();job.helper=null;
       job.source.pause();job.source.removeAttribute('src');job.source.load();
       job.canvas.width=job.canvas.height=0;
     }
@@ -458,20 +458,35 @@ const ClipCount=(()=>{
             if(error || !alive())reject(Error('interrupted'));else resolve(value);
           }
           signal.addEventListener('abort',abort,{once:true});
-          clean=setup(finish,abort);
+          try{clean=setup(finish,abort);}catch{abort();}
         });
       }
       const media=(event,fn)=>wait((ok,no)=>{
         source.addEventListener(event,ok);source.addEventListener('error',no);fn();
         return ()=>{source.removeEventListener(event,ok);source.removeEventListener('error',no);};
       });
-      const send=(type,options={})=>wait((ok,no)=>{
-        job.worker.onmessage=({data})=>data.failed?no():ok(data);
-        job.worker.onerror=e=>{e.preventDefault();no();};
+      const send=(type,options={},worker=job.worker)=>wait((ok,no)=>{
+        worker.onmessage=({data})=>data.failed?no():ok(data);
+        worker.onerror=e=>{e.preventDefault();no();};
+        worker.onmessageerror=no;
         const stamp=type==='sample'?job.readFrame?.stamp?.(options.image):undefined;
-        job.worker.postMessage({type,...options,stamp},options.image?[options.image]:[]);
-        return ()=>{job.worker.onmessage=null;job.worker.onerror=null;};
-      },type==='init'?45000:9000);
+        // The optional helper receives a clone. The stamped original stays
+        // available for ordinary analysis if the helper stalls or fails.
+        worker.postMessage({type,...options,stamp},options.image && type!=='infer'?[options.image]:[]);
+        return ()=>{worker.onmessage=null;worker.onerror=null;worker.onmessageerror=null;};
+      },type==='infer'?900:type==='init'?45000:9000);
+      function stopHelper(){
+        job.helper?.terminate();job.helper=null;job.warm=false;
+      }
+      async function warmHelper(from){
+        if(end-from<4 || !(navigator.hardwareConcurrency>=4 && navigator.deviceMemory>=4))return;
+        try{
+          job.helper=new Worker('./review-worker.js');
+          const response=await send('init',{},job.helper);
+          if(!alive() || !response.ready)stopHelper();
+          else job.warm=true;
+        }catch{stopHelper();}
+      }
       let end;
       async function decode(time){
         check();
@@ -502,22 +517,36 @@ const ClipCount=(()=>{
           await send('select',{index,kind:kinds.get(job.name)});
           job.readFrame=globalThis.trainingSequence?.(source,canvas,end,controller.signal,row.blob,from);
           let stop='', pending, last;
-          const prefetch=t=>decode(t).catch(()=>null);
+          void warmHelper(from);
+          async function prefetch(time,parallel,previousPTS){
+            const image=await decode(time);
+            const pts=job.readFrame?.stamp?.(image)?.pts;
+            let prepared;
+            // The ordered worker alone decides whether a held picture can
+            // bridge these two timestamps. No second inference is needed.
+            if(parallel && job.warm && (pts==null || pts!==previousPTS)){
+              try{prepared=await send('infer',{time,image},job.helper);}
+              catch{stopHelper();}
+            }
+            return {image,prepared,pts};
+          }
           for(let k=1;from+k/8<end-.002;k++){
             const t=from+k/8;
-            // Decode at most one frame ahead. Inference, identity decisions
-            // and repetition state advance strictly in capture order.
-            const image=pending?await pending:await decode(t);
-            if(!image)throw Error('decode');
+            // At most one future frame. A retry discards it before seeking
+            // off the grid. Only the main worker decides whom to follow.
+            const next=pending?await pending:await prefetch(t,false);
+            if(!next)throw Error('decode');
+            const {image,prepared}=next;
             if(!alive()){image.close();throw Error('cancelled');}
             last=t;
-            const answer=send('sample',{time:t,image});
-            pending=t+1/8<end-.002?prefetch(t+1/8):null;
+            const answer=send('sample',{time:t,image,prepared});
+            const future=from+(k+1)/8;
+            pending=future<end-.002?prefetch(future,!prepared,next.pts).catch(()=>null):null;
             let verdict;
             try{verdict=await answer;}
-            catch(e){pending?.then(frame=>frame?.close());throw e;}
+            catch(e){pending?.then(frame=>frame?.image.close());throw e;}
             if(!verdict.ok && pending){
-              (await pending)?.close();pending=null;
+              (await pending)?.image.close();pending=null;
             }
             for(const dt of [1/24,2/24]){
               if(!verdict.retry || t+dt>=end-.002)break;

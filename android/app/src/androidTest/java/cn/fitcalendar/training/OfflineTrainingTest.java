@@ -851,6 +851,25 @@ public class OfflineTrainingTest {
         openPage();
         extraReview("squat-unfinished","徒手深蹲","unfinished");
     }
+    @Test public void preparedFrameReplay() throws Exception {
+        checkTrialVersion(false);
+        openPage();
+        // Exercise the higher-memory path even on a two-core test emulator.
+        // Only capability reports change. Decode, both models and tracking are real.
+        js("Object.defineProperties(navigator,{hardwareConcurrency:{value:4},deviceMemory:{value:4}});"
+            +"window.preparedCount=0;window.badPair=false;window.released=0;"
+            +"window.Worker=class extends Worker{"
+            +"constructor(path,...args){super(path,...args);this.review=String(path).includes('review-worker')}"
+            +"terminate(){if(this.review)released++;super.terminate()}"
+            +"postMessage(data,...args){if(data.type==='sample' && data.prepared){preparedCount++;"
+            +"if(data.prepared.time!==data.time || data.prepared.w!==data.image.width || "
+            +"data.prepared.h!==data.image.height || !data.stamp || "
+            +"data.prepared.poses.some(p=>p.slice(0,11).some(Boolean)))badPair=true;}"
+            +"super.postMessage(data,...args)}}");
+        extraReview("squat-recorded","徒手深蹲","prepared");
+        android.util.Log.i("TestRunner","Ordered prepared samples "+js("[preparedCount,badPair,released]"));
+        assertEquals("true",js("preparedCount>0 && !badPair && released===2"));
+    }
     @Test public void displacedOpeningReplay() throws Exception {
         checkTrialVersion(false);
         openPage();
