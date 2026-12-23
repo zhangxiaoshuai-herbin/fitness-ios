@@ -753,6 +753,49 @@ final class TrainingFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testConfirmOnePhoneSetFromReportAndReopenWithoutDuplicates() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
+        app.launchEnvironment["FITNESS_UI_TEST_WINDOW"] = "1"
+        app.launchEnvironment["FITNESS_UI_TEST_TEMPO"] = "1"
+        app.launchEnvironment["FITNESS_UI_TEST_QUICK_SET"] = "1"
+        func openReport() {
+            app.launch()
+            let report = app.buttons["today.sessionReport"]
+            XCTAssertTrue(report.waitForExistence(timeout: 20))
+            if !report.isHittable { app.swipeUp() }
+            waitForVisibleAction(report)
+            report.tap()
+            XCTAssertTrue(app.navigationBars["训练报告"].waitForExistence(timeout: 12))
+        }
+        openReport()
+        let save = app.buttons["report.quickSet.1"]
+        let row = app.buttons["report.clip.1"]
+        let edit = app.buttons["report.verify.1"]
+        XCTAssertTrue(save.waitForExistence(timeout: 12))
+        XCTAssertTrue(save.label.contains("确认 3 次"))
+        XCTAssertTrue(row.label.contains("还没记组"))
+        XCTAssertTrue(edit.exists)
+        XCTAssertFalse(app.staticTexts["report.suggestedSummary"].exists)
+        waitForVisibleAction(save)
+        attachPreview("一键记组前", in: app)
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(row.label.contains("已记 3 次"), row.label)
+        XCTAssertFalse(app.navigationBars["核对录像次数"].exists)
+        XCTAssertFalse(app.buttons["report.record.1"].exists)
+        app.terminate()
+        openReport()
+        XCTAssertTrue(row.waitForExistence(timeout: 12))
+        XCTAssertTrue(row.label.contains("已记 3 次"), row.label)
+        XCTAssertFalse(save.exists)
+        XCTAssertFalse(edit.exists)
+        XCTAssertTrue(app.buttons["tempo.compare"].waitForExistence(timeout: 12))
+        attachPreview("重开已记训练", in: app)
+    }
+
+    @MainActor
     func testHiddenAutomaticCountNeedsConfirmationAndAnExplicitSet() {
         continueAfterFailure = false
         let app = XCUIApplication()

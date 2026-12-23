@@ -7,7 +7,7 @@ on:
         description: 测试范围
         type: choice
         default: 全部
-        options: [全部, 原生录像, 录像提速, 语音跟踪, 训练照, iPhone, iPhone 语音, iPhone 连拍, iPhone 训练照, iPhone 动作报告, iPhone 工位与取景, iPhone 工位, 发布包]
+        options: [全部, 原生录像, 录像提速, 语音跟踪, 训练照, iPhone, iPhone 语音, iPhone 连拍, iPhone 训练照, iPhone 录像记组, iPhone 动作报告, iPhone 工位与取景, iPhone 工位, 发布包]
       motion_runner:
         description: 原生录像测试机（默认 Apple 芯片，排队超时时可单独改用 Intel）
         type: choice
@@ -120,6 +120,14 @@ jobs:
               -only-testing:FitnessUITests/TrainingFlowTests/testTrainingPhotoSelectsMeUntilUnlockedWithoutSubmittingAnAnalysis
               -only-testing:FitnessUITests/TrainingFlowTests/testLaneChangeRequiresManualSelectionBeforeAnalysis
             )
+          elif [[ "${{ inputs.suite == 'iPhone 录像记组' }}" == "true" ]]; then
+            scope=(
+              -only-testing:FitnessTests/WorkoutVideoReportTests
+              -only-testing:FitnessTests/RepTempoTests
+              -only-testing:FitnessUITests/TrainingFlowTests/testConfirmOnePhoneSetFromReportAndReopenWithoutDuplicates
+              -only-testing:FitnessUITests/TrainingFlowTests/testHiddenAutomaticCountNeedsConfirmationAndAnExplicitSet
+              -only-testing:FitnessUITests/TrainingFlowTests/testWorkoutReportCanVerifyHiddenClipAndKeepSelectionAfterFiltering
+            )
           elif [[ "${{ inputs.suite == 'iPhone 动作报告' }}" == "true" ]]; then
             scope=(
               -only-testing:FitnessTests/RecordedMotionTests/testNextPoseDefaultsOnlyForSquats
@@ -130,6 +138,7 @@ jobs:
               -only-testing:FitnessTests/RepBreakdownTests
               -only-testing:FitnessTests/RecordedMotionTests/testBarbellSquatAgainstThreeObservedCycles
               -only-testing:FitnessTests/MovementReminderTests
+              -only-testing:FitnessUITests/TrainingFlowTests/testConfirmOnePhoneSetFromReportAndReopenWithoutDuplicates
               -only-testing:FitnessUITests/TrainingFlowTests/testFocusFindsFirstAndLatestMomentsAndSavesTheCorrection
               -only-testing:FitnessTests/ClipAnalysisJobTests
               -only-testing:FitnessTests/ReportWaitTests
@@ -173,7 +182,7 @@ jobs:
             exit "$status"
           fi
       - name: 导出动作报告界面
-        if: always() && matrix.scheme == 'Fitness' && (inputs.suite == 'iPhone 动作报告' || inputs.suite == 'iPhone 语音')
+        if: always() && matrix.scheme == 'Fitness' && (inputs.suite == 'iPhone 录像记组' || inputs.suite == 'iPhone 动作报告' || inputs.suite == 'iPhone 语音')
         run: |
           if [[ -d iPhone.xcresult ]]; then
             xcrun xcresulttool export attachments --path iPhone.xcresult --output-path ReportScreens

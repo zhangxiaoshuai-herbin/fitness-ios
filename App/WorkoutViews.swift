@@ -491,7 +491,8 @@ struct ReportView: View {
                 }.buttonStyle(ActionButton(prominent: false))
                     .accessibilityIdentifier("report.repeatWorkout")
             }
-            Button("写训练心得") { showShare = true }.buttonStyle(ActionButton())
+            Button("写训练心得") { showShare = true }
+                .buttonStyle(ActionButton(prominent: !log.sets.isEmpty || videos.items.isEmpty))
             if let wait = store.latestReportWait, wait.workout == log.id, wait.summary != nil {
                 ReportWaitDetails(wait: wait, videos: videos)
             }

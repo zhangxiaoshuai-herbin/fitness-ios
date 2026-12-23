@@ -32,10 +32,12 @@ struct WorkoutVideoPanel: View {
     @State private var focusID: UUID?
     @State private var checking: WorkoutVideoReport.Item?
     @State private var pendingSet: VideoSetRequest?
+    @State private var failedQuickSet: UUID?
 
     var body: some View {
         let queue = report.reviewQueue
         let suggestions = queue.filter { $0.suggestedCount != nil }.count
+        let singleSuggestion = report.items.count == 1 && suggestions == 1 && report.unsaved == 0
         let canFilter = !queue.isEmpty && queue.count < report.items.count
         let filtering = onlyActions && canFilter
         let visible = filtering ? queue : (expanded ? report.items : Array(report.items.prefix(2)))
@@ -45,9 +47,11 @@ struct WorkoutVideoPanel: View {
         }
         Panel {
             Text("录像分析").font(.headline)
-            Text(report.summary).font(.subheadline).foregroundStyle(Ink.muted)
-                .accessibilityIdentifier("report.videoSummary")
-            if suggestions > 0 {
+            if !singleSuggestion {
+                Text(report.summary).font(.subheadline).foregroundStyle(Ink.muted)
+                    .accessibilityIdentifier("report.videoSummary")
+            }
+            if suggestions > 0 && !singleSuggestion {
                 Text("\(suggestions) 段已自动计数，核对后可以记组。")
                     .font(.subheadline).foregroundStyle(Ink.accent)
                     .accessibilityIdentifier("report.suggestedSummary")
@@ -142,9 +146,22 @@ struct WorkoutVideoPanel: View {
         }
         let coaching = RepCoaching(item: item)
         if !featured { RepCoachLink(cue: coaching, number: item.number, url: store.clipURL(clip)) }
-        if item.suggestedCount != nil {
+        if let count = item.suggestedCount {
+            let quick = store.quickSetContext(for: item)
+            if let context = quick, context.workoutID == workoutID {
+                Button("确认 \(count) 次，保存这组") {
+                    failedQuickSet = store.saveQuickSet(clip, expecting: context) ? nil : clip.id
+                }
+                .buttonStyle(ActionButton())
+                .accessibilityHint("\(context.exercise)，记入本次训练，重量可稍后补填")
+                .accessibilityIdentifier("report.quickSet.\(item.number)")
+                if failedQuickSet == clip.id {
+                    Text("未保存。请检查原片和当前记录，再核对次数。")
+                        .font(.footnote).foregroundStyle(Ink.warning)
+                }
+            }
             Button { checking = item } label: {
-                Label("核对次数", systemImage: "checkmark.circle")
+                Label(quick == nil ? "核对次数" : "改次数或只保存核对结果", systemImage: "pencil")
                     .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
             }
             .accessibilityHint(title)

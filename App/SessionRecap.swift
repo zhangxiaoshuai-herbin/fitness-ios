@@ -114,7 +114,7 @@ struct SessionRecapCard: View {
                 Rectangle().fill(pen.opacity(0.2)).frame(height: 1)
                 Text(sourceLine(recap)).font(.footnote).foregroundStyle(pencil).lineSpacing(3)
             } else {
-                Text(clips > 0 ? "留了 \(clips) 段录像，还没记组。核对后可以把次数记进这份报告。" : "这次没有记组。")
+                Text(clips > 0 ? "留了 \(clips) 段录像。" : "这次没有记组。")
                     .font(.subheadline).lineSpacing(3)
             }
         }

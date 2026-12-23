@@ -412,6 +412,111 @@ final class WorkoutVideoReportTests: XCTestCase {
     }
 
     @MainActor
+    func testQuickSetSavesOnlyOnTapAndPersistsOnceWithThePostAndOriginalReport() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let state = folder.appending(path: "state.json")
+        let store = FitnessStore(stateURL: state)
+        let draft = try XCTUnwrap(store.openWorkout(TrainingSession(name: "腿日"), withinPlan: false))
+        let file = folder.appending(path: "test.mov")
+        try Data([1]).write(to: file)
+        XCTAssertTrue(store.saveClip(file: file, station: GymStation.rack.rawValue, workoutID: draft.id))
+        let id = try XCTUnwrap(store.clips.first?.id)
+        let review = twoRepetitions()
+        XCTAssertTrue(store.saveReview(review, for: id))
+        XCTAssertNil(store.quickSetContext(for: try XCTUnwrap(store.videoReportItem(for: id))))
+        let log = try XCTUnwrap(store.finishWorkout(draft.id))
+        XCTAssertTrue(store.addPost(text: "腿日", workout: log))
+        let item = try XCTUnwrap(store.videoReportItem(for: id))
+        let context = try XCTUnwrap(store.quickSetContext(for: item))
+        XCTAssertTrue(store.data.logs[0].sets.isEmpty)
+        XCTAssertNil(store.clips.first?.confirmedRepetitions)
+        XCTAssertTrue(store.saveQuickSet(item.clip, expecting: context))
+        XCTAssertFalse(store.saveQuickSet(item.clip, expecting: context))
+        let reopened = FitnessStore(stateURL: state)
+        let result = try XCTUnwrap(reopened.videoReportItem(for: id))
+        XCTAssertEqual(result.clip.confirmedRepetitions, 2)
+        XCTAssertEqual(result.currentReview, review)
+        XCTAssertEqual(result.accounting, .recorded(reps: 2))
+        XCTAssertNil(reopened.quickSetContext(for: result))
+        let sets = reopened.data.logs[0].sets
+        XCTAssertEqual(sets.count, 1)
+        let set = try XCTUnwrap(sets.first)
+        XCTAssertEqual(set.exercise, "杠铃背蹲")
+        XCTAssertNil(set.kilograms)
+        XCTAssertEqual(set.videoClipID, id)
+        XCTAssertEqual(reopened.data.posts.first?.workout?.sets, sets)
+        XCTAssertTrue(reopened.correctSet(set, in: log.id, amount: 2, kilograms: 40))
+        XCTAssertEqual(reopened.data.logs[0].sets.first?.kilograms, 40)
+        XCTAssertNotNil(reopened.videoReportItem(for: id)?.replay)
+        XCTAssertFalse(reopened.saveQuickSet(item.clip, expecting: context))
+    }
+
+    @MainActor
+    func testQuickSetDeclinesPartialMissingOrChangedRecordingAndStorageFailure() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let state = folder.appending(path: "state.json")
+        let store = FitnessStore(stateURL: state)
+        let draft = try XCTUnwrap(store.openWorkout(TrainingSession(name: "腿日"), withinPlan: false))
+        let file = folder.appending(path: "test.mov")
+        try Data([1]).write(to: file)
+        XCTAssertTrue(store.saveClip(file: file, station: GymStation.rack.rawValue, workoutID: draft.id))
+        let id = try XCTUnwrap(store.clips.first?.id)
+        _ = try XCTUnwrap(store.finishWorkout(draft.id))
+        XCTAssertTrue(store.saveReview(twoRepetitions(), for: id))
+        let item = try XCTUnwrap(store.videoReportItem(for: id))
+        let context = try XCTUnwrap(store.quickSetContext(for: item))
+        var partial = twoRepetitions()
+        partial.requestedStart = 0.1
+        XCTAssertTrue(store.saveReview(partial, for: id))
+        XCTAssertNil(store.quickSetContext(for: try XCTUnwrap(store.videoReportItem(for: id))))
+        XCTAssertTrue(store.saveReview(twoRepetitions(secondAngle: 83), for: id))
+        XCTAssertFalse(store.saveQuickSet(item.clip, expecting: context))
+        let changed = try XCTUnwrap(store.videoReportItem(for: id))
+        XCTAssertNotNil(store.quickSetContext(for: changed))
+        let copy = folder.appending(path: "before.json")
+        // Simulate a failed atomic write in a private test directory.
+        try FileManager.default.moveItem(at: state, to: copy)
+        try FileManager.default.createDirectory(at: state, withIntermediateDirectories: false)
+        try Data([1]).write(to: state.appending(path: "occupied"))
+        XCTAssertFalse(store.saveQuickSet(changed.clip, expecting: context))
+        XCTAssertNotNil(store.storageError)
+        XCTAssertNil(store.clips.first?.confirmedRepetitions)
+        XCTAssertTrue(store.data.logs[0].sets.isEmpty)
+        try FileManager.default.removeItem(at: state)
+        try FileManager.default.moveItem(at: copy, to: state)
+        try FileManager.default.removeItem(at: store.clipURL(item.clip))
+        XCTAssertFalse(store.saveQuickSet(changed.clip, expecting: context))
+        XCTAssertNil(store.clips.first?.confirmedRepetitions)
+        XCTAssertTrue(store.data.logs[0].sets.isEmpty)
+    }
+
+    @MainActor
+    func testQuickSetCannotDuplicateOrOverwriteAnExistingManualSet() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let state = folder.appending(path: "state.json")
+        let store = FitnessStore(stateURL: state)
+        let draft = try XCTUnwrap(store.openWorkout(TrainingSession(name: "腿日"), withinPlan: false))
+        let file = folder.appending(path: "test.mov")
+        try Data([1]).write(to: file)
+        XCTAssertTrue(store.saveClip(file: file, station: GymStation.rack.rawValue, workoutID: draft.id))
+        let id = try XCTUnwrap(store.clips.first?.id)
+        XCTAssertTrue(store.saveReview(twoRepetitions(), for: id))
+        let other = SetRecord(exercise: "杠铃背蹲", reps: 8, kilograms: 40)
+        XCTAssertTrue(store.addSet(other, to: draft.id, exerciseIndex: 0))
+        _ = try XCTUnwrap(store.finishWorkout(draft.id))
+        let item = try XCTUnwrap(store.videoReportItem(for: id))
+        XCTAssertEqual(item.suggestedCount, 2)
+        XCTAssertNil(store.quickSetContext(for: item))
+        let context = try XCTUnwrap(store.videoSetContext(for: id))
+        XCTAssertFalse(store.saveQuickSet(item.clip, expecting: context))
+        XCTAssertEqual(store.data.logs[0].sets, [other])
+        XCTAssertNil(store.clips.first?.confirmedRepetitions)
+    }
+
+    @MainActor
     func testOlderAutomaticCountIsEasyToFindAndRequiresTwoExplicitDecisions() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

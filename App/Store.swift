@@ -327,8 +327,10 @@ final class FitnessStore: ObservableObject {
         return updateSavedWorkout(log, at: index)
     }
 
-    private func updateSavedWorkout(_ log: WorkoutLog, at index: Int) -> Bool {
+    private func updateSavedWorkout(_ log: WorkoutLog, at index: Int,
+                                    verifying: (clipIndex: Int, count: Int)? = nil) -> Bool {
         return mutate { model in
+            if let verifying { model.clips?[verifying.clipIndex].confirmedRepetitions = verifying.count }
             model.logs[index] = log
             for i in model.posts.indices where model.posts[i].workout?.id == log.id {
                 model.posts[i].workout = log
@@ -868,6 +870,35 @@ final class FitnessStore: ObservableObject {
         // they belong to another workout. Pending phone saves are live too.
         let libraryIDs = Set(clips.map(\.id)).union((data.pendingPhoneClips ?? []).map(\.id)).union(busyPhoneClips)
         return VideoSetContext(clip: clip, sets: sets, libraryIDs: libraryIDs)
+    }
+
+    // Only a reviewed full phone recording in a finished workout may skip
+    // the separate count and set editors. Keep ambiguous links in the editor.
+    func quickSetContext(for item: WorkoutVideoReport.Item) -> VideoSetContext? {
+        let clip = item.clip
+        guard clip.source == .phone, item.suggestedCount != nil,
+              let review = item.currentReview, review.validCycles,
+              review.start >= 0, review.end.isFinite, (review.requestedStart ?? 0) == 0,
+              review.visibleSamples <= review.samples, review.visibleSamples >= review.completions.count,
+              let workout = clip.workoutID, data.workoutDraft?.id != workout,
+              data.logs.contains(where: { $0.id == workout }),
+              let context = videoSetContext(for: clip.id), context.workoutID == workout,
+              context.linked == nil, !context.hasReplacementChoice else { return nil }
+        return context
+    }
+
+    // One explicit tap, one atomic write. Even a stale button must not
+    // save after a reanalysis, a manual edit, removal or a previous tap.
+    func saveQuickSet(_ snapshot: TrainingClip, expecting context: VideoSetContext) -> Bool {
+        guard let item = videoReportItem(for: snapshot.id), item.clip == snapshot,
+              let count = item.suggestedCount, quickSetContext(for: item) == context,
+              let clipIndex = clips.firstIndex(of: snapshot),
+              clips.lazy.filter({ $0.id == snapshot.id }).count == 1,
+              FileManager.default.isReadableFile(atPath: clipURL(snapshot).path),
+              let index = data.logs.firstIndex(where: { $0.id == context.workoutID }) else { return false }
+        var log = data.logs[index]
+        log.sets.append(SetRecord(exercise: context.exercise, reps: count, kilograms: nil, videoClipID: snapshot.id))
+        return updateSavedWorkout(log, at: index, verifying: (clipIndex, count))
     }
 
     func saveVideoSet(for id: UUID, count: Int, replacing previous: SetRecord?, kilograms: Double?,
