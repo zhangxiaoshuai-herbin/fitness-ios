@@ -125,6 +125,10 @@ public class OfflineTrainingTest {
     }
 
     void extraReview(String file, String movement, String tag) throws Exception {
+        extraReview(file, movement, tag, false);
+    }
+
+    void extraReview(String file, String movement, String tag, boolean keepOpen) throws Exception {
         js("FitnessWorkout.start('自由训练','" + movement + "')");
         waitFor("document.querySelector('#workout-camera')", 12);
         loadMovie(file);
@@ -238,7 +242,7 @@ public class OfflineTrainingTest {
             }
         }
         assertEquals("0",js("JSON.parse(localStorage.getItem(storageKey)).logs[0].sets"));
-        js("document.querySelector('dialog[open]').close()");
+        if (!keepOpen) js("document.querySelector('dialog[open]').close()");
     }
 
     @Test public void scopedOrigin() {
@@ -866,16 +870,19 @@ public class OfflineTrainingTest {
             +"data.prepared.h!==data.image.height || !data.stamp || "
             +"data.prepared.poses.some(p=>p.slice(0,11).some(Boolean)))badPair=true;}"
             +"super.postMessage(data,...args)}}");
-        extraReview("squat-recorded","徒手深蹲","prepared");
+        extraReview("squat-recorded","徒手深蹲","prepared",true);
         android.util.Log.i("TestRunner","Ordered prepared samples "+js("[preparedCount,badPair,released]"));
         assertEquals("true",js("preparedCount>0 && !badPair && released===2"));
         // A half-second difference on this recording changes by a full
         // sampling interval when the opening is shifted. Show spacing only.
         js("window.spacing=document.querySelector('.clip-count .coach-found').textContent");
         assertEquals("true",js("spacing.includes('回位一次') && spacing.includes('含中间休息')"));
-        tap("#count-save");
-        waitFor("!document.querySelector('dialog[open]') && "
-            +"document.querySelector('.motion-summary .coach-found')?.textContent===spacing",20);
+        assertEquals("true", js("!!document.querySelector('dialog[open] #count-save')?.getClientRects().length"));
+        tap("dialog[open] #count-save");
+        waitFor("!document.querySelector('dialog[open]')",20);
+        assertEquals("true", js("((log)=>log.sets===1 && log.entries[0].amount===3 && "
+            +"log.entries[0].motionReview.cycles.length===3)(JSON.parse(localStorage.getItem(storageKey)).logs[0])"));
+        waitFor("document.querySelector('.motion-summary .coach-found')?.textContent===spacing",20);
         tap(".compare-open");
         waitFor("document.querySelector('.rep-compare')?.dataset.state==='ready'",25);
         String note="document.querySelector('.compare-note').textContent";
