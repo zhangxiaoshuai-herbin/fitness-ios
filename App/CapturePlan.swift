@@ -48,7 +48,7 @@ extension TrainingClip {
 
 enum PhoneFraming {
     static func ready(station: GymStation?, level: Bool, outlineReady: Bool, confirmed: Bool) -> Bool {
-        level && confirmed && (station == nil || outlineReady)
+        level && (station == nil || station == .airSquat ? confirmed : outlineReady)
     }
 
     /// Corner guides for full-body framing. These are not equipment edges to detect.

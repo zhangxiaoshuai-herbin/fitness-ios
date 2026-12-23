@@ -27,6 +27,41 @@ final class OutlineFitTests: XCTestCase {
         }
     }
 
+    func testDetectsAllGuidesAndRejectsAmbiguity() {
+        for station in GymStation.allCases where station != .airSquat {
+            let found = recognize(silhouette(station.outline))
+            XCTAssertEqual(found.station, station, station.rawValue)
+        }
+        XCTAssertNil(recognize(silhouette([])).station)
+        let both = recognize(silhouette(GymStation.bench.outline + GymStation.rack.outline))
+        XCTAssertTrue(both.ambiguous)
+        XCTAssertNil(both.station)
+    }
+
+    private func recognize(_ pixels: [UInt8]) -> EquipmentMatch {
+        pixels.withUnsafeBufferPointer {
+            EquipmentMatch.detect(expected: .rack, luma: $0, width: width, height: height, stride: rowBytes)
+        }
+    }
+
+    func testRepeatSetReusesOnlyAfterFreshMatchingPreview() {
+        var hold = EquipmentHold()
+        let rack = recognize(silhouette(GymStation.rack.outline))
+        func frame(_ match: EquipmentMatch, _ time: Double, _ resumed: Bool = false) -> Bool {
+            hold.check(match, for: .rack, width: width, height: height, now: time, resumed: resumed)
+        }
+        XCTAssertFalse(frame(rack, 1))
+        XCTAssertFalse(frame(rack, 1.3))
+        XCTAssertTrue(frame(rack, 1.6))
+        XCTAssertTrue(frame(rack, 46, true))
+        XCTAssertFalse(frame(recognize(silhouette(GymStation.bench.outline)), 70, true))
+        XCTAssertFalse(frame(rack, 71))
+        XCTAssertFalse(frame(rack, 71.3))
+        XCTAssertTrue(frame(rack, 71.6))
+        XCTAssertFalse(frame(rack, 380, true))
+        XCTAssertFalse(frame(recognize(silhouette(GymStation.rack.outline, xOffset: 22)), 380.4))
+    }
+
     func testAlignedRackPassesButBlankWrongOrDisplacedEquipmentDoesNot() {
         let rack = GymStation.rack.outline
         let aligned = silhouette(rack)

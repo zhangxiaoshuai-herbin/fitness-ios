@@ -21,6 +21,14 @@ enum GymStation: String, CaseIterable, Identifiable {
         case .pushup: "用低机位从侧面拍。把训练垫的边缘对齐虚线，确认头、双手和双脚完整入画，同侧肩、肘、手腕在下放和撑起时都可见。"
         }
     }
+    var equipmentName: String {
+        switch self {
+        case .pushup: return "训练垫"
+        case .cable: return "高位下拉机"
+        default: return rawValue
+        }
+    }
+
     var outline: [[CGPoint]] {
         func line(_ points: [(Double, Double)]) -> [CGPoint] { points.map { CGPoint(x: $0.0, y: $0.1) } }
         switch self {

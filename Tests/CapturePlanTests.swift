@@ -102,7 +102,7 @@ final class CapturePlanTests: XCTestCase {
         }
     }
 
-    func testPhoneFramingRequiresLevelAndConfirmationAndOnlyTemplatesNeedAnOutline() {
+    func testOnlyFreeFramingNeedsConfirmationAndEquipmentRequiresALiveMatch() {
         for level in [false, true] {
             for confirmed in [false, true] {
                 for aligned in [false, true] {
@@ -110,7 +110,7 @@ final class CapturePlanTests: XCTestCase {
                                                       confirmed: confirmed), level && confirmed)
                     for station in GymStation.allCases {
                         XCTAssertEqual(PhoneFraming.ready(station: station, level: level, outlineReady: aligned,
-                                                          confirmed: confirmed), level && confirmed && aligned,
+                                                          confirmed: confirmed), level && (station == .airSquat ? confirmed : aligned),
                                        station.rawValue)
                     }
                 }

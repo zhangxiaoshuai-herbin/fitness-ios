@@ -126,7 +126,7 @@ struct PhoneCaptureView: View {
                             }
                         }
                         context.stroke(path, with: .color(.black.opacity(0.7)), style: StrokeStyle(lineWidth: 4, dash: [8,5]))
-                        context.stroke(path, with: .color(Ink.accent), style: StrokeStyle(lineWidth: 2, dash: [8,5]))
+                        context.stroke(path, with: .color(station == nil || aligned || busy ? Ink.accent : .orange), style: StrokeStyle(lineWidth: 2, dash: [8,5]))
                     }.allowsHitTesting(false)
                     .opacity(camera.state == .saving ? 0 : 1)
                     if camera.state == .saving {
@@ -146,10 +146,10 @@ struct PhoneCaptureView: View {
                     Label(camera.level ? "手机已摆正" : "请竖放手机，调平左右和前后倾角",
                           systemImage: camera.level ? "checkmark.circle" : "level")
                     if let station {
-                        Text(camera.outlineReady ? "主要轮廓已对齐" : camera.framingHint ?? "轮廓覆盖 \(camera.fitPercent)% · 让\(station == .pushup ? "训练垫" : "器械")边缘贴合虚线")
+                        Text(camera.outlineReady ? "\(station.equipmentName)已对齐" : camera.framingHint ?? "轮廓覆盖 \(camera.fitPercent)% · 让\(station == .pushup ? "训练垫" : "器械")边缘贴合虚线")
                             .font(.subheadline).foregroundStyle(camera.outlineReady ? Ink.accent : Ink.muted)
-                        Toggle("\(station == .pushup ? "训练垫" : "器械")已与虚线重合，训练者已完整入画", isOn: $confirmed)
-                            .disabled(!aligned)
+                        Text("开录前留意手脚是否全程入画。机位不变，下一组自动沿用。")
+                            .font(.footnote).foregroundStyle(Ink.muted)
                     } else {
                         Toggle("已确认整个动作都在画面内", isOn: $confirmed).disabled(!aligned)
                     }
@@ -165,7 +165,7 @@ struct PhoneCaptureView: View {
                         } save: { file in
                             await finishRecording(file) { camera.stopForSelection(from: generation) }
                         }
-                    }.buttonStyle(ActionButton()).disabled(!confirmed || !aligned || camera.state != .ready)
+                    }.buttonStyle(ActionButton()).disabled(!PhoneFraming.ready(station: station, level: camera.level, outlineReady: camera.outlineReady, confirmed: confirmed) || camera.state != .ready)
                     Text("每段最多 3 分钟，静音录像保存在本机。")
                         .font(.footnote).foregroundStyle(Ink.muted)
                 }

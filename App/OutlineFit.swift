@@ -1,6 +1,8 @@
 import Foundation
 
 struct OutlineFit {
+    // Edge offsets, not images. Require a fresh, unique fit even on a repeat set.
+    var offsets: [Int] = []
     let matched: Int
     let total: Int
     let coverage: Double
@@ -56,6 +58,7 @@ struct OutlineFit {
             let py = min(height-1, max(0, Int(y.rounded())))
             return Double(luma[py*stride + px])
         }
+        var offsets: [Int] = []
         var scores: [Double] = []
         for line in lines {
             for (a,b) in zip(line, line.dropFirst()) {
@@ -63,7 +66,7 @@ struct OutlineFit {
                 let length = hypot(dx,dy)
                 guard length >= thickness*5 else { continue }
                 let tx = dx/length, ty = dy/length, nx = -ty, ny = tx
-                var best = 0
+                var best = 0, bestOffset = 0
                 for offset in -5...5 {
                     var hits = 0
                     let shift = Double(offset)*tolerance/5
@@ -74,12 +77,66 @@ struct OutlineFit {
                         let along = abs(sample(x+tx*thickness,y+ty*thickness)-sample(x-tx*thickness,y-ty*thickness))
                         if normal >= 17 && normal >= along*1.25 { hits += 1 }
                     }
-                    best = max(best,hits)
+                    if hits > best || (hits == best && abs(offset) < abs(bestOffset)) {
+                        best = hits
+                        bestOffset = offset
+                    }
                 }
+                offsets.append(best >= 11 ? bestOffset : 99)
                 scores.append(Double(best)/20)
             }
         }
-        return OutlineFit(matched: scores.filter { $0 >= 0.55 }.count, total: scores.count,
+        return OutlineFit(offsets: offsets, matched: scores.filter { $0 >= 0.55 }.count, total: scores.count,
                           coverage: scores.isEmpty ? 0 : scores.reduce(0,+)/Double(scores.count))
+    }
+}
+
+struct EquipmentMatch {
+    let station: GymStation?
+    let expected: OutlineFit
+    let ambiguous: Bool
+
+    static func detect(expected: GymStation, luma: UnsafeBufferPointer<UInt8>,
+                       width: Int, height: Int, stride: Int) -> Self {
+        var target = OutlineFit(matched: 0, total: 0, coverage: 0)
+        var candidates: [GymStation] = []
+        for guide in GymStation.allCases where guide != .airSquat {
+            let fit = OutlineFit.measure(lines: guide.outline, luma: luma, width: width, height: height, stride: stride)
+            if guide == expected { target = fit }
+            if fit.accepted { candidates.append(guide) }
+        }
+        return Self(station: candidates.count == 1 ? candidates.first : nil,
+                    expected: target, ambiguous: candidates.count > 1)
+    }
+}
+
+// One per camera view. A repeat set may skip the initial hold, never the live
+// measurement. Reusing a fixed baseline also prevents accumulated slow drift.
+struct EquipmentHold {
+    private var station: GymStation?
+    private var width = 0, height = 0, frames = 0
+    private var offsets: [Int] = []
+    private var last = -1.0
+    mutating func check(_ match: EquipmentMatch, for guide: GymStation, width w: Int,
+                        height h: Int, now: Double, resumed: Bool = false) -> Bool {
+        guard now.isFinite, match.station == guide, match.expected.accepted else {
+            self = Self()
+            return false
+        }
+        let current = match.expected.offsets
+        let continuous = station == guide && width == w && height == h && now >= last &&
+            now - last <= (resumed && frames == 3 ? 300 : 0.65) &&
+            offsets.count == current.count && !current.isEmpty &&
+            zip(offsets, current).allSatisfy { abs($0.0 - $0.1) <= 2 }
+        if !continuous || (resumed && frames < 3) {
+            station = guide
+            width = w
+            height = h
+            offsets = current
+            frames = 0
+        }
+        frames = min(frames + 1, 3)
+        last = now
+        return frames == 3
     }
 }

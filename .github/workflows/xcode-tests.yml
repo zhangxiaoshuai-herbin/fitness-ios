@@ -165,6 +165,9 @@ jobs:
             scope=(
               -only-testing:FitnessTests/ExternalRecordingTests
               -only-testing:FitnessTests/OutlineFitTests
+              -only-testing:FitnessTests/CapturePlanTests
+              -only-testing:FitnessTests/CameraLifecycleTests
+              -only-testing:FitnessTests/CameraRecordingGateTests
               -only-testing:FitnessUITests/TrainingFlowTests/testBreakfastDiaryCanBeSavedReopenedAndRemoved
             )
           fi

@@ -75,7 +75,7 @@ final class CameraSessionDriver: NSObject, @unchecked Sendable, AVCaptureFileOut
 
     func select(_ station: GymStation?,
                 report: @escaping @MainActor @Sendable (_ ready: Bool, _ percent: Int, _ adjustment: String?, _ sampledAt: Double) -> Void) {
-        guard let station else { sampler.pause(); return }
+        guard let station else { sampler.pause(clearGuide: true); return }
         sampler.select(station, report: report)
     }
 
@@ -193,7 +193,7 @@ private final class AlignmentSampler: NSObject, @unchecked Sendable, AVCaptureVi
     let queue = DispatchQueue(label: "fitness.camera.alignment")
     private var station: GymStation = .rack
     private var previousSample = -1.0
-    private var alignedSamples = 0
+    private var hold = EquipmentHold()
     private var report: (@MainActor @Sendable (Bool, Int, String?, Double) -> Void)?
     private lazy var photoContext = CIContext(options: [.cacheIntermediates: false])
     private var photo: (id: UUID, after: CMTime, finish: @MainActor @Sendable (CGImage?) -> Void)?
@@ -233,10 +233,10 @@ private final class AlignmentSampler: NSObject, @unchecked Sendable, AVCaptureVi
 
     func select(_ station: GymStation, report: @escaping @MainActor @Sendable (Bool, Int, String?, Double) -> Void) {
         queue.async { [self] in
+            if self.station != station { hold = EquipmentHold() }
             self.station = station
             self.report = report
             previousSample = -1
-            alignedSamples = 0
         }
     }
 
@@ -265,8 +265,11 @@ private final class AlignmentSampler: NSObject, @unchecked Sendable, AVCaptureVi
         queue.async { [self] in voice = nil; tracker = nil }
     }
 
-    func pause() {
-        queue.async { [self] in report = nil; voice = nil; tracker = nil }
+    func pause(clearGuide: Bool = false) {
+        queue.async { [self] in
+            if clearGuide { hold = EquipmentHold() }
+            report = nil; voice = nil; tracker = nil
+        }
     }
 
     private func observe(_ sample: CMSampleBuffer, at time: Double, recording: VoiceRecording) {
@@ -301,7 +304,8 @@ private final class AlignmentSampler: NSObject, @unchecked Sendable, AVCaptureVi
         guard let report, time.isFinite, time - previousSample >= 0.25 || time < previousSample,
               let buffer = CMSampleBufferGetImageBuffer(sampleBuffer),
               CVPixelBufferGetPlaneCount(buffer) >= 1 else { return }
-        if time - previousSample > 0.65 || time < previousSample { alignedSamples = 0 }
+        let resumed = previousSample < 0
+        if !resumed && (time - previousSample > 0.65 || time < previousSample) { hold = EquipmentHold() }
         previousSample = time
         guard CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return }
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
@@ -309,13 +313,19 @@ private final class AlignmentSampler: NSObject, @unchecked Sendable, AVCaptureVi
         let height = CVPixelBufferGetHeightOfPlane(buffer, 0)
         let stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
         let luma = UnsafeBufferPointer(start: address.assumingMemoryBound(to: UInt8.self), count: height * stride)
-        let score = OutlineFit.measure(lines: station.outline, luma: luma,
-                                       width: CVPixelBufferGetWidthOfPlane(buffer, 0), height: height, stride: stride)
-        alignedSamples = score.accepted ? min(alignedSamples + 1, 3) : 0
-        let ready = alignedSamples == 3
-        let percent = Int((score.coverage * 100).rounded())
-        let adjustment = score.adjustment(lines: station.outline, luma: luma,
-            width: CVPixelBufferGetWidthOfPlane(buffer, 0), height: height, stride: stride)
+        let width = CVPixelBufferGetWidthOfPlane(buffer, 0)
+        let match = EquipmentMatch.detect(expected: station, luma: luma, width: width, height: height, stride: stride)
+        let ready = hold.check(match, for: station, width: width, height: height, now: sampledAt, resumed: resumed)
+        let percent = Int((match.expected.coverage * 100).rounded())
+        let adjustment: String?
+        if match.ambiguous {
+            adjustment = "画面里有多种轮廓，请只对准要用的器械。"
+        } else if let other = match.station, other != station {
+            adjustment = "画面更像\(other.equipmentName)，请对准\(station.equipmentName)。"
+        } else {
+            adjustment = match.expected.adjustment(lines: station.outline, luma: luma,
+                width: width, height: height, stride: stride)
+        }
         DispatchQueue.main.async { report(ready, percent, adjustment, sampledAt) }
     }
 }
