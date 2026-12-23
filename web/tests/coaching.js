@@ -3,7 +3,8 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const {runInNewContext}=require('node:vm');
-const coach=runInNewContext(readFileSync(require.resolve('../dist/clip-count.js'),'utf8')+';ClipCount');
+const read=name=>readFileSync(require.resolve('../dist/'+name+'.js'),'utf8');
+const coach=runInNewContext(read('rep-compare')+'\n'+read('clip-count')+';ClipCount');
 const moment=(number,name,issue)=>({number,name,info:{issue}});
 test('highlight the first and last clip, prefer the latest issue for each movement',()=>{
   const a=moment(1,'杠铃背蹲','hipsFirst'),b=moment(3,'杠铃背蹲','hipsFirst');
@@ -51,4 +52,24 @@ test('ignore impossible timestamps and cross-movement flags, keep older reviews 
   for(const name of ['杠铃卧推','传统硬拉','杠铃俯身划船','高位下拉','坐姿哑铃推举']){
     assert.ok(coach.check(name));assert.equal(coach.supports(name),false);
   }
+});
+
+test('a sampling shift must not turn an uncertain duration into a correction',()=>{
+  const make=(start,end)=>({start,end,bottom:start+500,angle:80});
+  for(const end of [4566,4691]){
+    const cycles=[make(2566,end),make(5941,7691),make(9066,10691)];
+    const before=structuredClone(cycles);
+    const r=coach.feedback({movement:'徒手深蹲',cycles});
+    assert.match(r.what,/平均每隔约 3(\.1)? 秒回位一次，含中间休息/);
+    assert.doesNotMatch(r.what,/慢了|接近/);
+    assert.equal(r.at,cycles[2].bottom);
+    assert.equal(r.issue,undefined);
+    assert.deepEqual(cycles,before);
+  }
+  const c=[make(0,1500),make(4500,6500)];
+  assert.match(coach.feedback({movement:'俯卧撑',cycles:c}).what,/两次回位相隔约 5 秒/);
+  c[1].end=7200;
+  assert.match(coach.feedback({movement:'俯卧撑',cycles:c}).what,/第 2 次比第 1 次慢了约 1.2 秒/);
+  c[1].angle=100;
+  assert.match(coach.feedback({movement:'俯卧撑',cycles:c}).what,/屈肘少/);
 });

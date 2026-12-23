@@ -54,16 +54,22 @@ const ClipCount=(()=>{
         return {i,at:r.at,issue:r.issue,finding,what:rep+finding,tip:cue};
       }
     }
-    const angles=c.map(r=>r.angle), min=Math.min(...angles),max=Math.max(...angles);
-    if(max-min>=15){
-      const i=angles.indexOf(max),j=angles.indexOf(min);
-      return {i,at:c[i].bottom,what:'第 '+(i+1)+' 次比第 '+(j+1)+' 次'+(push?'屈肘':'屈膝')+'少，画面里相差约 '+(max-min)+'°。',
+    const {kind,i,j,gap}=RepCompare.contrast(c);
+    if(kind==='angle'){
+      return {i,at:c[i].bottom,what:'第 '+(i+1)+' 次比第 '+(j+1)+' 次'+(push?'屈肘':'屈膝')+'少，画面里相差约 '+gap+'°。',
         tip:push?'保持身体成一条线，每次让胸口下放到相近的高度。':'脚掌踩稳，在能控制的范围里，每次蹲到相近的高度。'};
     }
-    const times=c.map(r=>r.end-r.start), fast=Math.min(...times),slow=Math.max(...times);
-    if(slow-fast>=Math.max(450,fast*.25)){
-      const i=times.indexOf(slow);
-      return {i,at:c[i].bottom,what:'第 '+(i+1)+' 次比第 '+(times.indexOf(fast)+1)+' 次慢了 '+((slow-fast)/1000).toFixed(1)+' 秒。刻意停顿可以保留。',tip:cue};
+    if(kind==='duration'){
+      return {i,at:c[i].bottom,what:'第 '+(i+1)+' 次比第 '+(j+1)+' 次慢了约 '+(gap/1000).toFixed(1)+' 秒。刻意停顿可以保留。',tip:cue};
+    }
+    if(kind==='uncertain' && c.length>=2){
+      // End-to-end spacing includes rest between reps. Never describe it
+      // as the duration of a repetition or use it to diagnose a fault.
+      const mean=(c.at(-1).end-c[0].end)/(c.length-1);
+      const text=c.length===2?'两次回位相隔约 ':'平均每隔约 ';
+      const interval=(mean/1000).toFixed(1).replace(/\.0$/,'');
+      const what=text+interval+(c.length===2?' 秒':' 秒回位一次')+'，含中间休息。';
+      return {i,at:c[i].bottom,what,tip:cue};
     }
     return {i:c.length-1,at:c.at(-1).bottom,
       what:c.length===1?'只录到一次完整动作，还不能比较前后变化。':'这组'+(push?'屈肘':'屈膝')+'幅度和节奏都比较接近。',tip:cue};

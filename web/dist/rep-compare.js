@@ -4,12 +4,34 @@
 // Phase is piecewise linear, with each repetition's own low point at 50%.
 const RepCompare=(()=>{
   const duration=c=>c.end-c.start;
+  // Measurements are sampled at 8 Hz. Allow a one-sample change in
+  // each duration before treating their difference as coaching evidence.
+  // This is a display guard, not an estimate of pose model accuracy.
+  function tempo(cycles){
+    const times=cycles.map(duration),fast=Math.min(...times),slow=Math.max(...times);
+    const sample=125,delta=slow-fast;
+    const threshold=t=>Math.max(450,.25*t);
+    const clear=delta-2*sample>=threshold(fast+sample);
+    const close=delta+2*sample<threshold(fast-sample);
+    return {kind:clear?'clear':close?'close':'uncertain',delta,
+      slow:times.indexOf(slow),fast:times.indexOf(fast)};
+  }
+  function contrast(cycles){
+    const angles=cycles.map(c=>c.angle),min=Math.min(...angles),max=Math.max(...angles);
+    if(max-min>=15)return {kind:'angle',i:angles.indexOf(max),j:angles.indexOf(min),gap:max-min};
+    const t=tempo(cycles);
+    if(t.kind==='clear')return {kind:'duration',i:t.slow,j:t.fast,gap:t.delta};
+    return {kind:t.kind,i:cycles.length-1,j:0};
+  }
   function pair(cycles){
-    for(const [value,min] of [[c=>c.angle,15],[duration,450]]){
-      const values=cycles.map(value),low=Math.min(...values),high=Math.max(...values);
-      if(high-low>=min)return [values.indexOf(low),values.indexOf(high)].sort((a,b)=>a-b);
-    }
-    return [0,cycles.length-1];
+    const {i,j}=contrast(cycles);
+    return [i,j].sort((a,b)=>a-b);
+  }
+  function timingNote(chosen,picked){
+    const t=tempo(chosen);
+    if(t.kind==='clear')return '第 '+(picked[t.slow]+1)+' 次慢了约 '+(t.delta/1000).toFixed(1)+' 秒';
+    if(t.kind==='close')return '两次用时接近';
+    return '两次全程约 '+chosen.map(c=>(duration(c)/1000).toFixed(1)).join(' 秒和 ')+' 秒';
   }
   function at(c,phase){
     const [a,b]=phase<=50?[c.start,c.bottom]:[c.bottom,c.end];
@@ -151,9 +173,7 @@ const RepCompare=(()=>{
             s.picture.replaceChildren(image);
             s.stats.textContent=stamp+' · '+(phase===50?joint+'角约 '+c.angle+'°':'全程 '+(duration(c)/1000).toFixed(1)+' 秒');
           });
-          const delta=Math.abs(duration(chosen[0])-duration(chosen[1]));
-          const slow=duration(chosen[0])>duration(chosen[1])?0:1;
-          note.textContent=label(phase,movement)+' · '+(delta<100?'两次用时相近':'第 '+(picked[slow]+1)+' 次慢了 '+(delta/1000).toFixed(1)+' 秒');
+          note.textContent=label(phase,movement)+' · '+timingNote(chosen,picked);
           root.dataset.state='ready';
           break;
         }
@@ -181,5 +201,5 @@ const RepCompare=(()=>{
       for(const el of root.querySelectorAll('input,button,select'))el.disabled=true;
     });
   }
-  return {open,pair,at};
+  return {open,pair,at,contrast,timingNote};
 })();

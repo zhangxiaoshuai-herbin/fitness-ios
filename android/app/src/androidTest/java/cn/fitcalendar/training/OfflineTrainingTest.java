@@ -869,6 +869,20 @@ public class OfflineTrainingTest {
         extraReview("squat-recorded","徒手深蹲","prepared");
         android.util.Log.i("TestRunner","Ordered prepared samples "+js("[preparedCount,badPair,released]"));
         assertEquals("true",js("preparedCount>0 && !badPair && released===2"));
+        // A half-second difference on this recording changes by a full
+        // sampling interval when the opening is shifted. Show spacing only.
+        js("window.spacing=document.querySelector('.clip-count .coach-found').textContent");
+        assertEquals("true",js("spacing.includes('回位一次') && spacing.includes('含中间休息')"));
+        tap("#count-save");
+        waitFor("!document.querySelector('dialog[open]') && "
+            +"document.querySelector('.motion-summary .coach-found')?.textContent===spacing",20);
+        tap(".compare-open");
+        waitFor("document.querySelector('.rep-compare')?.dataset.state==='ready'",25);
+        String note="document.querySelector('.compare-note').textContent";
+        assertEquals("true",js("Array.from(document.querySelectorAll('.compare-card select'),"
+            +"el=>el.selectedIndex).join(',')==='0,2' && document.querySelectorAll('.compare-card canvas').length===2"));
+        assertEquals("true",js(note+".includes('全程约') && !"+note+".includes('慢了')"));
+        android.util.Log.i("TestRunner","Rep spacing and comparison "+js("[spacing,"+note+"]"));
     }
     @Test public void displacedOpeningReplay() throws Exception {
         checkTrialVersion(false);
