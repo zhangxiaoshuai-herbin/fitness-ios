@@ -95,6 +95,35 @@ def run(browser,origin):
     print('PASS capture, verified direct analysis, report, explicit adoption and reload')
 
 
+def displaced(browser,origin):
+    page,errors=start_locked(browser,origin)
+    q=page.locator
+    from recording_subject import ROWS
+    page.evaluate('''()=>{
+      const save=FitnessClips.save;
+      // Move just the old opening box to the far side of the screen.
+      FitnessClips.save=(blob,owner,label,ext,imported,hint)=>
+        save(blob,owner,label,ext,imported,{...hint,subjectHint:{...hint.subjectHint,x:.01}});
+    }''')
+    q('#camera-confirm').check()
+    q('#camera-record').click()
+    q('#camera-stop').wait_for()
+    page.wait_for_timeout(2100)
+    q('#camera-stop').click()
+    expect(q('#camera-saved')).to_contain_text('已保存到本次训练')
+    q('#camera-back').click()
+    expect(q('#workout-video-only')).to_have_text('完成训练并分析')
+    assert page.evaluate('FitnessCamera.videoFor(FitnessWorkout.id()).verified')
+    rows=page.evaluate(ROWS)
+    assert 'verified' not in rows[0] and rows[0]['subjectHint']['x']==.01
+    q('#workout-video-only').click()
+    expect(q('#count-confirm')).to_be_disabled(timeout=28000)
+    expect(q('.count-note')).to_contain_text('位置和开录时对不上')
+    assert page.evaluate('JSON.parse(localStorage.getItem(storageKey)).logs[0].sets')==0
+    assert not errors,errors
+    print('PASS displaced opening rejected, not selected, no stored proof or reps')
+
+
 if __name__=='__main__':
     Files.models=model_files()
     with ThreadingHTTPServer(('127.0.0.1',0),partial(Files,directory=str(ROOT/'dist'))) as server:
@@ -104,6 +133,7 @@ if __name__=='__main__':
                 browser=pw.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_CHROMIUM_EXECUTABLE'),
                     args=['--autoplay-policy=no-user-gesture-required','--enable-unsafe-swiftshader'])
                 run(browser,f'http://127.0.0.1:{server.server_port}/')
+                displaced(browser,f'http://127.0.0.1:{server.server_port}/')
                 browser.close()
         finally:
             server.shutdown()
