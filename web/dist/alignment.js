@@ -36,11 +36,11 @@ window.FitnessAlignment = (() => {
     return gray;
   }
 
-  // Require multiple high-contrast pixels near each tap. A blank or severely
-  // blurred view cannot pass just by tapping the illustrated markers.
+  // Require multiple high-contrast pixels near each corner. A blank or severely
+  // blurred view cannot pass just by matching the guide.
   function hasEdge(frame, center) {
     let edgePixels = 0;
-    let nearTap = false;
+    let nearCorner = false;
     let min = 255;
     let max = 0;
     for (let dy = -radius; dy <= radius; dy++) {
@@ -53,11 +53,11 @@ window.FitnessAlignment = (() => {
         const vertical = Math.abs(frame[k + width] - frame[k - width]);
         if (Math.max(horizontal, vertical) >= 20) {
           edgePixels++;
-          if (dx * dx + dy * dy <= 16) nearTap = true;
+          if (dx * dx + dy * dy <= 16) nearCorner = true;
         }
       }
     }
-    return nearTap && edgePixels >= 7 && max - min >= 32;
+    return nearCorner && edgePixels >= 7 && max - min >= 32;
   }
 
   // Compare texture around a fixed machine part, tolerating one thumbnail pixel
@@ -170,13 +170,13 @@ window.FitnessAlignment = (() => {
   }
 
   // Fit the displacement of the anchors as a group. A single misplaced
-  // tap must never tell the lifter to move an otherwise aligned tripod.
-  function correction(anchors,taps){
-    if(!Array.isArray(anchors)||!Array.isArray(taps)||anchors.length!==taps.length||
-       anchors.length<2||!anchors.every(isPoint)||!taps.every(isPoint))return '';
+  // corner must never tell the lifter to move an otherwise aligned tripod.
+  function correction(anchors,observed){
+    if(!Array.isArray(anchors)||!Array.isArray(observed)||anchors.length!==observed.length||
+       anchors.length<2||!anchors.every(isPoint)||!observed.every(isPoint))return '';
     const pixels=pts=>pts.map(p=>({x:p.x*width,y:p.y*height}));
     const center=pts=>pts.reduce((c,p)=>({x:c.x+p.x/pts.length,y:c.y+p.y/pts.length}),{x:0,y:0});
-    const a=pixels(anchors),b=pixels(taps),u=center(a),v=center(b);
+    const a=pixels(anchors),b=pixels(observed),u=center(a),v=center(b);
     if(a.filter((p,i)=>Math.hypot(p.x-b[i].x,p.y-b[i].y)>positionTolerance*.45).length<2)return '';
     const spread=a.reduce((s,p)=>s+(p.x-u.x)**2+(p.y-u.y)**2,0);
     if(spread<100)return '';
@@ -190,35 +190,91 @@ window.FitnessAlignment = (() => {
     return dy>0?'实物偏下，降低三脚架高度，保持手机竖直。':'实物偏上，升高三脚架，保持手机竖直。';
   }
 
-  // Map fixed edges of the template into the current tap triangle. Check
-  // camera roll and shear separately: fitting a skewed triangle is easy,
-  // but that alone must never certify a usable view.
-  function layout(anchors,taps){
-    const px=p=>({x:p.x*width,y:p.y*height});
-    const [a,b,c]=anchors.map(px),[p,q,r]=taps.map(px);
-    const dx=b.x-a.x,dy=b.y-a.y,ex=c.x-a.x,ey=c.y-a.y;
-    const det=dx*ey-dy*ex;
-    const bad={message:'三个点的形状和虚线不符。检查拍摄方向和标记顺序。'};
-    if(Math.abs(det)<100)return bad;
-    const ux=((q.x-p.x)*ey-(r.x-p.x)*dy)/det;
-    const uy=((q.y-p.y)*ey-(r.y-p.y)*dy)/det;
-    const vx=((r.x-p.x)*dx-(q.x-p.x)*ex)/det;
-    const vy=((r.y-p.y)*dx-(q.y-p.y)*ex)/det;
-    if(!(ux>0 && vy>0 && ux*vy>uy*vx))return bad;
-    const roll=Math.atan2(uy-vx,ux+vy)*180/Math.PI;
-    const stretch=Math.hypot(ux-vy,uy+vx);
-    if(stretch>.16)return bad;
-    if(Math.abs(roll)>4.5){
-      return {message:(roll>0?'右':'左')+'侧偏低。把手机调平，让器械底边与虚线平行。'};
+  // Search the camera pixels, never the overlay DOM. A complete match needs
+  // continuous rails AND distinct features away from those long edges.
+  const project = (x,y) => [x*width/400,y*height/300];
+  function transform(dx,dy,scale,angle) {
+    const c=Math.cos(angle)*scale, s=Math.sin(angle)*scale;
+    return (x,y)=>{
+      const a=(x-200)*width/400, b=(y-150)*height/300;
+      return [width/2+dx+c*a-s*b,height/2+dy+s*a+c*b];
+    };
+  }
+  function inspect(frame,guide,map=project) {
+    const missing=guide.rails.findIndex(line=>!followsRail(frame,map,line));
+    if(missing>=0)return {rail:missing};
+    const centers=[];
+    let corners=0;
+    for(const p of guide.anchors){
+      const [x,y]=map(p.x*400,p.y*300);
+      if(x<radius+2 || y<radius+2 || x>width-radius-3 || y>height-radius-3)return {};
+      const center=Math.round(y)*width+Math.round(x);
+      if(!hasEdge(frame,center))return {};
+      if(cornerScore(frame,center))corners++;
+      centers.push(center);
     }
-    return {project(x,y){
-      const h=x*width/400-a.x,k=y*height/300-a.y;
-      return [p.x+h*ux+k*vx,p.y+h*uy+k*vy];
-    }};
+    return corners>=2 ? {guide,centers} : {};
+  }
+
+  // A displaced match is useful for directions only. Never use it to
+  // unlock the record button or to move the target to an incorrect angle.
+  function search(frame,guide) {
+    const offsets=[9,14,20,26];
+    for(const step of offsets){
+      for(const sign of [-1,1]){
+        const n=sign*step;
+        const candidates=[
+          [n,0,1,0],[0,n,1,0],[0,0,1+n/70,0],
+          [0,0,1,n/110]
+        ];
+        for(const [x,y,scale,angle] of candidates){
+          const map=transform(x,y,scale,angle);
+          if(!inspect(frame,guide,map).guide)continue;
+          if(angle)return (angle>0?'右':'左')+'侧偏低，把手机调平。';
+          const found=guide.anchors.map(p=>{
+            const [u,v]=map(400*p.x,300*p.y);
+            return {x:u/width,y:v/height};
+          });
+          const direction=correction(guide.anchors,found);
+          if(direction)return direction;
+        }
+      }
+    }
+    return '';
+  }
+
+  function recognize(frame,expected) {
+    const matches=[];
+    let miss;
+    for(const guide of FitnessEquipment.templates){
+      const hit=inspect(frame,guide);
+      if(hit.guide)matches.push(hit);
+      else if(guide===expected)miss=hit;
+    }
+    if(matches.length>1)return result('ambiguous','画面里有多种器械轮廓，只对准正在使用的这台。');
+    if(matches.length){
+      const hit=matches[0];
+      if(expected && expected!==hit.guide)
+        return result('other','画面更像'+hit.guide.name+'，请对准'+expected.name+'。');
+      return hit;
+    }
+    if(expected){
+      const direction=search(frame,expected);
+      if(direction)return result('position',direction);
+      if(miss?.rail!=null){
+        return {...result('outline',expected.rails[miss.rail][0]+'没对上。移开遮挡，让实物贴着橙色虚线。'),rail:miss.rail};
+      }
+      return result('edges','让'+expected.name+'的边角都入镜，避开遮挡和逆光。');
+    }
+    for(const guide of FitnessEquipment.templates){
+      const direction=search(frame,guide);
+      if(direction)return {...result('position',guide.name+' · '+direction),suggestion:guide.id};
+    }
+    return result('search','把整台器械放进画面，或选器械查看取景虚线。');
   }
 
   // Seek a coherent light-to-dark (or dark-to-light) boundary, not merely
-  // three corners. Ignore the ends near the taps. A few holes in a rack
+  // three corners. Ignore the ends near corners. A few holes in a rack
   // are normal, but a large gap or a brief crossing cannot stand in for it.
   function followsRail(frame,project,[,x,y,u,v]){
     const [ax,ay]=project(x,y),[bx,by]=project(u,v);
@@ -259,6 +315,7 @@ window.FitnessAlignment = (() => {
       start = 0;
     }
     function reset() {
+      repeat=false;matched=null;
       key = '';
       source = null;
       dimensions = '';
@@ -268,111 +325,63 @@ window.FitnessAlignment = (() => {
       clearHold();
       verdict = result('frame', '请先开启摄像头。');
     }
-    function changed() {
-      invalidated = true;
-      return result('retap', '机位或画面已变化，请重新点选器械参照点。');
+    let repeat=false,matched=null;
+    // Keep only a short-lived reference in this open camera. The first
+    // post-recording preview must be new, from the same source and pose.
+    function resume() {
+      if(!locked || !reference || invalidated){ reset();return; }
+      repeat=true;
+      verdict=result('checking','正在核对机位…');
     }
-    function unavailable(message) {
-      clearHold();
-      return locked ? changed() : result('frame', message);
-    }
-    function sample(video, anchors, taps, now = performance.now(), rails) {
-      if (invalidated) return changed();
-      if (!video || video.readyState < 2 || video.paused || video.ended ||
-          !video.videoWidth || !video.videoHeight || !context) {
-        return unavailable('等待实时摄像画面。');
-      }
-      if (!Array.isArray(anchors) || anchors.length < 2 || !Array.isArray(taps) ||
-          taps.length !== anchors.length || !anchors.every(isPoint) || !taps.every(isPoint)) {
+    function sampleMachine(video, expected, now=performance.now()){
+      const track=video?.srcObject?.getVideoTracks?.()[0];
+      const input=video?.srcObject || video?.currentSrc || video?.src || video;
+      const mode='machine:'+(expected?.id || 'auto');
+      if(!context || !video || !(video.readyState>=2) || video.paused || video.ended ||
+          !(video.videoWidth>0 && video.videoHeight>0) || !Number.isFinite(now) ||
+          !Number.isFinite(video.currentTime) || (video.srcObject?.getVideoTracks && !track) ||
+          track?.muted || track?.enabled===false || track?.readyState==='ended'){
         reset();
-        return result('landmarks', '请依次点选实景中的器械参照点。');
+        return result('frame','等待实时摄像画面。');
       }
-      const machine=anchors.length===3;
-      const pointsKey = JSON.stringify([anchors,taps,rails]);
-      const track=video.srcObject?.getVideoTracks?.()[0], presented=presentedFrames(video);
-      if(!Number.isFinite(now) || track?.muted || track?.enabled===false || track?.readyState==='ended' ||
-          (video.srcObject?.getVideoTracks && !track))return unavailable('等待实时摄像画面。');
-      const size = video.videoWidth + 'x' + video.videoHeight;
-      if (key !== pointsKey || source !== video.srcObject || dimensions !== size || freeTrack!==track ||
-          now<lastSample || video.currentTime<lastTime || (lastPresented!==null && (presented===null || presented<lastPresented))) {
-        if (locked) return changed();
+      const size=video.videoWidth+'x'+video.videoHeight, presented=presentedFrames(video);
+      const gap=now-lastSample;
+      if(key!==mode || source!==input || dimensions!==size || track!==freeTrack ||
+          gap<0 || gap>(repeat?185000:maxGapMs) || video.currentTime<lastTime ||
+          (lastPresented!==null && (presented===null || presented<lastPresented))){
         reset();
-        key = pointsKey;
-        source = video.srcObject;
-        freeTrack = track;
-        dimensions = size;
+        key=mode;source=input;dimensions=size;freeTrack=track;
       }
-      const shape=machine ? layout(anchors,taps) : null;
-      for (let i = 0; i < anchors.length; i++) {
-        const dx = (taps[i].x - anchors[i].x) * width;
-        const dy = (taps[i].y - anchors[i].y) * height;
-        if (Math.hypot(dx, dy) > positionTolerance) {
-          const direction=correction(anchors,taps);
-          return result('position', direction ? direction+'调整后点「重新标记」。' : shape?.message ||
-            '第 '+(i+1)+' 个点偏离虚线。先核对标记顺序和拍摄角度，再点「重新标记」。');
-        }
-      }
-      if(shape?.message)return result('position',shape.message+'调整后点「重新标记」。');
-      if(machine && !(rails?.length>=2))return result('landmarks','缺少器械轮廓，请重新打开取景。');
-      const elapsed = now - lastSample;
-      if (locked && (elapsed > maxGapMs || video.currentTime < lastTime)) return changed();
-      if (elapsed > maxGapMs) clearHold();
-      if (elapsed < 70 && video.currentTime === lastTime) return verdict;
-      lastSample = now;
-      if (!Number.isFinite(video.currentTime) || video.currentTime === lastTime ||
-          (presented!==null && presented===lastPresented)) {
-        if (now - lastAdvance > 450) {
-          verdict = unavailable('摄像画面已停顿，请等待实时画面恢复。');
+      lastSample=now;
+      if(video.currentTime===lastTime || (presented!==null && presented===lastPresented)){
+        if(now-lastAdvance>450){
+          clearHold();locked=repeat=false;
+          verdict=result('frame','画面停顿了，正在等待新画面。');
         }
         return verdict;
       }
-      lastAdvance = now;
-      lastTime = video.currentTime;
-      lastPresented = presented;
+      lastTime=video.currentTime;lastAdvance=now;lastPresented=presented;
       let frame;
-      try {
-        frame = readFrame(context, video);
-      } catch {
-        verdict = unavailable('暂时无法读取摄像画面，请重新开启摄像头。');
-        return verdict;
+      try{ frame=readFrame(context,video); }
+      catch{ reset(); return result('frame','暂时无法读取摄像画面。'); }
+      const hit=recognize(frame,expected);
+      if(!hit.guide){
+        clearHold();locked=repeat=false;matched=null;
+        return verdict=hit;
       }
-      const centers = taps.map(p => {
-        const x = Math.max(radius + 2, Math.min(width - radius - 3, Math.round(p.x * (width - 1))));
-        const y = Math.max(radius + 2, Math.min(height - radius - 3, Math.round(p.y * (height - 1))));
-        return y * width + x;
-      });
-      const missing = centers.findIndex(center => !hasEdge(frame, center));
-      if (missing >= 0) {
-        clearHold();
-        verdict = locked ? changed() : result('edges', '第 ' + (missing + 1) + ' 个实景点的边缘不清晰，请检查光线或重新点选器械边缘。');
-        return verdict;
+      const {guide,centers}=hit;
+      if(reference && (matched!==guide || !centers.every(c=>stillMatches(reference,frame,c)))){
+        clearHold();locked=repeat=false;
       }
-      if(machine){
-        const missingRail=rails.findIndex(rail=>!followsRail(frame,shape.project,rail));
-        if(missingRail>=0){
-          clearHold();
-          const label=rails[missingRail][0];
-          const next=locked ? changed() : result('outline','');
-          next.message=label+'没对上。移开遮挡，让实物贴着橙色虚线。'+(locked?'请重新标记。':'');
-          next.rail=missingRail;
-          verdict=next;
-          return verdict;
-        }
-      }
-      if (reference && !centers.every(center => stillMatches(reference, frame, center))) {
-        if (locked) return changed();
-        clearHold();
-      }
-      if (!reference) {
-        reference = frame;
-        start = now;
-      }
+      if(!reference){reference=frame;matched=guide;start=now;}
       count++;
-      const progress = Math.min(1, (now - start) / holdMs, count / 5);
-      if (progress >= 1) locked = true;
-      verdict = locked ? result('ready', '参照点和边线已对齐，画面稳定。', 1)
-        : result('holding', '请保持机位稳定。', progress);
-      return verdict;
+      const progress=Math.min(1,(now-start)/holdMs,count/5);
+      if(progress>=1)locked=true;
+      const reused=repeat && locked;
+      repeat=false;
+      const status=locked ? result('ready',guide.name+'已对齐，可以开拍。',1)
+        :result('holding','已找到'+guide.name+'，保持手机不动。',progress);
+      return verdict={...status,equipment:guide.id,reused};
     }
     function freeFailure(code, message) {
       clearHold();
@@ -404,7 +413,7 @@ window.FitnessAlignment = (() => {
         dimensions = size;
         freeTrack = track;
       }
-      if (now - lastSample > maxGapMs) {
+      if (now - lastSample > (repeat ? 185000 : maxGapMs)) {
         if (locked) return freeFailure('frame', '摄像画面中断。');
         clearHold();
       }
@@ -422,6 +431,7 @@ window.FitnessAlignment = (() => {
       } catch {
         return freeFailure('frame', '暂时无法读取画面。');
       }
+      repeat=false;
       // Keep the initial reference: a succession of tiny tripod movements
       // must not silently move the reference with the camera.
       if (reference && !sameBackground(reference, frame, freePoints)) {
@@ -445,7 +455,7 @@ window.FitnessAlignment = (() => {
     }
 
     reset();
-    return {reset, sample, sampleFree};
+    return {reset, resume, sampleMachine, sampleFree};
   }
   return {create,correction};
 })();

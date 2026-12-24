@@ -172,28 +172,20 @@ test('losing a confirmed view requires a reset even after the original picture r
   }
 });
 
-test('the original equipment flow still requires aligned manual landmarks', () => {
-  const {gate, video, lock} = camera();
+test('reuse needs a fresh, unchanged camera and never trusts a frozen frame',()=>{
+  const {gate,lock,tick,video}=camera();
   lock();
+  gate.resume();
+  assert.ok(tick(scene(),{ms:30000}).ready);
+  gate.resume();
+  assert.equal(tick(scene({dx:8}),{ms:30000}).ready,false);
   gate.reset();
-  const anchors = [22,157].map(x => ({x:x/(width-1), y:29/(height-1)}));
-  assert.equal(gate.sample(video, anchors, [], 0).code, 'landmarks');
-  assert.equal(gate.sample(video, anchors, [anchors[1], anchors[0]], 1).code, 'position');
-  let result;
-  for (let i=0; i<8; i++) {
-    video.currentTime += 0.18;
-    result = gate.sample(video, anchors, anchors, 180*(i+1));
-    assert.equal(result.ready, false, 'the clock alone cannot prove camera movement');
-  }
-  assert.equal(result.code,'frame');
+  lock();
+  gate.resume();
+  assert.equal(tick(scene(),{ms:30000,fresh:false}).ready,false);
   gate.reset();
-  let samples=0;
-  video.getVideoPlaybackQuality=()=>({totalVideoFrames:samples,droppedVideoFrames:0});
-  for (let i=0; i<8; i++) {
-    samples++;
-    video.currentTime += 0.18;
-    result = gate.sample(video, anchors, anchors, 180*(i+1));
-  }
-  assert.equal(result.code, 'ready');
-  assert.equal(gate.sampleFree(video, 1500).code, 'retap');
+  lock();
+  gate.resume();
+  video.srcObject={};
+  assert.equal(tick().ready,false);
 });

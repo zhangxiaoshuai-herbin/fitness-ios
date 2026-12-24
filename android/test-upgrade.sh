@@ -62,4 +62,5 @@ run_test repeatedCueReplay
 run_test movedDuringPhotoConfirm
 run_test displacedOpeningReplay
 run_test preparedFrameReplay
+run_test rackCalibration
 echo "Trial $before -> $after preserved full report $last; legacy still installed" | tee upgrade-results/verified.txt

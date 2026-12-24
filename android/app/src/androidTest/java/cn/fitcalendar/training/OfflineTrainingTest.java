@@ -625,7 +625,7 @@ public class OfflineTrainingTest {
                 if ("false".equals(js("document.querySelector('#photo-verify').hidden"))) tap("#photo-verify");
             }
             waitFor("document.querySelector('#training-photo')?.dataset.matched==='yes'",20);
-            tap("#camera-confirm");
+            if ("false".equals(js("document.querySelector('#camera-confirm').checked"))) tap("#camera-confirm");
             tap("#camera-record");
             waitFor("!document.querySelector('#camera-stop').hidden",8);
             SystemClock.sleep(1600);
@@ -700,8 +700,8 @@ public class OfflineTrainingTest {
         }
         tap("#camera-start");
         waitFor("document.querySelector('#live')?.readyState>=2 && !document.querySelector('#live').paused && rackState()[1]>.2",15);
-        js("document.querySelector('#camera-viewport').scrollIntoView({block:'start'});markRack()");
-        String blocked="rackState()[5]===3 && rackState()[6].includes('右立柱没对上') && rackState()[7]==='1' && rackState()[8]===0 && rackState()[9]";
+        js("document.querySelector('#camera-viewport').scrollIntoView({block:'start'})");
+        String blocked="rackState()[5]===0 && rackState()[6].includes('右立柱没对上') && rackState()[7]==='1' && rackState()[8]===0 && rackState()[9]";
         waitFor(blocked,12);
         long until=SystemClock.elapsedRealtime()+1550;
         while(SystemClock.elapsedRealtime()<until){
@@ -717,14 +717,19 @@ public class OfflineTrainingTest {
         js("window.rackMode='covered'");
         waitFor("document.querySelector('#camera-record').disabled && !document.querySelector('.ref-marker.marked')",10);
         js("window.rackMode='ready'");
-        SystemClock.sleep(1650);
-        assertEquals("true",js("document.querySelector('#camera-record').disabled"));
-        js("markRack()");
+        waitFor("!document.querySelector('#camera-record').disabled",20);
+        assertEquals("true",js("!document.querySelector('#camera-undo,#camera-reset,#point-layer')"));
         tap("#camera-record");
         waitFor("!document.querySelector('#camera-stop').hidden",10);
         SystemClock.sleep(1200);
         tap("#camera-stop");
         waitFor("document.querySelector('#camera-saved').innerText.includes('已保存到本次训练')",20);
+        waitFor("!document.querySelector('#camera-record').disabled",12);
+        tap("#camera-record");
+        waitFor("!document.querySelector('#camera-stop').hidden",10);
+        SystemClock.sleep(1200);
+        tap("#camera-stop");
+        waitFor("document.querySelector('#camera-saved').innerText.includes('本次已存 2 段')",20);
         tap("#camera-start");
     }
 

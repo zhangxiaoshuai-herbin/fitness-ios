@@ -9,7 +9,7 @@
   const templates = [
     {
       id: 'rack', name: '深蹲架', view: '正面略偏右',
-      instruction: '让前侧两根立柱保持竖直，同时看见右后立柱。请对准固定架体，并确保三个标记处没有遮挡。',
+      instruction: '让前侧两根立柱保持竖直，同时看见右后立柱。请对准固定架体，露出立柱和横梁。',
       rails: [["左前立柱",92,64,92,243],["右前立柱",258,64,258,243],["前横梁",92,64,258,64]],
       anchors: [
         point('左前立柱顶角', 92, 64),
@@ -120,7 +120,7 @@
       'viewBox="0 0 400 300" preserveAspectRatio="none" width="100%" height="100%" ' +
       'style="display:block;pointer-events:none" fill="none" stroke-linecap="round" stroke-linejoin="round">' +
       '<g stroke="#10160b" stroke-width="4" stroke-dasharray="8 6">' + paths(template.outline) + '</g>' +
-      '<g stroke="#d1ff6a" stroke-width="2" stroke-dasharray="8 6">' + paths(template.outline) + '</g>' +
+      '<g class="guide-line" stroke="#d1ff6a" stroke-width="2" stroke-dasharray="8 6">' + paths(template.outline) + '</g>' +
       (template.rails||[]).map(([,x,y,u,v],i)=>'<path data-rail="'+i+'" d="M'+x+' '+y+'L'+u+' '+v+'" />').join('')+
       '<g stroke="#e8f7d5" stroke-width="1.4" stroke-dasharray="3 5">' + paths(template.detail) + '</g></svg>';
   }

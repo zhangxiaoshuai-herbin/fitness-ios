@@ -47,10 +47,4 @@
     track.stop=()=>{clearInterval(timer);stop();};
     return stream;
   };
-  window.markRack=()=>{
-    const viewport=document.querySelector('#camera-viewport'),r=viewport.getBoundingClientRect();
-    for(const [x,y] of [[88,63],[304,63],[304,249]]){
-      viewport.dispatchEvent(new MouseEvent('click',{detail:1,clientX:r.x+x*r.width/400,clientY:r.y+y*r.height/300}));
-    }
-  };
 })();

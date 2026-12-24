@@ -17,17 +17,19 @@ SCENES = {
 
 SIMULATE = """scenes=>{
   const cases=[];
-  for(const {id,anchors:a,rails} of FitnessEquipment.templates){
+  for(const guide of FitnessEquipment.templates){
+    const {id,anchors:a,rails}=guide;
     const c=document.createElement('canvas'),g=c.getContext('2d');
     c.width=c.videoWidth=960;c.height=c.videoHeight=540;c.readyState=4;
-    function draw(kind){
+    function draw(kind,dx=0,dy=0,angle=0,scale=1){
       g.resetTransform();g.fillStyle='#292927';g.fillRect(0,0,960,540);
       g.translate(120,0);g.scale(1.8,1.8);
+      g.translate(200+dx,150+dy);g.rotate(angle);g.scale(scale,scale);g.translate(-200,-150);
       g.lineWidth=6;g.strokeStyle='#dbdcda';g.fillStyle='#dbdcda';
       if(kind!=='corners'){
         for(const path of scenes[id])g.stroke(new Path2D(path));
       }
-      for(const p of a)g.fillRect(400*p.x-3,300*p.y-3,7,7);
+      if(kind==='corners')for(const p of a)g.fillRect(400*p.x-3,300*p.y-3,7,7);
       if(typeof kind==='number'){
         const [,x,y,u,v]=rails[kind],len=Math.hypot(u-x,v-y);
         g.translate(x,y);g.rotate(Math.atan2(v-y,u-x));
@@ -36,7 +38,7 @@ SIMULATE = """scenes=>{
     }
     let gate,now;
     const start=()=>{gate=FitnessAlignment.create();now=0};
-    const read=(taps=a)=>{now+=180;c.currentTime=now/1000;return gate.sample(c,a,taps,now,rails)};
+    const read=(target=guide)=>{now+=180;c.currentTime=now/1000;return gate.sampleMachine(c,target,now)};
     const hold=()=>Array.from({length:9},()=>read());
     const check=(ok,reason,v)=>{if(!ok)throw Error([id,reason,JSON.stringify(v)].join(' '))};
     start();draw('corners');const dots=hold();
@@ -46,19 +48,33 @@ SIMULATE = """scenes=>{
     for(let i=0;i<rails.length;i++){
       start();draw('aligned');hold();draw(i);
       const lost=read();
-      check(lost.code==='retap' && lost.rail===i,'missing '+rails[i][0],lost);
-      draw('aligned');check(hold().every(v=>!v.ready),'must retap');
+      check(!lost.ready && lost.rail===i,'missing '+rails[i][0],lost);
+      draw('aligned');check(hold().at(-1).ready,'automatic recovery');
     }
+    start();draw('aligned');
+    const auto=Array.from({length:9},()=>read(null)).at(-1);
+    check(auto.ready&&auto.equipment===id,'automatic selection',auto);
+    const wrong=read(FitnessEquipment.templates.find(t=>t!==guide));
+    check(!wrong.ready && wrong.code==='other','wrong movement',wrong);
     for(const sign of [-1,1]){
-      start();const angle=sign*.108;
-      const taps=a.map(p=>{
-        const x=400*(p.x-.5),y=300*(p.y-.5);
-        return {x:.5+(Math.cos(angle)*x-Math.sin(angle)*y)/400,
-                y:.5+(Math.sin(angle)*x+Math.cos(angle)*y)/300};
-      });
-      const tilt=read(taps);
+      start();draw('aligned',0,0,sign*.108);
+      const tilt=read();
       check(!tilt.ready && tilt.message.includes(sign>0?'右侧偏低':'左侧偏低'),'tilt',tilt);
+      start();draw('aligned',sign*29);
+      const move=read();
+      check(!move.ready && move.message.includes(sign>0?'向右':'向左'),'direction',move);
     }
+    start();draw('aligned');hold();
+    gate.resume();now+=30000;
+    const repeat=read();check(repeat.ready && repeat.reused,'unchanged tripod',repeat);
+    gate.resume();now+=30000;draw('aligned',34);
+    check(!read().ready,'moved tripod');
+    draw('aligned');check(!read().ready,'recheck after movement');
+    check(hold().at(-1).ready,'recover after movement');
+    gate.resume();now+=20000;c.srcObject={};
+    check(!read().ready,'new source');
+    start();c.webkitDecodedFrameCount=1;draw('aligned');
+    check(!hold().some(r=>r.ready),'frozen preview');
     cases.push([id,rails.length]);
   }
   return cases;
@@ -69,16 +85,15 @@ REAL = """async ([src,id])=>{
  await new Promise((ok,no)=>{v.onloadeddata=ok;v.onerror=no;v.src=src;});
  const c=document.createElement('canvas'),ctx=c.getContext('2d');
  c.width=c.videoWidth=v.videoWidth;c.height=c.videoHeight=v.videoHeight;c.readyState=4;
- const {anchors,rails}=FitnessEquipment.templates.find(t=>t.id===id);
+ const guide=FitnessEquipment.templates.find(t=>t.id===id);
  const gate=FitnessAlignment.create();
  const replies=[];
  // The equipment is cropped or at the wrong angle in these source clips.
- // Even tapping the exact target locations must not enable recording.
  for(let k=0;k<12;k++){
    c.currentTime=.08+k*.18;
    await new Promise((ok,no)=>{v.onseeked=ok;v.onerror=no;v.currentTime=c.currentTime;});
    ctx.drawImage(v,0,0);
-   const result=gate.sample(c,anchors,anchors,k*180,rails);
+   const result=gate.sampleMachine(c,guide,k*180);
    replies.push(result.code);
  }
  return replies;

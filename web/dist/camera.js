@@ -2,9 +2,11 @@
 
 const FitnessCamera = (() => {
   const {templates, free, renderOutline} = FitnessEquipment;
+  const automatic={id:'auto',name:'自动识别器械',view:'整台器械入镜',
+    instruction:'将镜头对准深蹲架、训练凳、高位下拉机、斜轨腿举机或训练垫。拍徒手动作时选「全身取景」。'};
   let template = templates[0], exercise = null;
   let stream = null, recorder = null, pending = false, request = 0;
-  let gate, taps = [], timer, limit, lastVideo, hint = '', dimensions = '', interruption = '';
+  let gate, restoreFree=false, timer, limit, lastVideo, hint = '', dimensions = '', interruption = '';
   let verdict = {ready:false, progress:0};
   let previewTimer, previewEnd=0, failedInput=null;
   const stationPreviewMs=90000;
@@ -44,7 +46,8 @@ const FitnessCamera = (() => {
     // A workout with a specific setup must not be saved under the same
     // movement name after aligning an unrelated bench, rack or mat.
     const preset = original && templates.find(item=>item.id===original.station);
-    const guides=preset ? [preset] : generalAllowed ? [free,...templates] : templates;
+    const guides=preset ? [preset] : generalAllowed ? [free,...templates] : [...templates];
+    if(!original && !state?.fitnessStationPreset)guides.unshift(automatic);
     if (state?.fitnessCameraEquipment) {
       template=guides.find(item=>item.id===state.fitnessCameraEquipment) || guides[0];
       exercise=original||shootingGuide(state.fitnessCameraExercise)||null;
@@ -55,25 +58,23 @@ const FitnessCamera = (() => {
     const options = guides.map(item => '<option value="'+item.id+'" '+(item===template?'selected':'')+'>'+item.name+'</option>').join('');
     const fromWorkout=!!owner();
     return '<a id="camera-back" class="focus-back" href="'+(fromWorkout?'#workout':'#train')+'"><span aria-hidden="true">‹</span> '+
-      (fromWorkout?'返回本次训练':'返回训练')+'</a>'+head(general?'拍摄这组':'拍摄校准',general?(exercise?escape(exercise.name)+' · ':'')+(exercise?.name==='徒手深蹲'&&fromWorkout?'练完可在报告里分析':'仅录像，手动记组'):'让实物边缘贴合对应器械的虚线，再开始录像。')+
+      (fromWorkout?'返回本次训练':'返回训练')+'</a>'+head('拍摄这组',general?(exercise?escape(exercise.name)+' · ':'')+(exercise?.name==='徒手深蹲'&&fromWorkout?'练完可在报告里分析':'仅录像，手动记组'):'对准器械，虚线变绿就能开拍。')+
       '<div class="camera-grid"><section class="panel"><div class="panel-head"><h2>取景参照</h2><label><select aria-label="取景参照" id="camera-equipment" class="select">'+options+'</select></label></div>'+
-      '<div class="capture-frame" id="camera-viewport" tabindex="0" role="group" aria-label="'+(general?'全身取景区，请确认四角内有足够的动作空间':'实景标记区，可点击画面或用方向键移动光标、回车选点')+'">'+
+      '<div class="capture-frame" id="camera-viewport" role="group" aria-label="'+(general?'全身取景区，请确认四角内有足够的动作空间':'自动识别器械，虚线变绿后可以录像')+'">'+
       '<video id="live" autoplay muted playsinline></video><div class="machine-outline">'+renderOutline(template.id)+'</div>'+
-      '<div id="point-layer" aria-hidden="true"></div><div id="aim" hidden></div>'+
       '<span class="angle-tag">'+template.view+'</span><span class="capture-label" id="capture-label">虚线示意</span><div id="photo-overlay"></div></div>'+
       '<div id="training-photo" hidden><div class="photo-controls"><button id="photo-action" type="button">拍照锁定本人</button><button id="photo-verify" type="button" hidden>框里是我</button><button type="button" id="photo-secondary" hidden>取消</button></div><p id="photo-hint" role="status"></p></div>'+
-      '<div class="frame-feedback"><p class="capture-status" id="camera-status" role="status"></p><button type="button" id="camera-undo" hidden>撤销上个点</button></div><progress id="capture-progress" max="1" value="0" aria-label="机位稳定度"></progress>'+
+      '<div class="frame-feedback"><p class="capture-status" id="camera-status" role="status"></p></div><progress id="capture-progress" max="1" value="0" aria-label="机位稳定度"></progress>'+
       (state?.fitnessStationLink?'<p class="muted" id="station-remaining"></p>':'')+
       (general?'<label class="framing-confirm"><input type="checkbox" id="camera-confirm" disabled>已试做，确认动作全程在画面内</label>':'')+
       '<div id="coach-control" hidden><label><span>'+(window.trainingHeadset?'耳机语音':'动作提醒')+'</span><select id="coach-mode" class="select" aria-label="训练提醒方式"><option value="off">关闭</option><option value="live">全程提示</option><option value="rest">只在组间</option></select></label><small></small></div>'+
       '<div id="camera-workout-choice" class="section-gap" hidden><label><input id="camera-attach" type="checkbox"> <span></span></label></div>'+
       '<div class="actions">'+button('打开摄像头','start-camera','primary','id="camera-start"')+
-      button('重新标记','reset-points','quiet','id="camera-reset" hidden')+button('开始录像','record','primary','id="camera-record" hidden disabled')+
+      button('开始录像','record','primary','id="camera-record" hidden disabled')+
       button('结束录像','stop-record','primary','id="camera-stop" hidden')+'</div><p class="muted section-gap" id="camera-saved" role="status" hidden></p><a id="camera-download" class="button quiet section-gap" hidden>下载本地录像</a></section>'+
       '<aside class="panel vspace"><span class="label">'+template.name+'</span><h2>'+template.view+'</h2><p>'+template.instruction+'</p>'+
       (general?'<p class="muted">这里检查画面两侧的背景是否稳定。请自己确认人和器材都在画面里。调整三脚架后要重新确认。</p>':
-        '<h3>依次点选画面中的实物位置</h3><ol class="anchor-steps">'+template.anchors.map((a,i)=>'<li id="ref-'+i+'"><b>'+(i+1)+'</b><span>'+a.label+'</span></li>').join('')+'</ol>'+
-        '<p class="muted">再对齐'+template.rails.map(r=>r[0]).join('、')+'。边线和标记持续稳定后才能录像。这里只检查画面中的边线，请自己确认器械和动作都拍全了。</p>')+
+        '<p class="muted">机位不变，下一组直接拍。移动手机后会自动重新对齐，请留意手脚是否全程入画。</p>')+
       (exercise&&!general?'<h3>'+escape(exercise.name)+'的动作取景</h3><p class="muted">'+escape(exercise.frame)+'，动作全程留在画面内。</p>':'')+
       '<details class="photo-guide"><summary>怎样让镜头跟着我？</summary>'+
       '<p>打开摄像头，点「拍照锁定本人」。站到训练位置，让肩膀和膝盖都入镜。倒计时 5 秒后拍一张，确认绿框里是你。</p>'+
@@ -85,24 +86,23 @@ const FitnessCamera = (() => {
   }
 
   function reset(message='') {
-    taps = [];
+    restoreFree=false;
     if(el('camera-confirm'))el('camera-confirm').checked=false;
     gate?.reset();
     verdict = {ready:false, progress:0};
     hint = message;
-    const aim = el('aim');
-    if (aim) aim.hidden = true;
   }
 
-  function paintPoints() {
-    el('point-layer').innerHTML = template.anchors.map((a,i)=>{
-      const marked = taps[i];
-      const pos = marked || a;
-      return '<span class="ref-marker '+(marked?'marked':i===taps.length?'next':'')+'" style="left:'+pos.x*100+'%;top:'+pos.y*100+'%">'+(i+1)+'</span>';
-    }).join('');
-    template.anchors.forEach((_,i)=>{
-      el('ref-'+i).className = i<taps.length?'done':i===taps.length?'current':'';
-    });
+  function showGuide() {
+    const viewport=el('camera-viewport');
+    const detected=templates.find(t=>t.id===(verdict.equipment||verdict.suggestion));
+    const guide=template===automatic ? (detected||automatic) : template;
+    if(viewport.dataset.guide!==guide.id){
+      viewport.dataset.guide=guide.id;
+      viewport.querySelector('.machine-outline').innerHTML=renderOutline(guide.id);
+      viewport.querySelector('.angle-tag').textContent=guide.view;
+    }
+    viewport.classList.toggle('auto-guide',template!==free);
   }
 
   function controls() {
@@ -137,9 +137,7 @@ const FitnessCamera = (() => {
     start.hidden = recording;
     el('camera-equipment').disabled = recording || pending || lost || el('camera-equipment').options.length===1 ||
       (history.state?.fitnessStationPreset && (FitnessStation.invited() || FitnessStation.connected()));
-    const checking=!!stream && !recording && !TrainingPhoto.busy();
-    el('camera-reset').hidden = !checking || taps.length<2;
-    el('camera-undo').hidden = !checking || !taps.length || verdict.ready;
+    showGuide();
     for(const line of el('camera-viewport').querySelectorAll('[data-rail]')){
       line.classList.toggle('miss',!recording && verdict.rail===Number(line.dataset.rail));
     }
@@ -150,23 +148,22 @@ const FitnessCamera = (() => {
     }
     if (TrainingPhoto.busy()) {
       el('camera-equipment').disabled=true;
-      el('camera-reset').hidden=true;
       attach.disabled=true;
     }
     capture.disabled = TrainingPhoto.busy() || !usable() || !verdict.ready || !confirmed() || lost || recording || !window.MediaRecorder;
     capture.hidden = !stream || recording;
     el('camera-stop').hidden = !recording;
     el('capture-label').textContent = recording?'● 录像中':!stream?'虚线示意':template===free?'实时取景':
-      verdict.ready?'已对齐':taps.length<3?'标记 '+(taps.length+1)+' / 3':'核对边线';
+      verdict.ready?'已对齐':verdict.code==='holding'?'保持稳定':'自动识别中';
     el('camera-viewport').classList.toggle('aligned', verdict.ready && !recording);
     el('camera-viewport').classList.toggle('is-recording', recording);
     el('capture-progress').value = verdict.progress || 0;
-    let message = template===free?'打开摄像头，先看看四角虚线内能否装下整个动作。':'打开摄像头，把器械边缘与虚线重合。';
+    let message = template===free?'打开摄像头，先看看四角虚线内能否装下整个动作。':'打开摄像头，对准器械。';
     if (FitnessStation.invited()) message = '已扫描工位。确认连接后，设备才会传送画面。';
     if (needsScan) message = '请用系统相机扫描工位屏幕上的新二维码。';
     if (!pending && !stream && !needsScan && !FitnessStation.invited()) message += ' 打开后可拍照锁定本人。';
     if (pending) message = '正在连接摄像头…';
-    if (stream) message = taps.length<template.anchors.length?'请点选实物上的'+template.anchors[taps.length].label+'。':verdict.message;
+    if (stream) message = verdict.message || (template===free?'正在检查画面…':'正在识别器械…');
     if (stream && !window.MediaRecorder) message = '此浏览器可校准取景，录像需要支持 MediaRecorder 的浏览器。';
     if (stream && template===free && verdict.ready) message=confirmed()?'取景已确认，可以开拍。':'画面已稳，试做一次后确认完整入镜。';
     if (hint) message = hint;
@@ -214,58 +211,30 @@ const FitnessCamera = (() => {
     if (lostWorkout()) { checkWorkout(); return; }
     if (!stream || recorder) return;
     if (!usable()) {
-      reset(template===free?'画面断了，恢复后再确认一次取景。':'摄像画面中断，请恢复画面并重新标记。');
-      paintPoints();
-    } else if (taps.length===template.anchors.length) {
+      reset('摄像画面中断，恢复后自动检查机位。');
+    } else {
       verdict = template===free ? gate.sampleFree(el('live'),performance.now())
-        : gate.sample(el('live'),template.anchors,taps,performance.now(),template.rails);
-      if (template===free && (verdict.code==='edges' || verdict.ready)) hint='';
-      if (verdict.code==='retap') {
-        const rail=verdict.rail;
-        reset(verdict.message);
-        verdict.rail=rail;
-        paintPoints();
+        : gate.sampleMachine(el('live'),template===automatic?null:template,performance.now());
+      if (verdict.code==='retap') reset(verdict.message);
+      else if(verdict.code!=='checking'){
+        if(restoreFree && verdict.ready && el('camera-confirm'))el('camera-confirm').checked=true;
+        restoreFree=false;
+        if(template!==free || verdict.code==='edges' || verdict.ready)hint='';
       }
     }
     controls();
   }
 
-  function tap(x,y) {
-    const video=el('live');
-    if (TrainingPhoto.busy() || !usable() || recorder || video.readyState<2 || video.paused || taps.length>=template.anchors.length) return;
-    hint='';
-    delete verdict.rail;
-    taps.push({x,y});
-    paintPoints();
-    evaluate();
-  }
-
   function mount() {
     if (!gate) gate=FitnessAlignment.create();
     clearInterval(timer);
-    const frame=el('camera-viewport'), aim=el('aim'), video=el('live');
-    let cursor={x:.5,y:.5};
-    frame.onclick=event=>{
-      if (event.detail===0) return;
-      const rect=frame.getBoundingClientRect();
-      tap((event.clientX-rect.left)/rect.width,(event.clientY-rect.top)/rect.height);
-    };
-    frame.onkeydown=event=>{
-      if (TrainingPhoto.busy() || !usable() || recorder || template===free) return;
-      const offsets={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};
-      if (event.key==='Enter') {event.preventDefault();tap(cursor.x,cursor.y);return;}
-      if (!offsets[event.key]) return;
-      event.preventDefault();
-      const [dx,dy]=offsets[event.key], step=event.shiftKey ? .04 : .008;
-      cursor={x:Math.max(0,Math.min(1,cursor.x+dx*step)),y:Math.max(0,Math.min(1,cursor.y+dy*step))};
-      aim.hidden=false; aim.style.left=cursor.x*100+'%'; aim.style.top=cursor.y*100+'%';
-    };
+    const video=el('live');
     el('camera-equipment').onchange=event=>{
       if (recorder || pending || event.target.disabled) return;
       const retainName=!!(owner()||history.state?.fitnessCameraGuide)&&!history.state?.fitnessStationLink;
-      const chosen=templates.find(item=>item.id===event.target.value)||
+      const chosen=[automatic,...templates].find(item=>item.id===event.target.value)||
         (event.target.value===free.id&&!history.state?.fitnessStationLink&&(!exercise||exercise.station===free.id)?free:null);
-      if(!chosen||history.state?.fitnessStationPreset)return;
+      if(!chosen||history.state?.fitnessStationPreset||!Array.from(event.target.options).some(o=>o.value===chosen.id))return;
       template=chosen;
       if(!retainName)exercise=null;
       history.replaceState({...history.state,fitnessCameraEquipment:template.id,fitnessCameraExercise:exercise?.name??null},'');
@@ -275,9 +244,8 @@ const FitnessCamera = (() => {
     video.onresize=()=>{
       if (!stream || !video.videoWidth) return;
       const size=video.videoWidth+'x'+video.videoHeight;
-      if (dimensions && size!==dimensions && !recorder) {
-        reset(template===free?'画面大小变了，请再试做一次。':'取景画幅已改变，请按顺序重新标记。');
-        paintPoints();
+      if (dimensions && size!==dimensions) {
+        reset(template===free?'画面大小变了，请再试做一次。':'画幅已变，正在重新对齐。');
       }
       dimensions=size;
       controls();
@@ -288,13 +256,6 @@ const FitnessCamera = (() => {
       history.replaceState({...history.state,fitnessCameraSession:event.target.checked?FitnessWorkout.id():null},'');
       controls();
     };
-    el('camera-undo').onclick=()=>{
-      if(!usable() || recorder || TrainingPhoto.busy() || !taps.length || verdict.ready)return;
-      const keep=taps.slice(0,-1);
-      reset();taps=keep;
-      paintPoints();controls();
-    };
-    el('camera-reset').onclick=()=>{reset();paintPoints();controls();};
     const approval=el('camera-confirm');
     if(approval)approval.onchange=()=>{hint='';evaluate();};
     el('camera-record').onclick=record;
@@ -302,7 +263,6 @@ const FitnessCamera = (() => {
     if (stream) video.srcObject=stream;
     timer=setInterval(evaluate,180);
     if(stream)CoachVoice.mount(exercise?.name,owner(),data.logs);
-    paintPoints();
     controls();
   }
 
@@ -332,7 +292,7 @@ const FitnessCamera = (() => {
       }
       const camera=track();
       camera.onended=()=>{if(stream===input) close(history.state?.fitnessStationLink?'工位连接已结束。再次使用请扫描新的二维码。':'摄像头已断开，请重新打开。');};
-      camera.onmute=()=>{if(stream===input&&!recorder){reset(template===free?'画面断了，恢复后再确认一次取景。':'画面中断，请恢复后重新标记。');paintPoints();controls();}};
+      camera.onmute=()=>{if(stream===input){reset(template===free?'画面断了，恢复后再确认一次取景。':'画面中断，恢复后自动检查机位。');controls();}};
       el('live').srcObject=input;
     } catch(e) { if(seq===request) hint=e.name==='Error'?e.message:'摄像头未打开，请检查权限与设备连接后重试。'; }
     finally { if(seq===request){pending=false;controls();} }
@@ -353,7 +313,7 @@ const FitnessCamera = (() => {
     const video=el('live');
     if (video) video.srcObject=null;
     reset(message);
-    if (openPage()) {paintPoints();controls();}
+    if (openPage()) {controls();}
   }
 
   function leave() {
@@ -390,9 +350,9 @@ const FitnessCamera = (() => {
     if(previewEnd && performance.now()>=previewEnd){expirePreview();return;}
     if (!openPage() || recorder || !usable() || TrainingPhoto.busy() || !window.MediaRecorder) return;
     evaluate();
-    if (!verdict.ready || !confirmed() || lostWorkout() || taps.length!==template.anchors.length) return;
+    if (!verdict.ready || !confirmed() || lostWorkout()) return;
     try {
-      const input=stream, active=createRecorder(input), chunks=[], recordingOwner=owner(), label=exercise?.name||template.name;
+      const input=stream, active=createRecorder(input), chunks=[], recordingOwner=owner(), label=exercise?.name||templates.find(t=>t.id===verdict.equipment)?.name||template.name;
       const source=history.state?.fitnessStationLink??null;
       let encoderFailed=false;
       active.onerror=()=>{encoderFailed=true;};
@@ -436,9 +396,17 @@ const FitnessCamera = (() => {
         }
         if(!clip.size && stream===input)failedInput=input;
         recorder=null;
-        reset(clip.size?'':lostWorkout()?'没收到录像画面，这一段未保存。':
-          (stopped?stopped+' ':'')+'未收到录像数据，请重新校准后再试。');
-        if (openPage()) { paintPoints();controls(); }
+        if(clip.size && !encoderFailed && stream===input && !source && openPage() && usable() && !lostWorkout()){
+          restoreFree=template===free && confirmed();
+          gate.resume();
+          verdict={code:'checking',message:'正在核对机位…',ready:false,progress:0};
+          hint='';
+          evaluate();
+        }else{
+          reset(clip.size?'':lostWorkout()?'没收到录像画面，这一段未保存。':
+            (stopped?stopped+' ':'')+'未收到录像数据，请重新校准后再试。');
+        }
+        if (openPage()) { controls(); }
       };
       active.start(1000);
       failedInput=null;

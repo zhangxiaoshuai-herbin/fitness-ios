@@ -19,12 +19,6 @@ for(const {id,anchors} of env.FitnessEquipment.templates){
     assert.equal(correction(anchors,[...anchors].reverse()),'');
     const taps=shift(0,0);taps[0].x+=.12;
     assert.equal(correction(anchors,taps),'');
-    const gate=env.FitnessAlignment.create();
-    const video={readyState:3,videoWidth:720,videoHeight:540,srcObject:{}};
-    const verdict=gate.sample(video,anchors,shift(.06,0),0);
-    assert.equal(verdict.code,'position');
-    assert.equal(verdict.ready,false);
-    assert.ok(verdict.message.includes('向右'));
   });
 }
 env.document={createElement:()=>({getContext:()=>({})})};

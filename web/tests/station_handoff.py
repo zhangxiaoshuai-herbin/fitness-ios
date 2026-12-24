@@ -105,11 +105,7 @@ def check_stop(host, trainee, scenario):
         started = time.monotonic()
         trainee.clock.fast_forward(21000)
     else:
-        viewport = trainee.locator('#camera-viewport')
-        viewport.scroll_into_view_if_needed()
-        rect = viewport.bounding_box()
-        for point in trainee.evaluate("FitnessEquipment.templates.find(t=>t.id==='legpress').anchors"):
-            trainee.mouse.click(rect['x']+point['x']*rect['width'],rect['y']+point['y']*rect['height'])
+        assert trainee.locator('.ref-marker').count()==0
         trainee.locator('#camera-record').click()
         trainee.wait_for_timeout(1700)
         assert trainee.locator('#camera-stop').is_visible()
@@ -222,10 +218,7 @@ try:
         b.get_by_role('button',name='确认连接工位').click()
         b.wait_for_function("document.querySelector('#camera-status').textContent.includes('新二维码')")
         assert a.locator('#camera-record').is_disabled()
-        a.locator('#camera-viewport').scroll_into_view_if_needed()
-        box=a.locator('#camera-viewport').bounding_box()
-        for point in a.evaluate("FitnessEquipment.templates.find(t=>t.id==='legpress').anchors"):
-            a.mouse.click(box['x']+point['x']*box['width'],box['y']+point['y']*box['height'])
+        assert a.locator('.ref-marker').count()==0
         a.locator('#camera-record').click()
         a.wait_for_timeout(2300)
         assert faults and a.locator('#camera-stop').is_visible()
@@ -268,11 +261,7 @@ try:
         b.get_by_role('button',name='确认连接工位').click()
         b.wait_for_function("document.querySelector('#live').videoWidth>0")
         assert b.locator('#camera-download').is_hidden()
-        viewport=b.locator('#camera-viewport')
-        viewport.scroll_into_view_if_needed()
-        rect=viewport.bounding_box()
-        for point in b.evaluate("FitnessEquipment.templates.find(t=>t.id==='legpress').anchors"):
-            b.mouse.click(rect['x']+point['x']*rect['width'],rect['y']+point['y']*rect['height'])
+        assert b.locator('.ref-marker').count()==0
         b.locator('#camera-record').click()
         b.wait_for_timeout(1500)
         b.evaluate("""Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});

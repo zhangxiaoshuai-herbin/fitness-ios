@@ -228,11 +228,7 @@ def station_turn(host, page, origin):
     page.locator("#camera-attach").check()
     page.locator("#camera-start").click()
     page.wait_for_function("document.querySelector('#live').videoWidth>0")
-    viewport = page.locator("#camera-viewport")
-    viewport.scroll_into_view_if_needed()
-    rect = viewport.bounding_box()
-    for point in page.evaluate("FitnessEquipment.templates.find(t=>t.id==='rackSide').anchors"):
-        page.mouse.click(rect["x"] + point["x"]*rect["width"], rect["y"] + point["y"]*rect["height"])
+    assert page.locator(".ref-marker").count()==0
     record(page)
     discard(second_tab(page, origin))
     detached(page, owner)
