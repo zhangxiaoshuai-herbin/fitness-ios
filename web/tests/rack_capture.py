@@ -12,6 +12,51 @@ ROOT = Path(__file__).resolve().parents[2]
 ASSET = ROOT / 'android/app/src/androidTest/assets/rack-camera.js'
 
 
+def check_auto(browser, origin):
+    # Start outside a plan and leave the menu alone throughout detection.
+    p = browser.new_page(viewport={'width':402,'height':874}, is_mobile=True,
+                         device_scale_factor=2, has_touch=True)
+    p.goto(origin + "#camera")
+    q = p.locator
+    expect(q('#camera-equipment')).to_have_value('auto')
+    p.evaluate(ASSET.read_text(encoding='utf8'))
+    p.evaluate("rackMode='ready'")
+    q('#camera-start').click()
+    expect(q('#camera-record')).to_be_enabled(timeout=10000)
+    expect(q('#camera-viewport')).to_have_attribute('data-guide','rackSide')
+    expect(q('#camera-equipment')).to_have_value('auto')
+    expect(q('#camera-confirm,#point-layer')).to_have_count(0)
+    q('#camera-record').click()
+    expect(q('#camera-stop')).to_be_visible()
+    p.wait_for_timeout(1500)
+    p.evaluate("""() => {
+        const record = document.querySelector('#camera-record');
+        window.resumeDelay = null;
+        const observer = new MutationObserver(() => {
+            if (record.disabled || record.hidden) return;
+            window.resumeDelay = performance.now() - start;
+            observer.disconnect();
+        });
+        observer.observe(record, {attributes:true});
+        const start = performance.now();
+        document.querySelector('#camera-stop').click();
+    }""")
+    expect(q('#camera-record')).to_be_enabled(timeout=8000)
+    p.wait_for_function('window.resumeDelay!==null')
+    print('AUTO second set ready in ms',p.evaluate('resumeDelay'),flush=True)
+    if folder:=os.getenv('FITNESS_CAMERA_SCREENSHOTS'):
+        p.evaluate("document.querySelector('#camera-viewport').scrollIntoView({block:'center'})")
+        p.wait_for_timeout(350)
+        p.screenshot(path=str(Path(folder)/'auto-camera.png'))
+    q('#camera-equipment').select_option('bench')
+    expect(q('#camera-record')).to_be_disabled()
+    expect(q('#camera-status')).to_contain_text('更像深蹲架')
+    q('#camera-equipment').select_option('auto')
+    expect(q('#camera-record')).to_be_enabled(timeout=10000)
+    p.close()
+    print('PASS automatic detection, repeat set, wrong guide and recovery',flush=True)
+
+
 def check(browser, origin, width):
     p = browser.new_page(viewport={'width': width, 'height': 874}, is_mobile=True,
                          device_scale_factor=1.75, has_touch=True)
@@ -74,6 +119,7 @@ if __name__ == '__main__':
         try:
             with sync_playwright() as pw:
                 b = pw.chromium.launch(executable_path=os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE"))
+                check_auto(b, f'http://127.0.0.1:{srv.server_port}/')
                 for w in [412, 320, 402]:
                     check(b, f'http://127.0.0.1:{srv.server_port}/', w)
                 b.close()
