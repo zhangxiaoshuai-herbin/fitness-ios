@@ -64,6 +64,9 @@ SIMULATE = """scenes=>{
       const move=read();
       check(!move.ready && move.message.includes(sign>0?'向右':'向左'),'direction',move);
     }
+    start();draw('aligned',25,-25,0,.88);
+    const shifted=read();
+    check(!shifted.ready && shifted.code==='position','combined displacement',shifted);
     start();draw('aligned');hold();
     gate.resume();now+=30000;
     const repeat=read();check(repeat.ready && repeat.reused,'unchanged tripod',repeat);

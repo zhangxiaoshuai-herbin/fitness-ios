@@ -240,6 +240,37 @@ window.FitnessAlignment = (() => {
         }
       }
     }
+    // A partially covered post can otherwise line up with a smaller
+    // background rectangle. If all expected corners remain in place, keep
+    // the missing-edge hint instead of asking for a new camera position.
+    if(guide.anchors.every(p=>{
+      const k=Math.round(p.y*height)*width+Math.round(p.x*width);
+      return hasEdge(frame,k) && cornerScore(frame,k)>0;
+    }))return '';
+    // A tripod can be off-centre on two axes at once. Look for a coherent
+    // displacement at several distances. Reject blank patches cheaply before
+    // checking all rails. This second pass can only suggest an adjustment.
+    const steps=[0,-6,6,-12,12,-18,18,-24,24];
+    for(const scale of [1,.88,1.12,.76]){
+      for(const dx of steps)for(const dy of steps){
+        if(scale===1 && (!dx || !dy))continue;
+        const map=transform(dx,dy,scale,0);
+        const [x,y]=map(guide.anchors[0].x*400,guide.anchors[0].y*300);
+        if(x<8 || y<8 || x>width-9 || y>height-9)continue;
+        const k=Math.round(y)*width+Math.round(x);
+        let lo=255,hi=0;
+        for(let i=-4;i<=4;i+=2)for(let j=-4;j<=4;j+=2){
+          const v=frame[k+i*width+j];lo=Math.min(lo,v);hi=Math.max(hi,v);
+        }
+        if(hi-lo<30 || !inspect(frame,guide,map).guide)continue;
+        const found=guide.anchors.map(p=>{
+          const [u,v]=map(400*p.x,300*p.y);
+          return {x:u/width,y:v/height};
+        });
+        const direction=correction(guide.anchors,found);
+        if(direction)return direction;
+      }
+    }
     return '';
   }
 

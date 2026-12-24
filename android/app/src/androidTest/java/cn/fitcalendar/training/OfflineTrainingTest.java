@@ -406,6 +406,11 @@ public class OfflineTrainingTest {
         waitFor("document.querySelector('#workout-entry .move-note')?.innerText.includes('肩上的杠')",15);
         js("document.querySelector('#workout-entry .move-note').scrollIntoView({block:'center'})");
         android.util.Log.i("TestRunner","Scripted replay verified 2.50s and 5.50s, reminder restored before logging");
+        // The upgrade suite shares app data across launches. End only our
+        // empty practice draft so the next test cannot resume the wrong lift.
+        tap("#discard-workout");
+        tap("#confirm-discard");
+        waitFor("!FitnessWorkout.id() && location.hash==='#today'",12);
     }
 
     @Test public void offlineReport() throws Exception {
@@ -546,6 +551,7 @@ public class OfflineTrainingTest {
         js("FitnessWorkout.start('自由训练','徒手深蹲')");
         waitFor("document.querySelector('#workout-camera')", 12);
         tap("#workout-camera");
+        waitFor("document.querySelector('#camera-equipment')?.value==='free'",12);
         loadMovie("squat-observed");
         try (BufferedReader file = new BufferedReader(new InputStreamReader(
                 test.getContext().getAssets().open("record-camera.js"), "UTF-8"))) {
@@ -584,6 +590,10 @@ public class OfflineTrainingTest {
         assertEquals("\"check\"",js(row+".dataset.matched"));
         assertEquals("0",js("document.querySelectorAll('#photo-overlay canvas').length"));
         android.util.Log.i("TestRunner","Lane change required approval before and after first lock");
+        tap("#camera-back");
+        tap("#discard-workout");
+        tap("#confirm-discard");
+        waitFor("!FitnessWorkout.id() && location.hash==='#today'",12);
     }
     // Only the two tests using the bundled public-domain camera fixture call
     // this helper. Retain the failing VP8 sample, never a real camera stream.

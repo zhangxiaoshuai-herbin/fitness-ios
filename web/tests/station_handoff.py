@@ -299,7 +299,7 @@ try:
         for scenario in ('normal','idle','limit','retry'):
             check_stop(host,page('trainee-'+scenario),scenario)
         host.locator('#station-open').click()
-        for preset,expected in (('airsquat','free'),('squat','rackSide'),('bench','bench'),('pulldown','pulldown'),('pushup','mat'),('','rack')):
+        for preset,expected in (('airsquat','free'),('squat','rackSide'),('bench','bench'),('pulldown','pulldown'),('pushup','mat'),('','auto')):
             pick.select_option(preset)
             host.locator('#station-open').click()
             host.locator('#station-code svg').wait_for()
@@ -307,6 +307,15 @@ try:
             b.goto(invitation)
             assert b.locator('#camera-equipment').input_value()==expected
             assert b.locator('#camera-equipment').is_disabled()==bool(preset)
+            if not preset:
+                host.evaluate("mockCamera.equipment='legpress'")
+                b.locator('#camera-start').click()
+                b.wait_for_function("document.querySelector('#camera-viewport').dataset.guide==='legpress' && !document.querySelector('#camera-record').disabled")
+                assert b.locator('#camera-equipment').input_value()=='auto'
+                assert b.locator('#camera-confirm,#point-layer').count()==0
+                print('PASS automatic station picked leg press with no taps',flush=True)
+                b.locator('#camera-start').click()
+                host.wait_for_function("!document.querySelector('#station-link').hidden")
             host.locator('#station-open').click()
         for pg,expected in ((a,1),(b,1),(host,0)):
             pg.goto(url+'#profile')

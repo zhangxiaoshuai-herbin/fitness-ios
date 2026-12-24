@@ -17,7 +17,7 @@ const FitnessStation=(()=>{
     if(!match || (match[3] && !Object.hasOwn(presets,match[3])))return false;
     invitation={id:match[1],ticket:match[2]};
     const name=presets[match[3]];
-    const preset=name?{fitnessStationPreset:true,fitnessCameraExercise:name,fitnessCameraEquipment:match[3]==='airsquat'?'free':shootingGuide(name).station}:{fitnessCameraEquipment:FitnessEquipment.templates[0].id};
+    const preset=name?{fitnessStationPreset:true,fitnessCameraExercise:name,fitnessCameraEquipment:match[3]==='airsquat'?'free':shootingGuide(name).station}:{fitnessCameraEquipment:'auto'};
     history.replaceState({fitnessStationLink:crypto.randomUUID(),...preset},'','#camera');
     return true;
   }
@@ -263,7 +263,7 @@ const FitnessStation=(()=>{
     }).join('');
     return '<a class="focus-back" href="#camera">‹ 返回拍摄</a>'+head('合作健身房工位','将这台带摄像头的设备固定在器械旁，屏幕朝向训练者。')+
       '<section class="panel vspace"><h2>扫码连接摄像头</h2><p>训练者用手机系统相机扫码，登录后确认连接。两台设备需连接同一可互访的 Wi-Fi。</p>'+
-      '<label>这台设备拍什么<select id="station-preset" class="select" '+(host?'disabled':'')+'><option value="">通用工位 · 扫码后选器械</option>'+options+'</select></label>'+
+      '<label>这台设备拍什么<select id="station-preset" class="select" '+(host?'disabled':'')+'><option value="">通用工位 · 自动识别器械</option>'+options+'</select></label>'+
       '<div id="station-code" class="station-code"></div><p id="station-status" role="status">工位未启用</p>'+
       '<button class="button primary" id="station-end" hidden>结束本次连接并换码</button>'+
       '<button class="button primary" id="station-open">启用这台设备</button> <a id="station-link" class="button quiet" hidden>本次连接链接</a>'+
