@@ -2,6 +2,28 @@ import XCTest
 @testable import Fitness
 
 final class SavedCaptureTests: XCTestCase {
+    func testDirectReviewIsLocalToOneFreshWorkoutRecording() {
+        let photo = UUID()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let reader = ClipPreviewReader(url: url, station: GymStation.rack.rawValue)
+        let clip = TrainingClip(station: GymStation.rack.rawValue, workoutID: UUID(), source: .phone)
+        var saved = CaptureReceipt(clip, preview: reader, directPhotoID: photo)
+        XCTAssertEqual(saved.directPhotoID, photo)
+        saved.continueCapturing()
+        XCTAssertNil(saved.directPhotoID)
+        XCTAssertNil(CaptureReceipt(clip, preview: reader).directPhotoID)
+        XCTAssertNil(CaptureReceipt(clip, directPhotoID: photo).directPhotoID)
+        XCTAssertNil(CaptureReceipt(clip, offerSelection: false, preview: reader, directPhotoID: photo).directPhotoID)
+        for other in [TrainingClip(station: clip.station, workoutID: clip.workoutID, source: .gym),
+                      TrainingClip(station: clip.station, source: .phone),
+                      TrainingClip(station: GymStation.legPress.rawValue, workoutID: clip.workoutID, source: .phone)] {
+            XCTAssertNil(CaptureReceipt(other, preview: reader, directPhotoID: photo).directPhotoID)
+        }
+        var counted = clip
+        counted.confirmedRepetitions = 4
+        XCTAssertNil(CaptureReceipt(counted, preview: reader, directPhotoID: photo).directPhotoID)
+    }
+
     @MainActor
     func testEachPickerUsesItsOwnVerifiedOriginalOrTheNewlyRepairedMovie() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

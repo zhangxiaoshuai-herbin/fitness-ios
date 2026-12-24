@@ -18,6 +18,12 @@ struct PhoneCaptureView: View {
     }
     @State private var confirmed = false
     @State private var receipt: CaptureReceipt?
+    @State private var recordingPhotoID: UUID?
+    @State private var requestedPhotoID: UUID?
+
+    private var canRequestAnalysis: Bool {
+        recordingPhotoID != nil && recordingPhotoID == trainingPhoto?.id && phase == .active
+    }
     private let done: () -> Void
     private let initialWorkoutID: UUID?
     private var workoutID: UUID? { initialWorkoutID ?? store.data.workoutDraft?.id }
@@ -48,7 +54,9 @@ struct PhoneCaptureView: View {
     var body: some View {
         content
             .onDisappear { voice.disable(); camera.muteCoach() }
-            .onChange(of: phase) { _, next in if next != .active { voice.disable() } }
+            .onChange(of: phase) { _, next in
+                if next != .active { voice.disable(); recordingPhotoID = nil; requestedPhotoID = nil }
+            }
             .onChange(of: trainingPhoto?.id) { _, _ in voice.disable() }
             .onChange(of: voice.recordingID) { old, new in
                 if old != nil && new == nil { camera.muteCoach() }
@@ -60,7 +68,8 @@ struct PhoneCaptureView: View {
 
     @ViewBuilder private var content: some View {
         if let receipt, receipt.reviewing, let clip = receipt.recording(in: store.clips) {
-            SavedCaptureView(clip: clip, next: { self.receipt?.continueCapturing() }, done: done, preview: receipt.preview)
+            SavedCaptureView(clip: clip, next: { self.receipt?.continueCapturing() }, done: done,
+                             preview: receipt.preview, directPhotoID: receipt.directPhotoID)
                 .id(clip.id)
         } else {
             capture
@@ -73,6 +82,8 @@ struct PhoneCaptureView: View {
             if let movie = CaptureReceipt.testMovie {
                 Button("用当前动作保存样片") {
                     guard let file = reserve() else { return }
+                    let saveOnly = ProcessInfo.processInfo.environment["FITNESS_UI_TEST_SAVE_ONLY"] == "1"
+                    requestedPhotoID = canRequestAnalysis && !saveOnly ? recordingPhotoID : nil
                     Task {
                         await Task.detached {
                             try? FileManager.default.copyItem(at: movie, to: file)
@@ -140,7 +151,11 @@ struct PhoneCaptureView: View {
                     }
                 }.aspectRatio(9.0/16, contentMode: .fit).background(.black)
                 if busy {
-                    Button(camera.state == .saving ? "正在保存…" : "结束并保存录像") { voice.finish(); camera.stop() }
+                    Button(camera.state == .saving ? "正在保存…" : (canRequestAnalysis ? "结束并分析" : "结束并保存录像")) {
+                        requestedPhotoID = canRequestAnalysis ? recordingPhotoID : nil
+                        voice.finish()
+                        camera.stop()
+                    }
                         .buttonStyle(ActionButton()).disabled(camera.state == .saving)
                 } else {
                     Label(camera.level ? "手机已摆正" : "请竖放手机，调平左右和前后倾角",
@@ -217,8 +232,14 @@ struct PhoneCaptureView: View {
     }
 
     private func reserve() -> URL? {
-        store.reservePhoneClip(station: exercise.station, workoutID: workoutID,
-                               manualMovement: plan.manualName(for: exercise))
+        requestedPhotoID = nil
+        recordingPhotoID = nil
+        guard let file = store.reservePhoneClip(station: exercise.station, workoutID: workoutID,
+                                                manualMovement: plan.manualName(for: exercise)) else { return nil }
+        if workoutID != nil, exercise != .other, exercise != .legPress {
+            recordingPhotoID = trainingPhoto?.id
+        }
+        return file
     }
 
     private func finishRecording(_ file: URL, stopPreview: () -> Bool) async {
@@ -228,7 +249,8 @@ struct PhoneCaptureView: View {
             preview.mark("saved")
             let offer = stopPreview()
             confirmed = false
-            receipt = CaptureReceipt(clip, offerSelection: offer, offerPlayback: offer, preview: preview)
+            receipt = CaptureReceipt(clip, offerSelection: offer, offerPlayback: offer, preview: preview,
+                                     directPhotoID: canRequestAnalysis ? requestedPhotoID : nil)
         } else if store.pendingPhoneClips(for: nil).contains(where: { store.clipURL($0) == file }) {
             camera.message = "录像还没存好。请到本机录像里尝试恢复。"
         } else {

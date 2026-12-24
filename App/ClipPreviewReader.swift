@@ -199,6 +199,42 @@ actor ClipPreviewReader {
             check.people[other].torso.uniqueMatch(in: frame.association.torsos) == index
     }
 
+    // The tripod may see an empty rack before the lifter walks in. Once
+    // anyone is visible we must decide at that point, never scan past a
+    // conflict or a partial repetition to find a more convenient wearer.
+    func directOpening(for photo: TrainingAppearance) async throws -> ClipAnalysisSelection? {
+        let length = try await duration()
+        guard length >= ClipWindow.minimum, !reader.usesLegPress else { return nil }
+        let last = ClipWindow().lastStart(duration: length)
+        for time in [0.0] + Self.searchTimes(after: 0, through: last) {
+            try Task.checkCancellation()
+            let sample = try await decode(at: time)
+            guard abs(sample.time - time) <= 0.10, length - sample.time >= 1 else { return nil }
+            let first = try await identify(sample)
+            if first.people.isEmpty { continue }
+            let a = extendedSides(first)
+            guard a.left || a.right, photo.match(in: first) == 0,
+                  let second = try await confirmationFrame(after: first.time) else { return nil }
+            let b = extendedSides(second)
+            guard (a.left && b.left) || (a.right && b.right),
+                  Self.corroborates(photo, index: 0, in: first, with: second) else { return nil }
+            try Task.checkCancellation()
+            return ClipAnalysisSelection(requestedTime: time, frameTime: first.time, torso: first.people[0].torso)
+        }
+        return nil
+    }
+
+    // A suggested person alone is insufficient. Both frames must show a
+    // single person at rest, with the same visible side extended.
+    private func extendedSides(_ frame: PoseFrame) -> (left: Bool, right: Bool) {
+        guard frame.people.count == 1, frame.association.isDistinct(0) else { return (false, false) }
+        let person = frame.people[0]
+        func extended(_ side: PoseSide) -> Bool {
+            (reader.angle(person, side: side, image: frame.image)?.angle ?? 0) >= 150
+        }
+        return (extended(.left), extended(.right))
+    }
+
     // A manually marked area is a search hint only. It never selects someone.
     func nextStart(after start: Double, through last: Double,
                    area: ClipSearchArea? = nil, photo: TrainingAppearance? = nil) async throws -> ClipPreviewMatch? {

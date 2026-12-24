@@ -1173,7 +1173,12 @@ final class TrainingFlowTests: XCTestCase {
     }
 
     @MainActor
-    private func checkTrainingPhoto(laneChange: Bool) {
+    func testFinishAndAnalyzeStartsEachLockedPhoneSetWithoutPickingAgain() {
+        checkTrainingPhoto(laneChange: false, direct: true)
+    }
+
+    @MainActor
+    private func checkTrainingPhoto(laneChange: Bool, direct: Bool = false) {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
@@ -1182,6 +1187,7 @@ final class TrainingFlowTests: XCTestCase {
         app.launchEnvironment["FITNESS_UI_TEST_CAPTURE_SQUAT"] = "1"
         app.launchEnvironment["FITNESS_UI_TEST_PHOTO"] = "1"
         if laneChange { app.launchEnvironment["FITNESS_UI_TEST_LANE_CHANGE"] = "1" }
+        if !direct && !laneChange { app.launchEnvironment["FITNESS_UI_TEST_SAVE_ONLY"] = "1" }
         app.launch()
         let start = app.buttons["today.start"]
         waitForVisibleAction(start)
@@ -1238,6 +1244,26 @@ final class TrainingFlowTests: XCTestCase {
             XCTAssertTrue(analyze.waitForExistence(timeout: 10))
             XCTAssertEqual(analyze.label, "分析选中的训练者")
             XCTAssertFalse(matched.exists)
+            return
+        }
+        if direct {
+            let report = app.navigationBars["训练录像分析"]
+            for round in 1...2 {
+                XCTAssertTrue(report.waitForExistence(timeout: 30))
+                XCTAssertFalse(analyze.exists)
+                XCTAssertFalse(matched.exists)
+                XCTAssertFalse(app.buttons["capture.review"].exists)
+                XCTAssertFalse(app.buttons["videoSet.open"].exists)
+                attachPreview("停止即分析第" + String(round) + "组", in: app)
+                if round == 1 {
+                    let next = app.buttons["capture.next"]
+                    waitForVisibleAction(next)
+                    next.tap()
+                    waitForVisibleAction(save)
+                    XCTAssertFalse(report.exists)
+                    save.tap()
+                }
+            }
             return
         }
         XCTAssertTrue(matched.waitForExistence(timeout: 20))

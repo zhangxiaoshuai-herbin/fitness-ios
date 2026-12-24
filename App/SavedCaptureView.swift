@@ -15,16 +15,23 @@ struct CaptureReceipt {
     let id: UUID
     private(set) var reviewing: Bool
     private(set) var preview: ClipPreviewReader?
+    private(set) var directPhotoID: UUID?
 
     init(_ clip: TrainingClip, offerSelection: Bool = true, offerPlayback: Bool = false,
-         preview: ClipPreviewReader? = nil) {
+         preview: ClipPreviewReader? = nil, directPhotoID: UUID? = nil) {
         id = clip.id
         reviewing = (offerSelection && clip.canOfferFirstAnalysis) || (offerPlayback && clip.station == ImportedExercise.other.station)
-        if reviewing && clip.canOfferFirstAnalysis { self.preview = preview }
+        if reviewing && clip.canOfferFirstAnalysis {
+            self.preview = preview
+            if clip.source == .phone, clip.workoutID != nil, !clip.isLegPress, preview != nil {
+                self.directPhotoID = directPhotoID
+            }
+        }
     }
 
     mutating func continueCapturing() {
         preview = nil
+        directPhotoID = nil
         reviewing = false
     }
 
@@ -48,12 +55,41 @@ struct SavedCaptureView: View {
     let next: () -> Void
     let done: () -> Void
     var preview: ClipPreviewReader? = nil
+    var directPhotoID: UUID? = nil
+    @Environment(\.scenePhase) private var phase
+    @State private var declined = false
+    @State private var direct = false
     @State private var submitted = false
     @State private var checking = false
 
     private var selecting: Bool {
         !submitted && clip.canOfferFirstAnalysis && store.analysisFailures[clip.id] == nil &&
         store.analyzingClip != clip.id && store.queuedAnalysisPosition(for: clip.id) == nil
+    }
+
+    private var directLock: TrainingPhotoLock? {
+        guard !declined, !direct, selecting, phase == .active, let directPhotoID,
+              let lock = store.trainingLock, lock.id == directPhotoID, lock.applies(to: clip),
+              clip.source == .phone, !clip.isLegPress, let workout = clip.workoutID,
+              store.data.workoutDraft?.id == workout, store.clips.contains(clip),
+              preview?.matches(url: store.clipURL(clip), station: clip.station) == true else { return nil }
+        return lock
+    }
+
+    // Only an explicit stop on this recording has a photo ID. The task
+    // disappears on "next", manual selection, or leaving the active scene.
+    @MainActor private func verify(_ lock: TrainingPhotoLock) async {
+        guard let preview, await preview.verifiedOriginal,
+              let selection = try? await preview.directOpening(for: lock.appearance),
+              !Task.isCancelled, directLock?.id == lock.id else {
+            if !Task.isCancelled { declined = true }
+            return
+        }
+        declined = true
+        if store.enqueueAnalysis(for: clip.id, selection: selection) {
+            submitted = true
+            direct = true
+        }
     }
 
     private var finishTitle: String {
@@ -64,7 +100,7 @@ struct SavedCaptureView: View {
         return "完成"
     }
 
-    var body: some View {
+    private var saved: some View {
         Screen {
             VStack(alignment: .leading, spacing: 6) {
                 Label((clip.recordedExerciseName ?? clip.displayStation) + " · 已存到本机", systemImage: "checkmark.circle")
@@ -81,6 +117,11 @@ struct SavedCaptureView: View {
             if !clip.canAnalyze {
                 SavedMoviePreview(clip: clip, url: store.clipURL(clip))
                     .id(clip.id)
+            } else if let lock = directLock {
+                ProgressView("正在核对开录画面")
+                    .task(id: lock.id) { await verify(lock) }
+                Button("自己选人和起点") { declined = true }
+                    .accessibilityIdentifier("capture.pickInstead")
             } else if selecting {
                 ClipSelectionPanel(clip: clip, draft: ClipSelectionDraft(), preview: preview) {
                     submitted = true
@@ -97,7 +138,7 @@ struct SavedCaptureView: View {
                     }.buttonStyle(.plain).accessibilityIdentifier("capture.review")
                 }
             }
-            if selecting || clip.isLegPress {
+            if (selecting && directLock == nil) || clip.isLegPress {
                 Button { checking = true } label: {
                     Label("回看并手动核对", systemImage: "play.circle").frame(minHeight: 44)
                 }.accessibilityIdentifier("capture.manual")
@@ -106,16 +147,27 @@ struct SavedCaptureView: View {
         .sheet(isPresented: $checking) {
             ClipCountEditor(clip: clip, suggestion: nil, showsPlayback: true)
         }
-        .navigationTitle(selecting ? (clip.isLegPress ? "腿举侧拍计次" : "点选自己") : "刚才这组")
+        .navigationTitle(selecting && directLock == nil ? (clip.isLegPress ? "腿举侧拍计次" : "点选自己") : "刚才这组")
+    }
+
+    var body: some View {
+        Group {
+            if direct {
+                ClipAnalysisView(clip: clip)
+            } else {
+                saved
+            }
+        }
+        .onChange(of: phase) { _, next in if next != .active { declined = true } }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button(finishTitle, action: done)
+                Button(finishTitle) { declined = true; done() }
                     .accessibilityIdentifier("capture.done")
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            Button(clip.source == .phone ? "再拍一组" : "再接收一段", action: next)
+            Button(clip.source == .phone ? "再拍一组" : "再接收一段") { declined = true; next() }
                 .buttonStyle(ActionButton(prominent: false))
                 .accessibilityIdentifier("capture.next")
                 .padding(.horizontal, 20).padding(.vertical, 8)

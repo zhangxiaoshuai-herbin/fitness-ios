@@ -275,6 +275,25 @@ final class TrainingAppearanceTests: XCTestCase {
     }
 
     #if os(macOS)
+    func testDirectOpeningUsesRealMovieAndDeclinesTwoLanes() async throws {
+        let station = GymStation.rack.rawValue
+        let asset = try movie("squat-observed")
+        let reader = ClipPoseReader(asset: asset, station: station)
+        let still = try await reader.frame(3.5)
+        let photo = try XCTUnwrap(TrainingAppearance(frame: still, person: 0))
+        let pair = ClipPreviewReader(url: try movie("squat-two-lanes").url, station: station)
+        let rejected = try await pair.directOpening(for: photo)
+        XCTAssertNil(rejected)
+        let single = ClipPreviewReader(url: asset.url, station: station)
+        let selected = try await single.directOpening(for: photo)
+        let opening = try XCTUnwrap(selected)
+        XCTAssertEqual(opening.requestedTime, 0)
+        let duration = try await single.duration()
+        let review = try await reader.analyze(selection: opening, duration: duration) { _ in }
+        XCTAssertEqual(review.completions.count, 3)
+        XCTAssertNil(review.stopReason)
+    }
+
     func testVisionReferenceDeclinesBothCopiesOfTheSameLifter() async throws {
         func reader(_ name: String) throws -> ClipPoseReader {
             ClipPoseReader(asset: try movie(name), station: GymStation.rack.rawValue)
