@@ -6,7 +6,7 @@ plugins {
 def trialChannel = providers.gradleProperty("trialChannel").orNull == "true"
 def upgradeFixture = providers.gradleProperty("upgradeFixture").orNull == "true"
 if (upgradeFixture && !trialChannel) throw new GradleException("Upgrade fixtures require the trial channel")
-def currentCode = 109
+def currentCode = 110
 
 android {
     namespace 'cn.fitcalendar.training'

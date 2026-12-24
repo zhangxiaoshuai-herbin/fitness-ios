@@ -379,17 +379,23 @@ const FitnessClips=(()=>{
         index.append(jump);
       }
       const requested=request?.clip===row.id && row.owner===owner && !linked;
-      if(requested && request.continueReview)directReview=play;
+      if(requested && request.continueReview)directReview=()=>play.click();
       if(linked)group.append(element('small','已计入 · '+linked.name+' '+linked.amount+' 次','clip-linked'));
       else if(review)group.append(element('small','回看后可核对次数并记组','muted'));
       if(review && ClipCount.supports(linked?.name||row.label) && !linked?.motionReview){
         const analyze=element('button','分析动作','button quiet compact');
-        analyze.type='button';analyze.onclick=()=>{play.click();dialog.querySelector('#count-start')?.click();};
+        const run=verified=>{
+          play.click();
+          ClipCount.startReview(dialog.querySelector('#count-start'),verified);
+        };
+        analyze.type='button';analyze.onclick=()=>run(false);
         play.className='button quiet compact';
         analyze.className='button primary compact';
         actions.prepend(analyze);
         if(requested && (request.continueReview ||
-           (rows.length===1 && row.subjectHint && !row.imported)))directReview=analyze;
+           (rows.length===1 && row.subjectHint && !row.imported))){
+          directReview=()=>run(!request.continueReview && request.verified===true);
+        }
       }
       if(linked?.motionReview){
         const moment=ClipCount.summary(group,linked,play,url,row.blob);
@@ -405,7 +411,7 @@ const FitnessClips=(()=>{
     }
     if(index && moments.length)ClipCount.highlight(index,moments);
     region.append(section);
-    if(directReview && !dialog.open && !document.hidden)directReview.click();
+    if(directReview && !dialog.open && !document.hidden)directReview();
   }
   function count(owner) {
     return transact('readonly',table=>table.index('owner').count(owner));

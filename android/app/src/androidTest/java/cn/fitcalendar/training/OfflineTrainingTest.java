@@ -768,12 +768,19 @@ public class OfflineTrainingTest {
         js("document.querySelector('#workout-video-only').scrollIntoView({block:'center'})");
         screenshot("finish");
         assertEquals("\"完成训练并分析\"",js("document.querySelector('#workout-video-only').textContent"));
+        boolean verified = "true".equals(js("FitnessCamera.videoFor(FitnessWorkout.id())?.verified===true"));
+        android.util.Log.i("TestRunner","Verified opening before review: "+verified);
         tap("#workout-video-only");
-        waitFor("document.querySelector('#count-confirm')?.disabled===false", 50);
+        waitFor("['pick','count','done'].includes(document.querySelector('.clip-count')?.dataset.state)", 50);
         screenshot("recordPick");
-        assertEquals("true",js("document.querySelector('.count-note').innerText.includes('已按开录位置预选')"));
         assertEquals("0",js("JSON.parse(localStorage.getItem(storageKey)).logs[0].sets"));
-        tap("#count-confirm");
+        if (verified) {
+            assertEquals("false",js("!!document.querySelector('#count-confirm')"));
+        } else {
+            assertEquals("true",js("document.querySelector('#count-confirm')?.disabled===false"));
+            assertEquals("true",js("document.querySelector('.count-note').innerText.includes('已按开录位置预选')"));
+            tap("#count-confirm");
+        }
         waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)", 225);
         js("document.querySelector('.clip-count').scrollIntoView({block:'center'})");
         android.util.Log.i("TestRunner","recorded "+js("document.querySelector('.clip-count').innerText"));

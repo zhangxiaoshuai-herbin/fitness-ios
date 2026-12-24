@@ -73,14 +73,14 @@ def run(browser,origin):
     expect(q('#workout-video-only')).to_have_text('完成训练并分析')
     q('#workout-video-only').click()
     q('.result-page').wait_for()
-    q('#count-confirm').wait_for(timeout=35000)
-    print(q('.count-note').inner_text())
-    expect(q('.count-note')).to_contain_text('按开录位置预选')
-    q('#count-confirm').click()
+    page.wait_for_function("['pick','count','done'].includes(document.querySelector('.clip-count')?.dataset.state)",timeout=35000)
+    expect(q('#count-confirm')).to_have_count(0)
+    assert page.evaluate('JSON.parse(localStorage.getItem(storageKey)).logs[0].sets')==0
     page.wait_for_function("['idle','done'].includes(document.querySelector('.clip-count').dataset.state)",timeout=55000)
     print(q('.clip-count').inner_text())
     assert not errors,errors
     assert page.evaluate('JSON.parse(localStorage.getItem(storageKey)).logs[0].sets')==0
+    expect(q('#count-start')).to_have_text('重新选人')
     expect(q('#count-save')).to_have_text('保存这组 · 3 次',timeout=1500)
     expect(q('.clip-verification')).not_to_be_visible()
     expect(q('.coach-tip')).to_contain_text('下一组')
@@ -92,7 +92,7 @@ def run(browser,origin):
     expect(q('.motion-summary')).to_be_visible()
     expect(q('dialog[open]')).to_have_count(0)
     assert page.evaluate('JSON.parse(localStorage.getItem(storageKey)).logs[0].total')==3
-    print('PASS capture, opening suggestion, report, explicit adoption and reload')
+    print('PASS capture, verified direct analysis, report, explicit adoption and reload')
 
 
 if __name__=='__main__':

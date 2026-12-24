@@ -5,7 +5,10 @@
 const ClipCount=(()=>{
   const kinds=new Map([['徒手深蹲','squat'],['杠铃背蹲','squat'],['俯卧撑','pushup']]);
   const supports=name=>kinds.has(name);
-  const replayFor=new WeakMap();
+  const replayFor=new WeakMap(), starters=new WeakMap();
+  function startReview(button,verified){
+    starters.get(button)?.(verified===true);
+  }
   const element=(tag,name,text)=>{
     const node=document.createElement(tag);
     if(name)node.className=name;
@@ -213,7 +216,8 @@ const ClipCount=(()=>{
     const panel=element('section','clip-count'),note=element('p','count-note');
     note.setAttribute('role','status');
     const movement=form.elements.movement;
-    const start=button('count-start','分析这组',begin);
+    const start=button('count-start','分析这组',()=>begin(false));
+    starters.set(start,begin);
     const cancel=button('count-cancel','取消',()=>reset('已取消，录像和记录未改动。'));
     const head=element('div','count-head'),area=element('div','count-area');
     const title=element('b','','动作分析');
@@ -360,7 +364,7 @@ const ClipCount=(()=>{
       const duration=((performance.now()-job.began)/1000).toFixed(1);
       release();area.replaceChildren();state('done');
       title.textContent=trusted?'完整回位 '+n+' 次':'需要核对';
-      start.textContent='重新分析';
+      start.textContent=job.direct?'重新选人':'重新分析';
       note.textContent=trusted?'':(stop||data.reason||'未确认完整动作。')+
         (n?' 有 '+n+' 个回位可核对。':'')+' 请手动核对次数。';
       const times=element('div','count-times');
@@ -445,7 +449,7 @@ const ClipCount=(()=>{
       area.append(adopt);
       panel.scrollIntoView({block:'nearest'});
     }
-    async function begin(){
+    async function begin(verified){
       if(active || !supports(movement.value))return;
       reset();range.stop();video.pause();
       const source=element('video'), canvas=element('canvas'),controller=new AbortController();
@@ -590,6 +594,27 @@ const ClipCount=(()=>{
         }catch{fail();}
       }
       function choose(options,from){
+        const hint=row.subjectHint;
+        // A solo detection must not override a conflicting opening position.
+        // Count competing boxes before checking who can be selected.
+        const atOpening=hint && Math.abs(row.subjectHintMs-from*1000)<=65;
+        const matches=atOpening ? options.map(({box:b},i)=>{
+          if(!b)return -1;
+          const dx=b.x+b.width/2-hint.x-hint.width/2,dy=b.y+b.height/2-hint.y-hint.height/2;
+          const ratio=(a,b)=>Math.min(a,b)/Math.max(a,b);
+          return Math.hypot(dx,dy)<.28*hint.height &&
+            Math.abs(dx)<Math.min(.05,.35*Math.min(hint.width,b.width)) &&
+            ratio(hint.height,b.height)>.72 && ratio(hint.width,b.width)>.58 ? i : -1;
+        }).filter(i=>i>=0):[];
+        const suggestion=matches.length===1 && options[matches[0]].selectable ? matches[0] : null;
+        if(verified && !row.imported && job.name===row.label && !range.read() && !hasMarks() &&
+           options.length===1 && suggestion===0 && Math.abs(row.subjectHintMs-from*1000)<1){
+          job.direct=true;
+          title.textContent='已核对开录位置';
+          note.textContent='正在本机分析，需要换人可取消重选。';
+          count(0,from);
+          return;
+        }
         state('pick');title.textContent='哪一位是你？';
         const image=element('div','count-image');image.append(canvas);
         const confirm=button('count-confirm','是我，开始分析',()=>{
@@ -611,19 +636,6 @@ const ClipCount=(()=>{
           Object.assign(b.style,{left:100*box.x+'%',top:100*box.y+'%',width:100*box.width+'%',height:100*box.height+'%'});
           image.append(b);boxes.push(b);
         });
-        const hint=row.subjectHint;
-        // A solo detection must not override a conflicting opening position.
-        // Count competing boxes before checking who can be selected.
-        const atOpening=hint && Math.abs(row.subjectHintMs-from*1000)<=65;
-        const matches=atOpening ? options.map(({box:b},i)=>{
-          if(!b)return -1;
-          const dx=b.x+b.width/2-hint.x-hint.width/2,dy=b.y+b.height/2-hint.y-hint.height/2;
-          const ratio=(a,b)=>Math.min(a,b)/Math.max(a,b);
-          return Math.hypot(dx,dy)<.28*hint.height &&
-            Math.abs(dx)<Math.min(.05,.35*Math.min(hint.width,b.width)) &&
-            ratio(hint.height,b.height)>.72 && ratio(hint.width,b.width)>.58 ? i : -1;
-        }).filter(i=>i>=0):[];
-        const suggestion=matches.length===1 && options[matches[0]].selectable ? matches[0] : null;
         pick(hint?suggestion:options.length===1 && options[0].selectable?0:null);
         const prompt=atOpening?'位置和开录时对不上，请点自己的编号。':'请点自己的编号。';
         note.textContent=(picked===null?prompt:hint?'已按开录位置预选，请核对绿框。':'确认绿框里是你。')+timing;
@@ -665,5 +677,5 @@ const ClipCount=(()=>{
     }
     return {reset};
   }
-  return {supports,valid,mount,summary,feedback,reminder,highlight,focusFor,check:name=>checks.get(name)};
+  return {supports,valid,mount,startReview,summary,feedback,reminder,highlight,focusFor,check:name=>checks.get(name)};
 })();

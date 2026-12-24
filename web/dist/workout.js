@@ -666,7 +666,7 @@ const FitnessWorkout = (() => {
         if (!persist({...data,logs:[log,...data.logs],rotation})) return;
       }
       nextReview=!savedLog && requested && savedClips===1 && requested===singleReview()
-        ? {owner:id,clip:requested} : null;
+        ? {owner:id,clip:requested,verified:FitnessCamera.videoFor(id)?.verified===true} : null;
       draft=null;
       save(draftKey,null);
       showResult(savedLog || log,'today',true);

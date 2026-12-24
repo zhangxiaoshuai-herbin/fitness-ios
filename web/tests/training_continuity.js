@@ -74,9 +74,15 @@ async function camera(owner='one',startFresh=false) {
     document:{getElementById:el, createElement:node, addEventListener(){}}, window:{addEventListener(){}},
     OffscreenCanvas:class {}, createImageBitmap:async()=>({close(){}}),
     performance:{now:()=>now},
+    MessageChannel:class {
+      constructor(){this.port1={close(){}};this.port2=this.port1;}
+    },
     Worker:class {
       constructor(){worker=this;}
-      postMessage(data){this.last=data;}
+      postMessage(data,transfer){
+        if(data.opening){this.port=transfer[2];return;}
+        this.last=data;
+      }
       terminate(){}
     },
     setTimeout(fn,ms){const timer={fn,at:now+ms};timers.add(timer);return timer;},
@@ -114,8 +120,9 @@ async function camera(owner='one',startFresh=false) {
     assert.equal(worker.last.allowRetry,false);
     assert.equal(await frame(clear),'yes');
   }
-  function record(id=owner,stream=input) {
+  function record(id=owner,stream=input,paired=false) {
     const recorder = {state:'recording',stream};
+    if(paired)recorder.addEventListener=()=>{};
     ui.beginRecording(recorder,id);
     sync(true);
     return recorder;
@@ -143,6 +150,31 @@ async function camera(owner='one',startFresh=false) {
   }
   return {frame,worker,verify:el('photo-verify'),ui,video,record,advance,coach,sync};
 }
+
+test('two fresh solo checks can qualify only the exact in-memory opening',async()=>{
+  for(const scenario of ['solo','no proof','shift','second person','late crowd','wrong owner','stopped']){
+    const {ui,record,worker,advance}=await camera();
+    const current=record('one',undefined,true);
+    await advance(90);
+    worker.onmessage({data:clear});
+    await advance(390);
+    if(scenario==='second person')worker.onmessage({data:{...clear,count:2}});
+    if(scenario==='stopped')current.state='inactive';
+    const pair={first:person().box,second:person(scenario==='shift'?.7:.503).box};
+    worker.port.onmessage({data:scenario==='no proof'?null:pair});
+    if(scenario==='late crowd')worker.onmessage({data:{...clear,count:2}});
+    const hint=ui.takeHint(current,scenario==='wrong owner'?'other':'one');
+    if(scenario==='wrong owner')assert.equal(hint,null);
+    else {
+      assert.ok(hint,scenario);
+      assert.equal(hint.subjectHintMs,65);
+      assert.equal(ui.verifiedOpening(JSON.parse(JSON.stringify(hint))),false);
+      assert.deepEqual(Object.keys(hint).sort(),['owner','subjectHint','subjectHintMs']);
+    }
+    assert.equal(ui.verifiedOpening(hint),scenario==='solo',scenario);
+    assert.equal(ui.takeHint(current,'one'),null);
+  }
+});
 
 test('an outfit elsewhere or a disappearance before the first green box needs approval',async()=>{
   const other={match:person(.61).box,count:1};

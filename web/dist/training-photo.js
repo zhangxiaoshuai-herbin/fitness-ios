@@ -7,7 +7,7 @@ const TrainingPhoto = (() => {
   let retained, session;
   // A different recording, even on the same stream, cannot use this hint.
   // Never retain the photo, clothing, pose landmarks or a person index here.
-  const openings=new WeakMap();
+  const openings=new WeakMap(), verified=new WeakSet();
   function beginRecording(recorder,owner){
     if(owner && session?.owner===owner && session.input===recorder.stream)session.beginRecording(recorder);
   }
@@ -34,7 +34,7 @@ const TrainingPhoto = (() => {
       input.getVideoTracks()[0]?.readyState==='live' && !input.getVideoTracks()[0]?.muted;
     const verify=el('photo-verify');
     let followed=false, confirmAgain=false, pendingStamp=-Infinity;
-    let retry=null,lastSample=-Infinity,lastCount=0,opening=null;
+    let retry=null,lastSample=-Infinity,lastCount=0,opening=null,checking=null;
     // Only compare a frozen selection with the first fresh frames of this camera.
     // A later set may reuse the outfit, never this position or an earlier confirmation.
     let anchor=null,approval=null;
@@ -74,7 +74,7 @@ const TrainingPhoto = (() => {
     function clearPicture(){
       discardSpare();
       if(still) { still.width=0; still.height=0; still=null; }
-      chosen=null; previous=null; retry=null; lastSample=-Infinity; lastCount=0; opening=null;
+      chosen=null; previous=null; retry=null; lastSample=-Infinity; lastCount=0; opening=null; checking=null;
       layer.replaceChildren();
       frame.classList.remove('photo-freeze');
     }
@@ -186,15 +186,16 @@ const TrainingPhoto = (() => {
         ratio(a.height,b.height)>.72 && ratio(a.width,b.width)>.58;
     }
     // Slow devices may finish inference too late for live tracking. Take
-    // two additional *recorded-stream* observations at fixed capture times.
-    // Delayed replies can only suggest an opening position in review. Never
-    // use them to restore a live green box or another recording's selection.
+    // Check two recorded-stream frames independently of live tracking.
+    // A delayed reply may supply a hint but cannot restore a live lock.
+    // Only the original in-memory hint can qualify for direct analysis.
     function verifyFirstSecond(recorder,start,box){
       const token=generation, width=video.videoWidth, height=video.videoHeight;
+      const check=checking={recorder,start,uncertain:false};
       let last=video.currentTime;
       const valid=()=>token===generation && alive() && recorder.state==='recording' &&
         recorder.stream===input && video.videoWidth===width && video.videoHeight===height &&
-        !video.paused && video.readyState>=2 && !openings.has(recorder);
+        !video.paused && video.readyState>=2 && checking===check;
       function capture(){
         const ms=Math.round(performance.now()-start);
         if(!valid() || ms<=0 || ms>1000 || video.currentTime<=last)return null;
@@ -213,7 +214,10 @@ const TrainingPhoto = (() => {
           clearTimeout(deadline);port1.close();
           if(!valid() || !data || !continuous(box,data.first) || !continuous(data.first,data.second))return;
           const {x,y,width,height}=data.first;
-          openings.set(recorder,{owner,subjectHint:{x,y,width,height},subjectHintMs:a.ms});
+          if(!openings.has(recorder))openings.set(recorder,{owner,subjectHint:{x,y,width,height},subjectHintMs:a.ms});
+          const hint=openings.get(recorder);
+          if(!check.uncertain && lastCount===1 && !confirmAgain && !retry && row.dataset.matched==='yes' &&
+             continuous(hint.subjectHint,data.first) && continuous(hint.subjectHint,data.second))verified.add(hint);
         };
         worker.postMessage({opening:[first,second],check:cue},[first,second,port2]);
       }
@@ -265,7 +269,7 @@ const TrainingPhoto = (() => {
       // An in-flight preview from before start is never an opening frame.
       if(stamp<=start || previousTime<=time)return;
       const {x,y,width:w,height:h}=match;
-      openings.set(recorder,{owner,subjectHint:{x,y,width:w,height:h},subjectHintMs:Math.round(stamp-start)});
+      if(!openings.has(recorder))openings.set(recorder,{owner,subjectHint:{x,y,width:w,height:h},subjectHintMs:Math.round(stamp-start)});
       opening=null;
     }
     function highlight(match,count,uncertain,stamp){
@@ -320,6 +324,12 @@ const TrainingPhoto = (() => {
       }else{
         status(recording?'已暂停跟随，录像继续。先练完这组。':
           count>1?'暂时分不清，请和旁人站开一些。':'正在找你，请让上衣和大腿露出来。');
+      }
+      // This proof selects the opening only. ReviewTracking checks every
+      // subsequent sample and stops on ambiguous crossings.
+      if(checking && stamp<=checking.start+1000 && (count!==1 || !near || defer || confirmAgain)){
+        checking.uncertain=true;
+        verified.delete(openings.get(checking.recorder));
       }
       noteOpening(match,count,stamp,now);
       expiry=setTimeout(()=>{
@@ -445,7 +455,7 @@ const TrainingPhoto = (() => {
       stop();row.hidden=true;primary.onclick=null;other.onclick=null;verify.onclick=null;status('');
     },record(value){
       if(recording===value)return;
-      if(!value)opening=null;
+      if(!value){opening=null;checking=null;}
       else approval=null;
       discardSpare();
       recording=value;buttons();
@@ -462,5 +472,6 @@ const TrainingPhoto = (() => {
   window.addEventListener('pagehide',release);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)close();});
   return {sync,close,release,checkWorkout,beginRecording,takeHint,
+    verifiedOpening:hint=>verified.has(hint),
     hasReference:id=>!!id && retained?.owner===id,busy:()=>!!session?.busy()};
 })();

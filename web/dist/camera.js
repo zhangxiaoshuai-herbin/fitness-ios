@@ -378,6 +378,7 @@ const FitnessCamera = (() => {
           FitnessClips.save(clip,savedOwner,label,local.ext,false,opening).then(id=>{
             local.id=id;
             local.reviewable=!!opening && !stopped && ClipCount.supports(label);
+            local.verified=local.reviewable && TrainingPhoto.verifiedOpening?.(opening)===true;
             local.message=(stopped?stopped+' ':'')+(savedOwner?'录像已保存到本次训练。':
               recordingOwner?'已录部分保存在「我的」本机录像库，未关联训练。':'录像已保存到「我的」本机录像库。');
             window.dispatchEvent(new Event('fitness-clip-ready'));
