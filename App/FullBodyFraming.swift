@@ -48,13 +48,19 @@ struct TripodEdges: Sendable {
 
     func matches(_ next: Self) -> Bool {
         guard width == next.width, height == next.height else { return false }
-        var before = [0, 0, 0, 0], after = before, agreed = before
+        var lost = [0, 0, 0, 0], agreed = lost
         for i in patches.indices {
             let q = Self.quadrant(i)
             let a = patches[i], b = next.patches[i]
-            if !a.isEmpty { before[q] += 1 }
-            if !b.isEmpty { after[q] += 1 }
-            guard !a.isEmpty, a.count == b.count else { continue }
+            guard !a.isEmpty else { continue }
+            if b.isEmpty {
+                // Count the original patches individually. New texture elsewhere
+                // must not compensate for the lens being covered on one side.
+                lost[q] += 1
+                if lost[q] >= 2 { return false }
+                continue
+            }
+            guard a.count == b.count else { return false }
             var dot = 0, aa = 0, bb = 0
             for i in a.indices {
                 dot += a[i] * b[i]
@@ -63,8 +69,6 @@ struct TripodEdges: Sendable {
             }
             if Double(dot) >= 0.91 * sqrt(Double(aa) * Double(bb)) { agreed[q] += 1 }
         }
-        // Losing most of a previously detailed corner can mean a covered lens.
-        for q in before.indices where before[q] >= 3 && after[q] <= 1 { return false }
         return agreed.reduce(0, +) >= 4 && agreed.filter { $0 > 0 }.count >= 3
     }
 }

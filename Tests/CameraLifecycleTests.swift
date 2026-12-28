@@ -5,9 +5,8 @@ import XCTest
 final class CameraLifecycleTests: XCTestCase {
     func testPortraitSquatKeepsBackgroundDespiteLimbMotionButRejectsTripodShift() async throws {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "squat-observed", withExtension: "mp4"))
-        let reader = AVAssetImageGenerator(asset: AVURLAsset(url: url))
-        reader.requestedTimeToleranceBefore = .zero
-        reader.requestedTimeToleranceAfter = .zero
+        // Use the same forward-only decoder as the actual in-app preview.
+        let reader = ClipPreviewReader(url: url, station: GymStation.airSquat.rawValue)
         let width = 720, height = 1280
         func sample(_ image: CGImage, x: Int = 0, y: Int = 0) throws -> TripodEdges? {
             let cropWidth = image.height * 9 / 16
@@ -27,11 +26,15 @@ final class CameraLifecycleTests: XCTestCase {
             }
         }
 
-        let (opening, _) = try await reader.image(at: .zero)
-        let anchor = try XCTUnwrap(sample(opening))
+        let opening = try await reader.decode(at: 0)
+        XCTAssertEqual(opening.time, 0, accuracy: 0.081)
+        let anchor = try XCTUnwrap(sample(opening.image))
         var matched = 0
         for frame in stride(from: 6, through: 198, by: 6) {
-            let (image, _) = try await reader.image(at: CMTime(value: Int64(frame), timescale: 24))
+            let seconds = Double(frame) / 24
+            let liveFrame = try await reader.decode(at: seconds)
+            XCTAssertEqual(liveFrame.time, seconds, accuracy: 0.081)
+            let image = liveFrame.image
             if let live = try sample(image), anchor.matches(live) { matched += 1 }
             for (x, y) in [(12, 0), (0, -12)] {
                 if let moved = try sample(image, x: x, y: y) {
@@ -94,7 +97,7 @@ final class CameraLifecycleTests: XCTestCase {
             check.sample(fresh, at: 6.5)
             check.sample(fresh, at: 6.75)
             XCTAssertFalse(check.confirmed)
-            XCTAssertNil(check.reference(now: 7))
+            XCTAssertTrue(check.reference(now: 7) == nil)
         }
     }
 
