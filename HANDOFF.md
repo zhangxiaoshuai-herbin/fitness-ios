@@ -30,9 +30,9 @@
 
 # 接手时已有的产品和缺口
 
-[打开网页试用](https://fitness-calendar-training.zhw445611.chatgpt.site/)　[查看 GitHub 仓库](https://github.com/zhangxiaoshuai-herbin/fitness-ios)　[查看本轮安卓测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/51600677609)
+[打开网页试用](https://fitness-calendar-training.zhw445611.chatgpt.site/)　[查看 GitHub 仓库](https://github.com/zhangxiaoshuai-herbin/fitness-ios)　[查看本轮安卓测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52255660788)
 
-网页第 91 版已上线，安卓 v110 测试对应提交 c37828d，安装包与 v109 内测版签名一致。已有 v92 或 v93 的用户请保留旧应用，按[内测说明](android/TRIAL.md)另装新版。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
+网页第 94 版已上线，安卓 v113 测试对应提交 d77423e，安装包与 v110 内测版签名一致。已有 v92 或 v93 的用户请保留旧应用，按[内测说明](android/TRIAL.md)另装新版。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
 
 ### iPhone · 拍完一组直接看分析
 
@@ -59,6 +59,16 @@
 - [原生录像检查](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52238063763)通过 17 项。Mac 上用 Vision 读取公开深蹲样片，先从另一时刻的画面提取衣着线索。首次测试在开头没有读到完整的衣着颜色。修正后通过连续核对，得到 3 次完整回位，双人并排样片不直接选人。不是健身房身份识别率测试。
 - [iPhone 训练照](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52238143768)通过 31 项单元测试、3 项界面测试。覆盖两组直接分析、换位要求手选、仅保存不自动入队和解除锁定。模拟器用固定姿态驱动开头的匹配，检查是否进入分析界面。另在修改连续核对前的 `d11db81` 上通过[连拍检查](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52236388867)，32 项单元测试、4 项界面测试。界面测试时长不代表推理速度。
 - [iPhone 免签归档](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52238087337)和包内检查通过，尚无真机签名和 TestFlight 分发。仍需在真实器械、移动三脚架和旁人穿过时复测。
+
+### 安卓 v113 和网页第 94 版 · 组间复盘
+
+当前训练用手机拍照锁定后，徒手深蹲、杠铃背蹲和俯卧撑支持「结束并分析」。只打开刚保存的本机原片，继续取景但不录制。换页、换训练、开始新录像或切到后台不会自动打开旧片。每一组单独核对开录画面。本人或次数不确定时保留手动确认。共享工位一次扫码一组，仍按原流程断开。
+
+一段录像只关联一组。确认后和本次训练一起保存，关闭分析可继续拍。摄像头、拍照参考和机位检查沿用同一取景页。重量选填。只在主动选择关联后更新已有手记组。用户已输入的待记内容可以带入。完成训练时保留每段的回位标记和可核对的分析结果。
+
+录像分析期间保留摄像头预览，暂停实时取景检测和穿着比对。关掉分析页后等新帧，分别核对原机位和当前入镜者。旧的识别结果不得恢复跟随。位置有变化、多人入镜或缺少有效参考时保留人工核对。断网模拟器通过 9 项升级与拍摄测试，测试范围和内测包校验值见[安卓验收记录](android/TRIAL.md)。
+
+[连续两组测试](web/tests/live_set.py)用公开样片和浏览器录制两次，分别确认 3 次、3 次加 12.5 公斤，再手记 3 次。重开后的报告合计 3 组 9 次，两组保留独立的回看入口。[关联与异常测试](web/tests/live_set_guards.py)覆盖手记组拆分、待记内容、存储失败重试、重复提交与另一页面的变更。样片无法证明实地拍摄准确率。
 
 ### 安卓 v110 和网页第 91 版 · 直接看单段录像报告
 
