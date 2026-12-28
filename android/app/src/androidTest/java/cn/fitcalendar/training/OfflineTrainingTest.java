@@ -29,6 +29,9 @@ public class OfflineTrainingTest {
             if ("true".equals(js("Boolean(" + expression + ")"))) return;
             SystemClock.sleep(250);
         }
+        if (expression.contains("#camera-record")) {
+            android.util.Log.e("TestRunner","Framing before timeout "+js("window.cameraSteps"));
+        }
         fail(expression + " timed out " + js("window.rackState?.() || document.querySelector('.clip-count')?.innerText || document.body.innerText.slice(-550)+' '+window.testError"));
     }
     void tap(String selector) throws Exception {
@@ -563,7 +566,7 @@ public class OfflineTrainingTest {
             for (String line; (line=file.readLine())!=null;) script.append(line).append((char)10);
             js(script.toString());
         }
-        waitFor("window.performSet", 20);
+        waitFor("window.performSet", 45);
         tap("#camera-start");
         waitFor("document.querySelector('#live').readyState>=2 && !document.querySelector('#training-photo').hidden", 20);
         tap("#photo-action");

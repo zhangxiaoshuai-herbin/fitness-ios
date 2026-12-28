@@ -4,44 +4,63 @@
   const {Input,MP4,BlobSource,VideoSampleSink}=await import(new URL('/media-decode.mjs',location.origin).href);
   const input=new Input({formats:[MP4],source:new BlobSource(movie)});
   const track=await input.getPrimaryVideoTrack();
-  let iterator=new VideoSampleSink(track).samples();
-  const first=(await iterator.next()).value;
-  let picture=first.toVideoFrame();
-  first.close();
+  // Decode this fixed ten-second test clip before starting the camera.
+  // Copy samples out of the decoder's finite buffer pool. Rendering, pose
+  // inference, encoding and subsequent replay still run in real time.
+  const frames=[];
+  let next=0;
+  for await (const sample of new VideoSampleSink(track).samples()){
+    try{
+      if(frames.length && sample.timestamp+1e-6<next)continue;
+      if(frames.length)next+=1/15;
+      const frame=sample.toVideoFrame();
+      try{
+        const data=new Uint8Array(frame.allocationSize());
+        const layout=await frame.copyTo(data);
+        frames.push({time:sample.timestamp,data,init:{format:frame.format,layout,
+          codedWidth:frame.visibleRect.width,codedHeight:frame.visibleRect.height}});
+      }finally{frame.close();}
+    }finally{sample.close();}
+  }
+  input.dispose();
+  if(frames.length!==151)throw Error('Unexpected camera sample count '+frames.length);
+  let picture=frames[0];
+  // Only fixture state, no camera frames or training records in test logs.
+  window.cameraSteps=[];
+  let previous;
+  const changes=new MutationObserver(()=>{
+    const approval=document.querySelector('#camera-confirm');
+    if(!approval)return;
+    const state=[approval.checked,approval.disabled,document.querySelector('#camera-status')?.textContent].join(' ');
+    if(previous===state)return;
+    previous=state;
+    cameraSteps.push([Math.round(performance.now()),state]);
+    if(cameraSteps.length>8)cameraSteps.shift();
+  });
+  changes.observe(document.querySelector('#camera-status'),{childList:true,subtree:true,characterData:true});
   // Present fresh buffers, even while the subject waits. Supply the same
   // YUV pixel layout a camera would send when the decoder exposes it.
   const camera=new MediaStreamTrackGenerator({kind:'video'});
   const writer=camera.writable.getWriter();
   const start=performance.now();
-  const canvas=new OffscreenCanvas(picture.displayWidth,picture.displayHeight);
+  const canvas=new OffscreenCanvas(picture.init.codedWidth,picture.init.codedHeight);
   const ctx=canvas.getContext('2d',{alpha:false});
-  console.info('Fixture format',picture.format,picture.displayWidth,picture.displayHeight);
-  // Keep the preview alive between sets. During the lift the decoder
-  // drives this same writer, so a busy runner cannot silently advance
-  // the source by several frames between two camera ticks.
+  console.info('Fixture format',picture.init.format,picture.init.codedWidth,picture.init.codedHeight);
+  // Keep presenting the same pose on fresh frames between sets.
   let idleWrite=null, performing=false;
   async function emit(){
     await writer.ready;
-    const frame=picture.clone();
     const timestamp=Math.round((performance.now()-start)*1000);
+    let copy=new VideoFrame(picture.data,{...picture.init,timestamp});
     try {
-      let copy;
-      if(window.testShift){
+      if(window.testShift || !['I420','NV12'].includes(copy.format)){
         ctx.fillStyle='#202020';ctx.fillRect(0,0,canvas.width,canvas.height);
-        ctx.drawImage(frame,window.testShift,0);
-        copy=new VideoFrame(canvas,{timestamp});
-      }else if(['I420','NV12'].includes(frame.format)){
-        const raw=new Uint8Array(frame.allocationSize());
-        const layout=await frame.copyTo(raw);
-        copy=new VideoFrame(raw,{format:frame.format,layout,codedWidth:frame.visibleRect.width,
-          codedHeight:frame.visibleRect.height,timestamp});
-      }else{
-        ctx.drawImage(frame,0,0);
+        ctx.drawImage(copy,window.testShift||0,0);
+        copy.close();
         copy=new VideoFrame(canvas,{timestamp});
       }
-      try { await writer.write(copy); }
-      finally { copy.close(); }
-    }finally{frame.close();}
+      await writer.write(copy);
+    }finally{copy.close();}
   }
   const tick=setInterval(()=>{
     if(performing || idleWrite || writer.desiredSize<=0)return;
@@ -86,35 +105,27 @@
   };
   window.rewindSet=async()=>{
     window.finishedSet=false;
-    iterator=new VideoSampleSink(track).samples();
-    const frame=(await iterator.next()).value;
-    picture.close();
-    picture=frame.toVideoFrame();
-    frame.close();
+    picture=frames[0];
     window.rewound=true;
   };
   window.performSet=async(until=Infinity)=>{
     performing=true;
     try {
       await idleWrite;
-      let next=0, frames=0, due=performance.now(), maxGap=0, last=due;
+      let sent=0, due=performance.now(), maxGap=0, last=due;
       const began=last;
-      for await(const sample of iterator){
-        if(sample.timestamp>until){sample.close();break;}
-        if(sample.timestamp+1e-6<next){sample.close();continue;}
-        next+=1/15;
-        picture.close();
-        picture=sample.toVideoFrame();
-        sample.close();
+      for(const sample of frames.slice(1)){
+        if(sample.time>until)break;
+        picture=sample;
         await new Promise(r=>setTimeout(r,Math.max(0,due-performance.now())));
         const now=performance.now();
         maxGap=Math.max(maxGap,now-last);
         last=now;
         due=Math.max(due+1000/15,now+50);
         await emit();
-        frames++;
+        sent++;
       }
-      window.delivery={frames,maxGap:Math.round(maxGap),ms:Math.round(performance.now()-began)};
+      window.delivery={frames:sent,maxGap:Math.round(maxGap),ms:Math.round(performance.now()-began)};
     }finally{performing=false;}
     // Give the recorder a stable ending with the actual last camera frame.
     await new Promise(r=>setTimeout(r,400));
@@ -122,7 +133,6 @@
   };
   window.endCamera=()=>{
     clearInterval(tick);
-    picture.close();
-    input.dispose();
+    changes.disconnect();frames.length=0;picture=null;
   };
 })().catch(e=>window.testError=e.message);
