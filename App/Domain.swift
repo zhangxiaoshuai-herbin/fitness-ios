@@ -263,6 +263,9 @@ struct ClipAnalysisSelection: Codable, Equatable {
     var requestedEnd: Double?
     // Only an explicit continuation may carry earlier evidence into a new run.
     var resumeAfter: Double?
+    // Only the automatic opening check may mark a stationary setup.
+    // This is not an identity or permission to select a future recording.
+    var checkedSetup: Bool?
 
     var window: ClipWindow { ClipWindow(start: requestedTime, end: requestedEnd) }
 
@@ -335,6 +338,7 @@ struct MotionReview: Codable, Equatable {
     var requestedEnd: Double?
     var skippedRanges: [TrackingGap]?
     var sideViewCue: SideViewCue?
+    var checkedSetup: Bool?
 
     var startsMidClip: Bool { (requestedStart ?? 0) > 0 || start > 0.25 }
     var hasTrackingGaps: Bool { skippedRanges?.isEmpty == false }

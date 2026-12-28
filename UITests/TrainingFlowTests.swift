@@ -810,6 +810,52 @@ final class TrainingFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testSaveOnePhoneSetDuringWorkoutAndResumeWithoutDuplicates() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
+        for key in ["FITNESS_UI_TEST_WINDOW", "FITNESS_UI_TEST_TEMPO", "FITNESS_UI_TEST_QUICK_SET",
+                    "FITNESS_UI_TEST_DRAFT_SET"] { app.launchEnvironment[key] = "1" }
+        func openAnalysis(_ sets: Int) {
+            app.launch()
+            let resume = app.buttons["workout.resume"]
+            XCTAssertTrue(resume.waitForExistence(timeout: 20))
+            let progress = app.staticTexts["today.progress"]
+            XCTAssertTrue(progress.label.contains("已记 \(sets) 组"), progress.label)
+            waitForVisibleAction(resume)
+            resume.tap()
+            let library = app.buttons["查看或分析本次录像 · 1 段"]
+            XCTAssertTrue(library.waitForExistence(timeout: 12))
+            library.tap()
+            let analysis = app.buttons["clip.library.analysis"]
+            XCTAssertTrue(analysis.waitForExistence(timeout: 12))
+            analysis.tap()
+        }
+        openAnalysis(0)
+        let save = app.buttons["clip.draftSave"]
+        let recorded = app.staticTexts["clip.draftRecorded"]
+        XCTAssertTrue(save.waitForExistence(timeout: 12))
+        XCTAssertTrue(save.label.contains("确认 3 次"), save.label)
+        let edit = app.buttons["clip.draftEdit"]
+        waitForVisibleAction(edit)
+        edit.tap()
+        XCTAssertTrue(app.textFields["clip.draftWeight"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.textFields["实际完成次数"].value as? String, "3")
+        app.buttons["取消"].tap()
+        waitForVisibleAction(save)
+        attachPreview("训练中一键记组", in: app)
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(recorded.waitForExistence(timeout: 10))
+        XCTAssertTrue(recorded.label.contains("3 次"), recorded.label)
+        app.terminate()
+        openAnalysis(1)
+        XCTAssertTrue(recorded.waitForExistence(timeout: 12))
+        XCTAssertFalse(save.exists)
+        XCTAssertFalse(edit.exists)
+    }
+
+    @MainActor
     func testConfirmOnePhoneSetFromReportAndReopenWithoutDuplicates() {
         continueAfterFailure = false
         let app = XCUIApplication()

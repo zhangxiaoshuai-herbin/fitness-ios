@@ -194,6 +194,11 @@ struct ClipPoseReader {
             throw ClipSelectionLost()
         }
         var review = try await analyze(seed: seed, index: index, duration: limit, trace: trace, progress: progress)
+        if selection.checkedSetup == true, selection.requestedEnd == nil, selection.resumeAfter == nil,
+           selection.requestedTime > 0, selection.requestedTime <= 9,
+           abs(review.start - selection.frameTime) <= 1.0 / 600 {
+            review.checkedSetup = true
+        }
         if selection.requestedEnd != nil || selection.requestedTime > 0 {
             review.requestedStart = selection.requestedTime
             review.requestedEnd = selection.requestedEnd

@@ -138,6 +138,7 @@ jobs:
               -only-testing:FitnessTests/WorkoutVideoReportTests
               -only-testing:FitnessTests/RepTempoTests
               -only-testing:FitnessUITests/TrainingFlowTests/testConfirmOnePhoneSetFromReportAndReopenWithoutDuplicates
+              -only-testing:FitnessUITests/TrainingFlowTests/testSaveOnePhoneSetDuringWorkoutAndResumeWithoutDuplicates
               -only-testing:FitnessUITests/TrainingFlowTests/testHiddenAutomaticCountNeedsConfirmationAndAnExplicitSet
               -only-testing:FitnessUITests/TrainingFlowTests/testWorkoutReportCanVerifyHiddenClipAndKeepSelectionAfterFiltering
             )

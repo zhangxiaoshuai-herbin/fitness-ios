@@ -344,6 +344,7 @@ struct ClipLibrary: View {
                         NavigationLink {
                             ClipAnalysisView(clip: clip)
                         } label: { Text(store.analysisLabel(for: clip)) }
+                        .accessibilityIdentifier("clip.library.analysis")
                     }
                     if let source = clip.source { Text(source.rawValue).font(.caption).foregroundStyle(Ink.muted) }
                     ClipWorkoutLink(clip: clip)

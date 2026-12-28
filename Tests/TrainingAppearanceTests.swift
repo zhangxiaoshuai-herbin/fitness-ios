@@ -320,11 +320,13 @@ final class TrainingAppearanceTests: XCTestCase {
             }
         }
         let opening = try XCTUnwrap(selected)
+        XCTAssertEqual(opening.checkedSetup, true)
         XCTAssertTrue((0...1).contains(opening.requestedTime))
         let start = try await reader.frame(opening.requestedTime)
         XCTAssertEqual(photo.match(in: start), 0)
         let duration = try await single.duration()
         let review = try await reader.analyze(selection: opening, duration: duration) { _ in }
+        if opening.requestedTime > 0 { XCTAssertEqual(review.checkedSetup, true) }
         XCTAssertEqual(review.completions.count, 3)
         XCTAssertNil(review.stopReason)
     }

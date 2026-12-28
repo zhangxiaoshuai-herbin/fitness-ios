@@ -162,7 +162,12 @@ struct FitnessApp: App {
                     logs[0] = WorkoutLog(id: logs[0].id, date: .now, name: "杠铃背蹲练习", sets: [],
                                          withinPlan: false, capturedClips: recorded.count)
                 }
-                let data = AppData(didDismissOnboarding: true, logs: logs, clips: recorded)
+                var data = AppData(didDismissOnboarding: true, logs: logs, clips: recorded)
+                if ProcessInfo.processInfo.environment["FITNESS_UI_TEST_DRAFT_SET"] == "1", let id = logs.first?.id {
+                    data.logs = []
+                    data.workoutDraft = WorkoutDraft(id: id, startedAt: .now,
+                        session: TrainingSession(name: "杠铃背蹲练习"), withinPlan: false)
+                }
                 let folder = file.deletingLastPathComponent().appending(path: "Clips")
                 try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 for part in recorded {

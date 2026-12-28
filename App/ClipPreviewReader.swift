@@ -262,7 +262,8 @@ actor ClipPreviewReader {
                                                     height: frame.image.height) else { return nil }
                 return firstMatch
             }
-            firstMatch = ClipAnalysisSelection(requestedTime: time, frameTime: frame.time, torso: frame.people[0].torso)
+            firstMatch = ClipAnalysisSelection(requestedTime: time, frameTime: frame.time,
+                                               torso: frame.people[0].torso, checkedSetup: true)
             if n == 0 {
                 guard let second = try await confirmationFrame(after: frame.time) else { return nil }
                 let b = extendedSides(second)

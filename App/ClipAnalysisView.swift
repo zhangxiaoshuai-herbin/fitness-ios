@@ -9,6 +9,7 @@ struct ClipAnalysisView: View {
     private var queuePosition: Int? { store.queuedAnalysisPosition(for: clip.id) }
     @State private var checking: TrainingClip?
     @State private var pendingSet: VideoSetRequest?
+    @State private var failedDraftSave = false
     var body: some View {
         if let item = store.videoReportItem(for: clip.id) {
             analysisScreen(item)
@@ -22,6 +23,7 @@ struct ClipAnalysisView: View {
         let confirmed = current.confirmedRepetitions
         let failure = current.analysisFailure
         let review = current.review
+        let draftSet = store.draftVideoSet(for: item)
         return Screen {
             if let review = item.currentReview {
                 Panel {
@@ -55,6 +57,13 @@ struct ClipAnalysisView: View {
                     if let seconds = review.processingSeconds {
                         Text("本机分析用时 " + seconds.formatted(.number.precision(.fractionLength(1))) + " 秒")
                             .font(.footnote).foregroundStyle(Ink.muted)
+                    }
+                    if let draftSet {
+                        draftActions(draftSet)
+                    } else if let confirmed, let linked = store.videoSetContext(for: current.id)?.linked,
+                              confirmed == linked.reps, current.workoutID == store.data.workoutDraft?.id {
+                        Label("已记入本次训练 · " + String(confirmed) + " 次", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(Ink.accent).accessibilityIdentifier("clip.draftRecorded")
                     }
                     let coaching = RepCoaching(item: item)
                     RepCoachLink(cue: coaching, number: item.number, url: store.clipURL(current))
@@ -113,13 +122,17 @@ struct ClipAnalysisView: View {
             Panel {
                 if let confirmed { Text("本人核对 · \(confirmed) 次").font(.headline) }
                 NavigationLink("回看整段录像") { ClipPlayer(url: store.clipURL(clip), startTime: 0) }
-                Button(confirmed == nil ? "手动核对本段次数" : "修改核对次数") {
-                    checking = current
+                if draftSet == nil {
+                    Button(confirmed == nil ? "手动核对本段次数" : "修改核对次数") {
+                        checking = current
+                    }
                 }
                 if let confirmed, let context = store.videoSetContext(for: clip.id) {
                     if let linked = context.linked, linked.reps == confirmed {
-                        Label("已计入本次训练 · \(linked.reps) 次", systemImage: "checkmark.circle")
-                            .font(.footnote).foregroundStyle(Ink.muted)
+                        if item.currentReview == nil || context.workoutID != store.data.workoutDraft?.id {
+                            Label("已计入本次训练 · \(linked.reps) 次", systemImage: "checkmark.circle")
+                                .font(.footnote).foregroundStyle(Ink.muted)
+                        }
                     } else if confirmed > 0 || context.linked != nil {
                         if let linked = context.linked {
                             Text("训练里这组仍是 \(linked.reps) 次。").font(.footnote).foregroundStyle(Ink.muted)
@@ -186,10 +199,31 @@ struct ClipAnalysisView: View {
             }
         }
         .sheet(item: $checking) { snapshot in
-            ClipCountEditor(clip: snapshot, suggestion: current == snapshot ? item.editorSuggestion : nil)
+            ClipCountEditor(clip: snapshot,
+                            suggestion: current == snapshot ? (draftSet == nil ? item.editorSuggestion : draftSet?.suggestion) : nil,
+                            draftSet: current == snapshot ? draftSet : nil)
         }
         .sheet(item: $pendingSet) { request in
             NavigationStack { VideoSetEditor(context: request.context, count: request.count) }
+        }
+    }
+
+    @ViewBuilder private func draftActions(_ offer: FitnessStore.DraftVideoSet) -> some View {
+        if let count = offer.suggestion {
+            Button("确认 \(count) 次，保存这组") {
+                failedDraftSave = !store.saveDraftVideoSet(offer, count: count)
+            }
+            .buttonStyle(ActionButton())
+            .accessibilityHint(offer.context.exercise + "，保存到本次训练，重量留空")
+            .accessibilityIdentifier("clip.draftSave")
+        }
+        Button(offer.suggestion == nil ? "手动核对本段次数" : "改次数或填重量") {
+            checking = offer.clip
+        }
+        .frame(minHeight: 44).accessibilityIdentifier("clip.draftEdit")
+        if failedDraftSave {
+            Text("这组没保存。请检查原片和当前训练，再核对一次。")
+                .font(.footnote).foregroundStyle(Ink.warning)
         }
     }
 
@@ -223,7 +257,8 @@ struct ClipAnalysisView: View {
     private func stamp(_ t: Double) -> String { String(format: "%d:%05.2f", Int(t)/60, t.truncatingRemainder(dividingBy: 60)) }
 }
 
-/// Both entry points confirm the clip only. Recording a set is a separate decision.
+/// The clip-only choice never writes a set. A separate, explicit action
+/// is available when there is exactly one active workout destination.
 struct ClipCountEditor: View {
     @EnvironmentObject private var store: FitnessStore
     @Environment(\.dismiss) private var dismiss
@@ -232,9 +267,13 @@ struct ClipCountEditor: View {
     let showsPlayback: Bool
     @State private var enteredCount: String
     @State private var initialSuggestion: Int?
+    @State private var draftSet: FitnessStore.DraftVideoSet?
+    @State private var weight = ""
     @State private var issue: String?
 
-    init(clip: TrainingClip, suggestion: Int?, number: Int? = nil, showsPlayback: Bool = false) {
+    init(clip: TrainingClip, suggestion: Int?, number: Int? = nil, showsPlayback: Bool = false,
+         draftSet: FitnessStore.DraftVideoSet? = nil) {
+        _draftSet = State(initialValue: draftSet)
         self.showsPlayback = showsPlayback || number != nil
         self.clip = clip
         self.number = number
@@ -251,8 +290,25 @@ struct ClipCountEditor: View {
                     }
                 }
                 TextField("实际完成次数", text: $enteredCount).keyboardType(.numberPad)
-                Text("核对结果先保存在录像里，按需计入这次训练。").font(.footnote)
-                Button("保存核对结果") {
+                if let draftSet {
+                    TextField("重量（kg，选填）", text: $weight).keyboardType(.decimalPad)
+                        .accessibilityIdentifier("clip.draftWeight")
+                    Button("保存并计入本次训练") {
+                        guard let count = Int(enteredCount) else { return }
+                        if store.saveDraftVideoSet(draftSet, count: count, kilograms: MeasurementInput.value(weight)) {
+                            dismiss()
+                        } else {
+                            issue = store.storageError ?? "训练或录像有变化，未记组。请返回后再试。"
+                        }
+                    }
+                    .disabled(Int(enteredCount).map { !(1...999).contains($0) } ?? true ||
+                              MeasurementInput.invalid(weight, range: 0...1000))
+                    .accessibilityIdentifier("clip.draftSaveEdited")
+                    Text("只保存次数时，不会记组或保存重量。").font(.footnote)
+                } else {
+                    Text("核对结果先保存在录像里，按需计入这次训练。").font(.footnote)
+                }
+                Button(draftSet == nil ? "保存核对结果" : "只保存核对次数") {
                     if let count = Int(enteredCount) { save(count) }
                 }.disabled(Int(enteredCount).map { !(0...999).contains($0) } ?? true)
                 if clip.confirmedRepetitions != nil {
@@ -266,7 +322,8 @@ struct ClipCountEditor: View {
 
     private func save(_ count: Int?) {
         guard let item = store.videoReportItem(for: clip.id),
-              item.canSaveVerification(from: clip, prefilled: initialSuggestion) else {
+              draftSet.map({ store.draftVideoSet(for: item) == $0 }) ??
+                item.canSaveVerification(from: clip, prefilled: initialSuggestion) else {
             issue = "录像已有变化，请返回后重新核对。"
             return
         }

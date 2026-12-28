@@ -872,6 +872,53 @@ final class FitnessStore: ObservableObject {
         return VideoSetContext(clip: clip, sets: sets, libraryIDs: libraryIDs)
     }
 
+    // A draft save can never fall through to the finished-workout path.
+    // Keep the exact review and candidate sets the user actually saw.
+    struct DraftVideoSet: Equatable {
+        let clip: TrainingClip
+        let context: VideoSetContext
+        let suggestion: Int?
+    }
+
+    func draftVideoSet(for item: WorkoutVideoReport.Item) -> DraftVideoSet? {
+        let clip = item.clip
+        guard clip.source == .phone, clip.canAnalyze, !clip.isLegPress,
+              item.accounting == .unconfirmed, let review = item.currentReview,
+              let id = clip.workoutID, data.workoutDraft?.id == id,
+              !data.logs.contains(where: { $0.id == id }),
+              let context = videoSetContext(for: clip.id), context.workoutID == id,
+              context.linked == nil, !context.hasReplacementChoice else { return nil }
+        // A user-selected excerpt must never be offered as the full set.
+        // A verified stationary lead-in can be confirmed with one explicit
+        // tap. Keep the original start, warning and replay window unchanged.
+        let checkedStart = review.checkedSetup == true && review.requestedStart.map {
+            $0 > 0 && $0 <= 9 && abs($0 - review.start) <= 0.1
+        } == true
+        let canSuggest = (item.suggestedCount != nil || checkedStart) &&
+            review.requestedEnd == nil && review.stopReason == nil && !review.interrupted &&
+            !review.hasTrackingGaps && review.hasUsableCoverage && !review.needsCoverageReview &&
+            review.validCycles && (1...999).contains(review.completions.count) &&
+            review.start >= 0 && review.end.isFinite &&
+            review.visibleSamples <= review.samples && review.visibleSamples >= review.completions.count
+        return DraftVideoSet(clip: clip, context: context, suggestion: canSuggest ? review.completions.count : nil)
+    }
+
+    func saveDraftVideoSet(_ offer: DraftVideoSet, count: Int, kilograms: Double? = nil) -> Bool {
+        let snapshot = offer.clip
+        guard (1...999).contains(count), kilograms.map({ (0...1000).contains($0) }) ?? true,
+              let item = videoReportItem(for: snapshot.id), draftVideoSet(for: item) == offer,
+              let index = clips.firstIndex(of: snapshot), clips.filter({ $0.id == snapshot.id }).count == 1,
+              FileManager.default.isReadableFile(atPath: clipURL(snapshot).path) else { return false }
+        let record = SetRecord(exercise: offer.context.exercise, reps: count,
+                               kilograms: kilograms, videoClipID: snapshot.id)
+        // This records a completed set, possibly viewed after another set.
+        // Leave the current exercise and running rest timer untouched.
+        return mutate {
+            $0.clips?[index].confirmedRepetitions = count
+            $0.workoutDraft?.sets.append(record)
+        }
+    }
+
     // Only a reviewed full phone recording in a finished workout may skip
     // the separate count and set editors. Keep ambiguous links in the editor.
     func quickSetContext(for item: WorkoutVideoReport.Item) -> VideoSetContext? {
