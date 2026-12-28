@@ -22,7 +22,8 @@ globalThis.RepCycles = (() => {
     const pull = kind === 'pulldown';
     if (!shoulder || (!pull && (!hip || !ankle))) return null;
     const squat = kind === 'squat';
-    const a = squat ? hip : shoulder, b = at(squat ? 25 : 13), c = squat ? ankle : joint(points[15+side],width,height,pull ? .45:.6);
+    const a = squat ? hip : shoulder, b = pull ? joint(points[13+side],width,height,.4) : at(squat ? 25 : 13);
+    const c = squat ? ankle : joint(points[15+side],width,height,pull ? .35:.6);
     if (!b || !c) return null;
     const span = ankle?.x - shoulder.x, rise = ankle?.y - shoulder.y;
     const size = Math.min(width, height);
@@ -51,7 +52,7 @@ globalThis.RepCycles = (() => {
     return {
       s:shoulder,h:hip,a:ankle, time, angle: Math.round(degrees * 100) / 100,
       reach: pull?a.y-c.y:c.y-a.y, length,
-      weak:pull && c.score<.6,
+      weak:pull && Math.min(b.score,c.score)<.6,
       overhead:!pull || (a.y-c.y>=.6*length && a.y-b.y>=.23*length),
       lowered:!pull || b.y>=a.y-.05*length,
       score: pull ? Math.min(shoulder.score,b.score,c.score) :

@@ -39,7 +39,44 @@ function landmarks(image){
   for(const pose of poses)pose.fill(null,0,11);
   return poses;
 }
-function observe(image,time,prepared,sourceHeight=image.height) {
+// A hand near a cable can be lost to pixel rounding. Recheck that
+// exact image with a horizontal margin. Never replace the torso used for
+// identity or combine arm joints from opposite sides or timestamps.
+function recoverGrip(image,poses,sourceHeight){
+  if(poses.length!==1)return;
+  const [base]=poses,w=image.width,h=image.height;
+  const clear=p=>p && p.visibility>=.6 && (p.presence??1)>=.6 &&
+    p.x>=0 && p.x<=1 && p.y>=0 && p.y*h<sourceHeight;
+  const sides=[0,1];
+  const arm=(p,i)=>[11,13,15].every(k=>clear(p[k+i]));
+  if(sides.some(i=>arm(base,i)))return;
+  const candidates=sides.filter(i=>clear(base[11+i]) && base[13+i]?.visibility>=.32 &&
+    base[15+i]?.visibility>=.25 && base[23+i]?.visibility>=.6);
+  if(!candidates.length)return;
+  const dx=Math.max(1,Math.round(w*.025));
+  const view=new OffscreenCanvas(w,h);
+  const g=view.getContext('2d',{alpha:false,willReadFrequently:true});
+  try{
+    for(const shift of [dx,-dx]){
+      g.fillStyle='#000';g.fillRect(0,0,w,h);g.drawImage(image,shift,0);
+      const sample=view.transferToImageBitmap();
+      let found;
+      try{found=landmarks(sample);}finally{sample.close();}
+      if(found.length!==1)return;
+      const fresh=found[0].map(p=>p && ({...p,x:p.x-shift/w}));
+      const distance=i=>Math.hypot((base[i].x-fresh[i].x)*w,(base[i].y-fresh[i].y)*h);
+      for(const i of candidates){
+        if(!arm(fresh,i) || !(fresh[23+i]?.visibility>=.6))continue;
+        const span=Math.hypot((base[23+i].x-base[11+i].x)*w,(base[23+i].y-base[11+i].y)*h);
+        if(!(span>=16 && distance(11+i)<.23*span && distance(23+i)<.35*span &&
+            distance(13+i)<.36*span && distance(15+i)<.46*span))continue;
+        base[13+i]=fresh[13+i];base[15+i]=fresh[15+i];
+        return;
+      }
+    }
+  }finally{view.width=view.height=0;}
+}
+function observe(image,time,prepared,sourceHeight=image.height,pull=false) {
   const w=image.width,h=image.height;
   if (!frame) {
     frame=new OffscreenCanvas(w,h);
@@ -49,6 +86,7 @@ function observe(image,time,prepared,sourceHeight=image.height) {
   ctx.drawImage(image,0,0);
   const poses=prepared?.time===time && prepared.w===w && prepared.h===h &&
     Array.isArray(prepared.poses)?prepared.poses:landmarks(image);
+  if(pull)recoverGrip(image,poses,sourceHeight);
   if (sourceHeight<h) for(const pose of poses)for(let i=11;i<=16;i++){
     if(pose[i]?.y*h>=sourceHeight)pose[i]=null;
   }
@@ -173,7 +211,7 @@ async function run({type,image,time,index,kind,retryLast,stamp,prepared,sourceHe
   if (type==='init') {await prepare(0.5);return {ready:true};}
   if (type==='infer')return {time,w:image.width,h:image.height,poses:landmarks(image)};
   if (type==='preview') {
-    preview=observe(image,time,null,sourceHeight);
+    preview=observe(image,time,null,sourceHeight,kind==='pulldown');
     const {bodies}=preview;
     return {options:bodies.map((p,i)=>({box:p?.box,selectable:ReviewTracking.selectable(bodies,i)}))};
   }
@@ -202,7 +240,7 @@ async function run({type,image,time,index,kind,retryLast,stamp,prepared,sourceHe
         return {ok:true,held:true};
       }
     }
-    const raw=observe(image,time,prepared,sourceHeight);
+    const raw=observe(image,time,prepared,sourceHeight,kind==='pulldown');
     const {bodies,poses,w,h}=raw;
     if(held){
       // Never bridge a cut, a crossing or an unverified player seek. A
