@@ -821,14 +821,20 @@ final class TrainingFlowTests: XCTestCase {
             let resume = app.buttons["workout.resume"]
             XCTAssertTrue(resume.waitForExistence(timeout: 20))
             let progress = app.staticTexts["today.progress"]
-            XCTAssertTrue(progress.label.contains("已记 \(sets) 组"), progress.label)
+            XCTAssertTrue(progress.waitForExistence(timeout: 10))
+            XCTAssertTrue(progress.label.contains("已存 1 段录像"), progress.label)
+            if sets == 0 {
+                XCTAssertFalse(progress.label.contains("已记"), progress.label)
+            } else {
+                XCTAssertTrue(progress.label.contains("已记 \(sets) 组"), progress.label)
+            }
             waitForVisibleAction(resume)
             resume.tap()
             let library = app.buttons["查看或分析本次录像 · 1 段"]
-            XCTAssertTrue(library.waitForExistence(timeout: 12))
+            waitForVisibleAction(library)
             library.tap()
             let analysis = app.buttons["clip.library.analysis"]
-            XCTAssertTrue(analysis.waitForExistence(timeout: 12))
+            waitForVisibleAction(analysis)
             analysis.tap()
         }
         openAnalysis(0)
