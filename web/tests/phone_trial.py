@@ -1,4 +1,4 @@
-"""Exercise the offline iPhone trial form, including old and camera-only records."""
+"""Exercise the offline phone trial form, including old and camera-only records."""
 import os
 from pathlib import Path
 
@@ -1018,10 +1018,58 @@ def check_consecutive_and_voice(browser, width):
     context.close()
 
 
+def check_mobile_confirmation(browser,width):
+    context=browser.new_context(viewport={"width":width,"height":844},is_mobile=True,
+                                has_touch=True,locale="zh-CN",offline=True)
+    page=context.new_page()
+    page.set_default_timeout(3500)
+    errors=[]
+    page.on('pageerror',lambda e:errors.append(str(e)))
+    page.on('request',lambda req:errors.append(req.url) if not req.url.startswith('file:') else None)
+    page.goto(TRIAL.as_uri())
+    q=page.locator
+    choose=lambda field,label:q("#"+field).select_option(label=label)
+    choose("model","Android 手机")
+    q("#androidModel").fill("Pixel 8")
+    q("#os").fill("15")
+    q("#build").fill("115")
+    q("#cameraCheck summary").click()
+    for result in ["符合预期","需要再次点确认","一直停在黄框","误锁旁人","没能验证"]:
+        choose("cameraCase","换位后确认本人")
+        expect(q("#cameraHint")).to_contain_text("框里是我")
+        choose("cameraResult","符合预期")
+        q("#confirmWait").fill("1.24" if result=="符合预期" else "9.85")
+        if result!="符合预期":
+            choose("cameraResult",result)
+            expect(q("#confirmWait")).to_be_disabled()
+            expect(q("#confirmWait")).to_have_value("")
+        expect(q("#pickerWait")).to_be_disabled()
+        choose("state","没有做分析")
+        q("button[type=submit]").click()
+        expect(q("#cameraCase")).to_have_value("")
+        expect(q("#androidModel")).to_have_value("Pixel 8")
+    page.reload()
+    expect(q("#result")).to_contain_text("换位确认 5 次 · 一次通过 1 次 · 需再点 1 次 · 停在黄框 1 次 · 误锁旁人 1 次")
+    expect(q("#result")).to_contain_text("相机检查 5 次 · 异常 3 次 · 没能验证 1 次")
+    q("#export").click()
+    text=q("#feedback").input_value()
+    assert "Pixel 8 · Android 15 · 构建 115" in text
+    assert "确认到绿框 1.24 秒" in text and "9.85" not in text
+    assert "需复查 · 误锁旁人" in text
+    assert "iOS 15" not in text and "停录到选人" not in text
+    choose("model","iPhone 17")
+    expect(q("#androidModel")).to_be_disabled()
+    assert not page.evaluate("document.documentElement.scrollWidth>innerWidth")
+    assert not errors,errors
+    context.close()
+
+
 if __name__ == "__main__":
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE"))
         for width in (320, 390, 430):
+            check_mobile_confirmation(browser, width)
+            print("PASS camera confirmation timing",width)
             check_consecutive_and_voice(browser, width)
             print("PASS consecutive capture and voice", width)
             check(browser, width)
