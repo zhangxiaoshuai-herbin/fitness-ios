@@ -39,7 +39,7 @@ const RepCompare=(()=>{
   }
   function label(phase,movement){
     return phase===0?'起始':phase===50?'最低点':phase===100?'回位':
-      phase<50?'下放 '+(phase*2)+'%':(movement==='俯卧撑'?'撑起 ':'起身 ')+((phase-50)*2)+'%';
+      phase<50?(movement==='高位下拉'?'下拉 ':'下放 ')+(phase*2)+'%':(movement==='高位下拉'?'上放 ':movement==='俯卧撑'?'撑起 ':'起身 ')+((phase-50)*2)+'%';
   }
   function open(group,url,review,blob){
     const {cycles,movement}=review;
@@ -163,7 +163,7 @@ const RepCompare=(()=>{
           if(!alive())return;
           if(ticket!==revision)continue;
           // Publish both sides together, never a mixture of old and new seeks.
-          const joint=movement==='俯卧撑'?'肘':'膝';
+          const joint=['俯卧撑','高位下拉'].includes(movement)?'肘':'膝';
           slots.forEach((s,i)=>{
             const c=chosen[i],image=i?b:a;
             const stamp=(times[i]/1000).toFixed(2)+' 秒';

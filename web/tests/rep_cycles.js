@@ -346,3 +346,37 @@ for(const kind of ['squat','pushup']){
     }
   });
 }
+
+// A seated lifter can be framed from the waist up. Both upper landmarks
+// must visibly travel down and return on the same side.
+function seated(frames,side=0){
+  const track=create('pulldown');
+  frames.forEach((step,i)=>{
+    const pose=Array(33).fill(null);
+    const point=(x,y,visibility=1)=>({x:side?1-x:x,y,visibility});
+    pose[11+side]=point(.4,.5);
+    pose[23+side]=point(.38,.86);
+    const bent=step==='low' || step==='weak';
+    pose[13+side]=bent?point(.55,.55):point(.43,.3);
+    pose[15+side]=bent?point(.59,.35,step==='weak' ? .5 : 1):point(.46,.1,step==='blur' ? .5 : 1);
+    track.add(i/8,step==='gap'?null:pose,400,400);
+  });
+  return track.finish(true);
+}
+
+test('pulldown needs a visible dip, same arm and a confirmed overhead return',()=>{
+  for(const side of [0,1]){
+    const r=seated(['up','up','low','low','low','up','up'],side);
+    assert.deepEqual(r.marks,[625]);
+    assert.equal(r.partial,false);
+    assert.equal(r.cycles[0].issue,undefined);
+  }
+  for(const mid of [['weak','weak'],['low','weak'],['low','weak','low'],['low','gap','low'],['blur','blur','blur','low','low']]){
+    assert.deepEqual(seated(['up','up',...mid,'up','up']).marks,[]);
+  }
+  for(const end of [['up'],['blur','up'],['up','blur']]){
+    const r=seated(['up','up','low','low',...end]);
+    assert.deepEqual(r.marks,[]);
+    assert.match(r.reason,/上放回位/);
+  }
+});

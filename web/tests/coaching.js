@@ -49,7 +49,10 @@ test('ignore impossible timestamps and cross-movement flags, keep older reviews 
     assert.match(cue('徒手深蹲',change).what,/接近/);
   assert.match(cue('俯卧撑',{angle:103}).what,/屈肘少.*18°/);
   assert.match(cue('杠铃背蹲',{end:2870}).what,/慢了/);
-  for(const name of ['杠铃卧推','传统硬拉','杠铃俯身划船','高位下拉','坐姿哑铃推举']){
+  assert.ok(coach.supports('高位下拉'));
+  assert.match(cue('高位下拉',{angle:103}).what,/屈肘少.*18°/);
+  assert.match(cue('高位下拉',{issue:'hipsFirst',at:1730}).what,/接近/);
+  for(const name of ['杠铃卧推','传统硬拉','杠铃俯身划船','坐姿哑铃推举']){
     assert.ok(coach.check(name));assert.equal(coach.supports(name),false);
   }
 });

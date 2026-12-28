@@ -3,7 +3,7 @@
 // Every run is tied to a single dialog, range, user choice and video.
 // Pose data stays in a disposable Worker. Only explicit adoption adds marks.
 const ClipCount=(()=>{
-  const kinds=new Map([['徒手深蹲','squat'],['杠铃背蹲','squat'],['俯卧撑','pushup']]);
+  const kinds=new Map([['徒手深蹲','squat'],['杠铃背蹲','squat'],['俯卧撑','pushup'],['高位下拉','pulldown']]);
   const supports=name=>kinds.has(name);
   const replayFor=new WeakMap(), starters=new WeakMap();
   function startReview(button,verified){
@@ -41,7 +41,7 @@ const ClipCount=(()=>{
     ['坐姿哑铃推举','看看推到头顶时腰有没有明显拱起。双脚踩稳，收紧腹部再推。']
   ]);
   function feedback(review){
-    const c=review.cycles,name=review.movement,push=name==='俯卧撑';
+    const c=review.cycles,name=review.movement,push=name==='俯卧撑',pull=name==='高位下拉';
     const cue=checks.get(name);
     for(const [i,r] of c.entries()){
       if(!Number.isSafeInteger(r.at)||r.at<=r.start||r.at>=r.end)continue;
@@ -52,15 +52,15 @@ const ClipCount=(()=>{
         return {i,at:r.at,issue:r.issue,finding,what:rep+'，'+finding,
           tip:low?'先收紧腹部和臀部，再把地面推开，让髋跟着胸口一起升起。':'臀部稍微放低，肩、髋和脚踝排成一条线，再一起下放。'};
       }
-      if(!push && r.issue==='hipsFirst' && r.at>r.bottom){
+      if(!push && !pull && r.issue==='hipsFirst' && r.at>r.bottom){
         const finding='起身时，臀部先抬了，肩膀没跟上。';
         return {i,at:r.at,issue:r.issue,finding,what:rep+finding,tip:cue};
       }
     }
     const {kind,i,j,gap}=RepCompare.contrast(c);
     if(kind==='angle'){
-      return {i,at:c[i].bottom,what:'第 '+(i+1)+' 次比第 '+(j+1)+' 次'+(push?'屈肘':'屈膝')+'少，画面里相差约 '+gap+'°。',
-        tip:push?'保持身体成一条线，每次让胸口下放到相近的高度。':'脚掌踩稳，在能控制的范围里，每次蹲到相近的高度。'};
+      return {i,at:c[i].bottom,what:'第 '+(i+1)+' 次比第 '+(j+1)+' 次'+(push||pull?'屈肘':'屈膝')+'少，画面里相差约 '+gap+'°。',
+        tip:pull?'对比两次下拉时肘部停在哪里，看看后一次有没有提前上放。':push?'保持身体成一条线，每次让胸口下放到相近的高度。':'脚掌踩稳，在能控制的范围里，每次蹲到相近的高度。'};
     }
     if(kind==='duration'){
       return {i,at:c[i].bottom,what:'第 '+(i+1)+' 次比第 '+(j+1)+' 次慢了约 '+(gap/1000).toFixed(1)+' 秒。刻意停顿可以保留。',tip:cue};
@@ -75,7 +75,7 @@ const ClipCount=(()=>{
       return {i,at:c[i].bottom,what,tip:cue};
     }
     return {i:c.length-1,at:c.at(-1).bottom,
-      what:c.length===1?'只录到一次完整动作，还不能比较前后变化。':'这组'+(push?'屈肘':'屈膝')+'幅度和节奏都比较接近。',tip:cue};
+      what:c.length===1?'只录到一次完整动作，还不能比较前后变化。':'这组'+(push||pull?'屈肘':'屈膝')+'幅度和节奏都比较接近。',tip:cue};
   }
   // A reminder is private to this device. Never copy it into a log or the voice bridge.
   function reminder(name,idea=''){
@@ -413,7 +413,7 @@ const ClipCount=(()=>{
       }
       if(job.at!=null)area.append(button('count-break','查看中断处 '+clock(job.at),()=>seek(job.at)));
       if(!stop && data.partial && Number.isSafeInteger(data.pendingBottom) && data.pendingBottom>=job.from){
-        const label=kinds.get(job.name)==='squat'?'回看末次下蹲':'回看末次下放';
+        const label=job.name==='高位下拉'?'回看末次下拉':kinds.get(job.name)==='squat'?'回看末次下蹲':'回看末次下放';
         area.append(button('count-pending',label+' '+clock(data.pendingBottom),()=>seek(data.pendingBottom)));
       }
       if(!trusted)return;
@@ -482,7 +482,7 @@ const ClipCount=(()=>{
         const stamp=type==='sample'?job.readFrame?.stamp?.(options.image):undefined;
         // The optional helper receives a clone. The stamped original stays
         // available for ordinary analysis if the helper stalls or fails.
-        worker.postMessage({type,...options,stamp},options.image && type!=='infer'?[options.image]:[]);
+        worker.postMessage({type,kind:kinds.get(job.name),...options,stamp},options.image && type!=='infer'?[options.image]:[]);
         return ()=>{worker.onmessage=null;worker.onerror=null;worker.onmessageerror=null;};
       },type==='infer'?900:type==='init'?45000:9000);
       function stopHelper(){
@@ -672,7 +672,7 @@ const ClipCount=(()=>{
           const {options}=await snapshot(t,'preview');
           if(options.some(p=>p.selectable)){choose(options,t);return;}
         }
-        reset('起始画面没能分清人物。请选到身体清楚、还没下放的画面再试。');
+        reset('起始画面没能分清人物。请选到身体清楚、动作开始前的画面再试。');
       }catch{fail();}
     }
     return {reset};

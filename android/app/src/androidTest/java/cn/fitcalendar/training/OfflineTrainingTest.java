@@ -207,6 +207,10 @@ public class OfflineTrainingTest {
             if ("crossing".equals(tag)) {
                 assertEquals("true", js("!!document.querySelector('#count-break') && !document.querySelector('#count-apply')"
                      + " && document.querySelectorAll('.count-times button').length<=1"));
+            } else if ("pulldown".equals(tag)) {
+                assertEquals("true",js("!!document.querySelector('#count-apply') && !document.querySelector('#count-break') && "
+                    +"(([a,b,...rest])=>!rest.length && a>=3.9 && a<=4.55 && b>=7.35 && b<=7.95)"
+                    +"(Array.from(document.querySelectorAll('.count-times button'),b=>Number(b.textContent.split(':').pop())))"));
             } else if (start>0) {
                 android.util.Log.i("TestRunner","sample timing "+js("window.tailTrace"));
                 String marks="Array.from(document.querySelectorAll('.count-times button'),b=>Number(b.textContent.split(':').pop()))";
@@ -969,6 +973,14 @@ public class OfflineTrainingTest {
     @Test public void recordedReplay() throws Exception {
         openPage();
         extraReview("squat-recorded","徒手深蹲","replay");
+    }
+    @Test public void pulldown() throws Exception {
+        openPage();
+        extraReview("pulldown-observed","高位下拉","pulldown");
+    }
+    @Test public void pulldownOcclusion() throws Exception {
+        openPage();
+        extraReview("pulldown-occluded","高位下拉","crossing");
     }
     @Test public void pushup() throws Exception {
         openPage();

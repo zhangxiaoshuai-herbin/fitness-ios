@@ -39,7 +39,7 @@ function landmarks(image){
   for(const pose of poses)pose.fill(null,0,11);
   return poses;
 }
-function observe(image,time,prepared) {
+function observe(image,time,prepared,sourceHeight=image.height) {
   const w=image.width,h=image.height;
   if (!frame) {
     frame=new OffscreenCanvas(w,h);
@@ -49,6 +49,9 @@ function observe(image,time,prepared) {
   ctx.drawImage(image,0,0);
   const poses=prepared?.time===time && prepared.w===w && prepared.h===h &&
     Array.isArray(prepared.poses)?prepared.poses:landmarks(image);
+  if (sourceHeight<h) for(const pose of poses)for(let i=11;i<=16;i++){
+    if(pose[i]?.y*h>=sourceHeight)pose[i]=null;
+  }
   const people=OutfitMatcher.people(ctx.getImageData(0,0,w,h),poses);
   const bodies=poses.map((pose,i)=>ReviewTracking.body(pose,people[i],w,h));
   return {poses,bodies,w,h,time};
@@ -164,13 +167,13 @@ function recoverLane(image,raw,region){
   raw.poses.push(a.pose);
   return true;
 }
-async function run({type,image,time,index,kind,retryLast,stamp,prepared}) {
+async function run({type,image,time,index,kind,retryLast,stamp,prepared,sourceHeight}) {
   // Re-encoded video can produce a second low-confidence torso at the
   // bottom of a squat. Keep the live preview's separate sensitivity.
   if (type==='init') {await prepare(0.5);return {ready:true};}
   if (type==='infer')return {time,w:image.width,h:image.height,poses:landmarks(image)};
   if (type==='preview') {
-    preview=observe(image,time);
+    preview=observe(image,time,null,sourceHeight);
     const {bodies}=preview;
     return {options:bodies.map((p,i)=>({box:p?.box,selectable:ReviewTracking.selectable(bodies,i)}))};
   }
@@ -199,7 +202,7 @@ async function run({type,image,time,index,kind,retryLast,stamp,prepared}) {
         return {ok:true,held:true};
       }
     }
-    const raw=observe(image,time,prepared);
+    const raw=observe(image,time,prepared,sourceHeight);
     const {bodies,poses,w,h}=raw;
     if(held){
       // Never bridge a cut, a crossing or an unverified player seek. A
@@ -228,12 +231,14 @@ async function run({type,image,time,index,kind,retryLast,stamp,prepared}) {
     // A bystander at any accepted observation disables the waist-box
     // exception for the remainder of the clip.
     if(bodies.length>2 || bodies.some(p=>!p))stance=null;
-    const region=follow.lane(bodies,time,w);
+    const region=kind!=='pulldown' && follow.lane(bodies,time,w);
     if(region && !recoverLane(image,raw,region) && !retryLast)return {retry:true};
     // A lone detector miss can be re-sampled within the existing 210 ms
     // budget. Never adopt the unmatched skeleton or relax the next match.
     if(!retryLast && follow.missed(bodies,time))return {retry:true};
     const verdict=follow.next(bodies,time);
+    if(kind==='pulldown' && verdict.retry && retryLast)
+      return {stop:'人物重叠了，没能确认是同一个人。请回看中断处。'};
     if(verdict.retry && retryLast){
       raw.resumedStance=resumedStance(raw,stamp);
       if(raw.resumedStance && (!(accepted.duration>0 && accepted.duration<=.21) ||
@@ -270,8 +275,33 @@ async function run({type,image,time,index,kind,retryLast,stamp,prepared}) {
   if (type==='finish') return reps.finish(true);
   throw new Error('未知请求');
 }
+// Wide seated shots often end at the thighs. Give the pose detector
+// space below the seat. Use one fixed central lane for the entire take,
+// never chase the nearest person. Map the picker back to the source.
+async function analyze(data){
+  const src=data.image;
+  if(data.kind!=='pulldown' || !src || src.width<=src.height)return run(data);
+  const h=Math.round(src.height*7/6),w=Math.min(h,src.width);
+  const offset=Math.floor((src.width-w)/2);
+  const view=new OffscreenCanvas(w,h);
+  const g=view.getContext('2d',{alpha:false,willReadFrequently:true});
+  g.drawImage(src,-offset,0);
+  const image=view.transferToImageBitmap();
+  try{
+    const result=await run({...data,image,sourceHeight:src.height});
+    if(result.options)for(const option of result.options){
+      const b=option.box;
+      if(!b)continue;
+      const y=b.y*h/src.height;
+      option.box={x:(offset+b.x*w)/src.width,y,width:b.width*w/src.width,
+        height:Math.min(1-y,b.height*h/src.height)};
+      if(!(option.box.height>0))option.selectable=false;
+    }
+    return result;
+  }finally{image.close();view.width=view.height=0;}
+}
 self.onmessage=async ({data})=>{
-  try {self.postMessage(await run(data));}
+  try {self.postMessage(await analyze(data));}
   catch {self.postMessage({failed:true});}
   finally {
     data.image?.close();

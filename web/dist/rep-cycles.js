@@ -5,27 +5,33 @@
 globalThis.RepCycles = (() => {
   const unit = n => Number.isFinite(n) && n >= 0 && n <= 1;
 
-  function joint(p, width, height) {
+  function joint(p, width, height, floor=.6) {
     if (!unit(p?.x) || !unit(p?.y) || !unit(p.visibility) ||
         (p.presence !== undefined && !unit(p.presence))) return null;
     // The browser version of Pose Landmarker may omit presence entirely.
     const score = Math.min(p.visibility, p.presence ?? 1);
     // A weak far-side estimate can stay nearly straight throughout a squat.
     // Only clear observations can establish *or contradict* a return.
-    return score >= 0.6 ? {x:p.x*width, y:p.y*height, score} : null;
+    return score >= floor ? {x:p.x*width, y:p.y*height, score} : null;
   }
 
   function sample(kind, time, points, width, height, side) {
     if (!Array.isArray(points) || points.length !== 33) return null;
     const at = i => joint(points[i + side], width, height);
     const shoulder = at(11), hip = at(23), ankle = at(27);
-    if (!shoulder || !hip || !ankle) return null;
+    const pull = kind === 'pulldown';
+    if (!shoulder || (!pull && (!hip || !ankle))) return null;
     const squat = kind === 'squat';
-    const a = squat ? hip : shoulder, b = at(squat ? 25 : 13), c = squat ? ankle : at(15);
+    const a = squat ? hip : shoulder, b = at(squat ? 25 : 13), c = squat ? ankle : joint(points[15+side],width,height,pull ? .45:.6);
     if (!b || !c) return null;
-    const span = ankle.x - shoulder.x, rise = ankle.y - shoulder.y;
+    const span = ankle?.x - shoulder.x, rise = ankle?.y - shoulder.y;
     const size = Math.min(width, height);
-    if (squat) {
+    if (pull) {
+      // Feet can be out of shot. Only follow an upright torso and a wrist
+      // above its elbow. Don't score an arm inferred inside bottom padding.
+      if (!hip || hip.y-shoulder.y < Math.max(.06*size,.65*Math.abs(hip.x-shoulder.x)) ||
+          c.y>=b.y || c.y>shoulder.y+.12*size) return null;
+    } else if (squat) {
       if (rise < Math.max(0.15*size, Math.abs(span)) || shoulder.y >= hip.y ||
           ankle.y <= hip.y || ankle.y <= b.y) return null;
     } else {
@@ -38,27 +44,42 @@ globalThis.RepCycles = (() => {
     const ax = a.x-b.x, ay = a.y-b.y, cx = c.x-b.x, cy = c.y-b.y;
     const upper = Math.hypot(ax, ay), lower = Math.hypot(cx, cy);
     if (Math.min(upper, lower) < Math.max(4, 0.025*size)) return null;
+    const length=upper+lower;
+    if (pull && (length<.15*size || Math.min(upper,lower)<.18*length)) return null;
     const cosine = (ax*cx + ay*cy) / (upper*lower);
     const degrees = Math.acos(Math.max(-1, Math.min(1, cosine))) * 180 / Math.PI;
     return {
       s:shoulder,h:hip,a:ankle, time, angle: Math.round(degrees * 100) / 100,
-      reach: c.y-a.y, length: upper+lower,
-      score: Math.min(shoulder.score, hip.score, ankle.score, b.score, c.score)
+      reach: pull?a.y-c.y:c.y-a.y, length,
+      weak:pull && c.score<.6,
+      overhead:!pull || (a.y-c.y>=.6*length && a.y-b.y>=.23*length),
+      lowered:!pull || b.y>=a.y-.05*length,
+      score: pull ? Math.min(shoulder.score,b.score,c.score) :
+        Math.min(shoulder.score, hip.score, ankle.score, b.score, c.score)
     };
   }
 
   // Independent left/right state. Never join a descent on one side to an
   // extension on the other. A single low point or a lone straight frame is
   // insufficient to establish a complete repetition.
-  function limb(anchor=null) {
+  function limb(anchor=null, pull=false) {
+    const extended=pull?155:150;
+    let weakSince=null;
     let prev = anchor, top = anchor, dip = null, peak = null, lowering = false;
     const log = {cycles:[], visible:anchor?1:0, score:anchor?.score??0, missing:[], bends:[], uncertain:false};
     function reset() {
       if (dip || lowering) log.uncertain = true;
-      lowering = false;
+      lowering = false;weakSince=null;
       prev = top = dip = peak = null;
     }
     function add(time, now) {
+      // A briefly uncertain grip can maintain continuity, never confirm
+      // a turn. Both endpoints still require two clear observations.
+      if(now?.weak){
+        weakSince??=time;
+        if(time-weakSince<.18){prev=peak=null;return;}
+        now=null;
+      }else weakSince=null;
       if (!now) {
         log.missing.push(time);
         reset();
@@ -66,34 +87,34 @@ globalThis.RepCycles = (() => {
       }
       log.visible++;
       log.score += now.score;
-      if (now.angle <= 105) log.bends.push(time);
+      if (now.lowered && now.angle <= 105) log.bends.push(time);
       if (peak) {
-        if (time-peak.onset > 0.25 || peak.angle >= 165 || now.angle < peak.angle-3) peak = null;
+        if (!now.overhead || time-peak.onset > 0.25 || peak.angle >= 165 || now.angle < peak.angle-3) peak = null;
         else if (now.angle > peak.angle+2) {
           log.cycles.at(-1).end = time;
           peak.angle = now.angle;
         }
       }
-      if (now.angle <= 105 && top && (!dip || (!dip.supported && time-dip.time > 0.26))) {
-        dip = {time, reach:now.reach, supported:prev?.angle <= 115, angle:now.angle, bottom:time};
+      if (now.lowered && now.angle <= 105 && top && (!dip || (!dip.supported && time-dip.time > 0.26))) {
+        dip = {time, reach:now.reach, supported:prev?.lowered && prev.angle <= 115, angle:now.angle, bottom:time};
       }
-      if (dip && now.angle <= 115) {
+      if (dip && now.lowered && now.angle <= 115) {
         dip.reach = Math.min(dip.reach, now.reach);
         if(now.angle<dip.angle){dip.angle=now.angle;dip.bottom=time;}
-        if (time > dip.time && time-dip.time <= 0.26) dip.supported = true;
+        if ((!pull || (prev?.lowered && prev.angle<=115)) && time > dip.time && time-dip.time <= 0.26) dip.supported = true;
       }
       if (now.angle < 135 && prev?.angle < 135) lowering = true;
-      if (now.angle >= 150 && prev?.angle >= 145) {
+      if (now.overhead && prev?.overhead && now.angle >= extended && prev.angle >= 145) {
         if (dip) {
-          // A real return also raises the hip/shoulder relative to the foot/
-          // wrist. Reject an isolated kink in an otherwise stationary limb.
+          // Require a return in both angle and relative height. Reject
+          // an isolated kink in an otherwise stationary limb.
           const excursion = Math.min(top.reach, now.reach)-dip.reach;
           // The second frame confirms the return. Mark the first clear
           // extension and avoid drifting into a later rest.
-          const onset = prev.angle >= 150 ? prev : now;
+          const onset = prev.angle >= extended ? prev : now;
           const end = onset.angle < 165 && now.angle > onset.angle+2 ? now : onset;
           if (dip.supported && end.time-dip.time >= 0.2 && end.time-top.time >= 0.4 &&
-              excursion >= 0.16*top.length) {
+              excursion >= (pull ? .32:.16)*top.length) {
             log.cycles.push({start:top.time, bent:dip.bottom, angle:dip.angle, end:end.time});
             peak = {onset:onset.time, angle:end.angle};
           } else log.uncertain = true;
@@ -110,7 +131,7 @@ globalThis.RepCycles = (() => {
       if(!prev)return null;
       if(prev!==top)return false;
       const {time,angle,reach,length,score}=top;
-      return {time,angle,reach,length,score};
+      return {time,angle,reach,length,score,overhead:true};
     }
     return {add, reset, extension, read:() => ({...log, uncertain:log.uncertain || lowering || !!dip,
       pending:dip?.supported ? dip.bottom : null})};
@@ -178,8 +199,9 @@ globalThis.RepCycles = (() => {
   }
 
   function create(kind) {
-    if (kind !== 'squat' && kind !== 'pushup') throw new RangeError('不支持这个动作的自动回位识别');
-    const sides = [limb(), limb()], samples=new Map();
+    if (kind !== 'squat' && kind !== 'pushup' && kind !== 'pulldown') throw new RangeError('不支持这个动作的自动回位识别');
+    const pull=kind==='pulldown';
+    const sides = [limb(null,pull), limb(null,pull)], samples=new Map();
     let last = null, count = 0, gap = false;
     function add(time, landmarks, width, height) {
       if (!Number.isFinite(time) || time < 0 || !Number.isSafeInteger(Math.round(time*1000)) ||
@@ -201,7 +223,7 @@ globalThis.RepCycles = (() => {
         side.add(time, value);
         return value;
       });
-      samples.set(time,profile(observed[0],observed[1],kind==='squat'));
+      if(!pull)samples.set(time,profile(observed[0],observed[1],kind==='squat'));
       if (!observed.some(Boolean)) gap = true;
       return observed.some(Boolean);
     }
@@ -213,7 +235,7 @@ globalThis.RepCycles = (() => {
       const marks = conflict ? [] : main.cycles.map(c => Math.round(c.end*1000));
       let reason = '';
       if (conflict) reason = '左右两侧的回位对不上，请回看核对。';
-      else if (!main.visible) reason = kind === 'squat' ? '请拍清肩、髋、膝和脚踝。' : '请从侧面拍到肩、肘、手腕和脚踝。';
+      else if (!main.visible) reason = pull ? '从侧面拍清肩、肘、手腕和腰部，手臂上放时也要留在画面里。' : kind === 'squat' ? '请拍清肩、髋、膝和脚踝。' : '请从侧面拍到肩、肘、手腕和脚踝。';
       else if (gap || main.missing.length) reason = '有画面或关节缺失，请核对这段录像。';
       else if (main.uncertain) reason = '有一段屈伸不完整，请回看核对。';
       else if (!marks.length) reason = '还没看到完整的屈伸和回位。';
@@ -222,12 +244,12 @@ globalThis.RepCycles = (() => {
       // Never substitute it for a return or mix it with saved cycles.
       if(details && !conflict && !gap && !main.missing.length && main.pending!=null){
         result.pendingBottom=Math.round(main.pending*1000);
-        result.reason=kind==='squat'?'片尾没看到完整站起，最后一次未计入。':'片尾没看到完整撑起，最后一次未计入。';
+        result.reason=pull?'片尾没看到完整上放回位，最后一次未计入。':kind==='squat'?'片尾没看到完整站起，最后一次未计入。':'片尾没看到完整撑起，最后一次未计入。';
       }
       if(details)result.cycles=conflict?[]:main.cycles.map(c=>({
         start:Math.round(c.start*1000), bottom:Math.round(c.bent*1000),
         end:Math.round(c.end*1000), angle:Math.round(c.angle),
-        ...(!reason && cue(samples,c,kind==='squat'))
+        ...(!pull && !reason && cue(samples,c,kind==='squat'))
       }));
       return result;
     }
@@ -241,7 +263,7 @@ globalThis.RepCycles = (() => {
     function restartAtTop(){
       const anchors=sides.map(s=>s.extension());
       if(anchors.includes(false) || !anchors.some(Boolean))return false;
-      for(const [i,anchor] of anchors.entries())sides[i]=limb(anchor);
+      for(const [i,anchor] of anchors.entries())sides[i]=limb(anchor,pull);
       samples.clear();count=1;gap=false;
       return true;
     }

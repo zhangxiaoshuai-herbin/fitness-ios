@@ -71,17 +71,20 @@ def check(browser, origin, fixture, movement, width, setup=None):
     q('#count-confirm').click()
     page.wait_for_function("['idle','done'].includes(document.querySelector('.clip-count').dataset.state)",timeout=65000)
     print(fixture,q('.clip-count').inner_text(),errors,flush=True)
-    if fixture!='squat-crossing':
+    blocked=fixture in ('squat-crossing','pulldown-occluded')
+    if not blocked:
         expect(q('.count-note')).to_contain_text('已停在第 ')
     shot('result')
     assert log()['sets']==0 and not q('[name=reps]').input_value()
-    if fixture=='squat-crossing':
+    if blocked:
         expect(q('#count-break')).to_be_visible()
         assert q('dialog video').evaluate('v=>v.paused && v.currentTime<=.1')
         expect(q('#count-apply')).to_have_count(0)
         assert q('.count-times button').count()<=1
     else:
-        expect(q('.count-times button')).to_have_count(3)
+        pull=movement=='高位下拉'
+        count=2 if pull else 3
+        expect(q('.count-times button')).to_have_count(count)
         expect(q('.coach-tip')).to_be_visible()
         expect(q('#count-save')).to_have_count(0)
         q('.count-area .coach-details summary').click()
@@ -89,15 +92,20 @@ def check(browser, origin, fixture, movement, width, setup=None):
         page.wait_for_function("!document.querySelector('dialog video').seeking")
         assert 1<q('dialog video').evaluate("v=>v.currentTime")<3.5
         q('#count-apply').click()
-        expect(q('[name=reps]')).to_have_value('3')
+        expect(q('[name=reps]')).to_have_value(str(count))
         assert log()['sets']==0
         click('保存并计入训练')
         expect(q('.motion-summary')).to_be_visible()
         entry=log()['entries'][0]
-        assert len(entry['motionReview']['cycles'])==3
+        assert len(entry['motionReview']['cycles'])==count
         assert entry['returnMarksMs']==[c['end'] for c in entry['motionReview']['cycles']]
         expected=[3250,6250,9250] if fixture=='squat-observed' else [3400,7120,10500]
-        assert all(abs(a-b)<=250 for a,b in zip(entry['returnMarksMs'],expected)), entry
+        if pull:
+            a,b=entry['returnMarksMs']
+            assert 3900<=a<=4550 and 7350<=b<=7950,(a,b)
+            assert all('issue' not in c for c in entry['motionReview']['cycles'])
+        else:
+            assert all(abs(a-b)<=250 for a,b in zip(entry['returnMarksMs'],expected)),entry
         page.reload()
         q('.motion-summary').scroll_into_view_if_needed()
         shot('saved')
@@ -134,8 +142,17 @@ def check(browser, origin, fixture, movement, width, setup=None):
             assert max(differences)<.002,differences
         verify('bottom')
         shot('compare')
-        pair.locator('select').first.select_option('2')
-        pair.locator('select').last.select_option('0')
+        if pull:
+            expect(pair).to_contain_text('肘角')
+            for phase,label in [(25,'下拉'),(75,'上放')]:
+                pair.locator('input').evaluate(" (s,v)=>{s.value=v;s.dispatchEvent(new Event('input'))}",str(phase))
+                expect(pair).to_have_attribute('data-state','ready',timeout=12000)
+                assert label in pair.locator('canvas').first.get_attribute('aria-label')
+        if count>2:
+            pair.locator('select').first.select_option(str(count-1))
+            pair.locator('select').last.select_option('0')
+        else:
+            expect(pair.locator('select').first).to_be_disabled()
         pair.locator('input').evaluate("""s=>{for(let i=0;i<=100;i++){s.value=i;s.dispatchEvent(new Event('input'))}}""")
         verify('end')
         shot('compare-end')
@@ -148,8 +165,8 @@ def check(browser, origin, fixture, movement, width, setup=None):
         assert not errors,errors
         print('PASS unmodified report, comparison frames and 101 rapid changes',fixture,flush=True)
         q('.motion-summary button').first.click()
-        expect(q('[name=reps]')).to_have_value('3')
-        expect(q('.marker-list>div')).to_have_count(3)
+        expect(q('[name=reps]')).to_have_value(str(count))
+        expect(q('.marker-list>div')).to_have_count(count)
         if fixture=='squat-observed':
             q('#count-start').click()
             q('#count-confirm').click()
@@ -176,7 +193,7 @@ def check(browser, origin, fixture, movement, width, setup=None):
             page.route('**/pose/*',lambda route:route.fulfill(status=503))
             q('#count-start').click()
             expect(q('.count-note')).to_contain_text('暂时无法分析',timeout=18000)
-            expect(q('[name=reps]')).to_have_value('3')
+            expect(q('[name=reps]')).to_have_value(str(count))
             assert log()['entries'][0]==entry
     assert not errors,errors
     context.close()
@@ -191,6 +208,7 @@ if __name__=='__main__':
                 browser=pw.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_CHROMIUM_EXECUTABLE'),
                     args=['--autoplay-policy=no-user-gesture-required','--enable-unsafe-swiftshader'])
                 for name,movement,width in [('squat-observed','徒手深蹲',402),('pushup-observed','俯卧撑',320),
+                        ('pulldown-observed','高位下拉',393),('pulldown-occluded','高位下拉',320),
                         ('squat-crossing','杠铃背蹲',402),('squat-two-lanes','徒手深蹲',402)]:
                     if not os.getenv('ONLY_CLIP') or os.getenv('ONLY_CLIP')==name:
                         check(browser,f'http://127.0.0.1:{server.server_port}/',name,movement,width)
