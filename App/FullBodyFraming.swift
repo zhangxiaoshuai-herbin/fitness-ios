@@ -1,6 +1,6 @@
 import Foundation
 
-/// Sparse edge directions from four outer patches, kept only in the camera view.
+/// Sparse edge directions from the two outer strips, kept only in the camera view.
 /// Nothing from the centre (where the lifter stands) or the camera buffer is retained.
 struct TripodEdges: Sendable {
     private let width: Int
@@ -12,45 +12,60 @@ struct TripodEdges: Sendable {
         self.width = width
         self.height = height
         let d = max(1, width / 240)
-        var corners = [[Int]]()
-        for corner in 0..<4 {
+        var strips = [[Int]]()
+        // Eight small patches on each side. Movement through one corner is
+        // common in a narrow portrait crop, even on a perfectly still tripod.
+        for index in 0..<16 {
             var patch = [Int]()
             var horizontal = 0, vertical = 0
-            for row in 0..<18 {
-                for column in 0..<14 {
-                    let x = width * (4 + column) / 100
-                    let y = height * (6 + row) / 100
-                    let i = (corner < 2 ? y : height - y - 1) * stride + (corner % 2 == 0 ? x : width - x - 1)
+            patch.reserveCapacity(440)
+            for row in 0..<20 {
+                let y = height * (200 + 1200 * (index / 2) + 55 * row) / 10000
+                for column in 1...11 {
+                    let x = max(d, width * column / 165)
+                    let i = y * stride + (index % 2 == 0 ? x : width - x - 1)
                     let dx = Int(luma[i + d]) - Int(luma[i - d])
                     let dy = Int(luma[i + d * stride]) - Int(luma[i - d * stride])
                     // Clip very strong edges and ignore sensor noise.
-                    let gx = abs(dx) < 12 ? 0 : min(64, max(-64, dx))
-                    let gy = abs(dy) < 12 ? 0 : min(64, max(-64, dy))
+                    let gx = abs(dx) < 10 ? 0 : min(64, max(-64, dx))
+                    let gy = abs(dy) < 10 ? 0 : min(64, max(-64, dy))
                     if gx != 0 { horizontal += 1 }
                     if gy != 0 { vertical += 1 }
                     patch.append(gx)
                     patch.append(gy)
                 }
             }
-            corners.append(horizontal >= 6 && vertical >= 6 ? patch : [])
+            strips.append(horizontal >= 2 && vertical >= 2 ? patch : [])
         }
-        guard corners.filter({ !$0.isEmpty }).count >= 3 else { return nil }
-        patches = corners
+        let useful = strips.indices.filter { !strips[$0].isEmpty }
+        guard useful.count >= 4, Set(useful.map(Self.quadrant)).count >= 3 else { return nil }
+        patches = strips
+    }
+
+    private static func quadrant(_ index: Int) -> Int {
+        (index / 8) * 2 + index % 2
     }
 
     func matches(_ next: Self) -> Bool {
         guard width == next.width, height == next.height else { return false }
-        for (a, b) in zip(patches, next.patches) where !a.isEmpty {
-            guard a.count == b.count else { return false }
+        var before = [0, 0, 0, 0], after = before, agreed = before
+        for i in patches.indices {
+            let q = Self.quadrant(i)
+            let a = patches[i], b = next.patches[i]
+            if !a.isEmpty { before[q] += 1 }
+            if !b.isEmpty { after[q] += 1 }
+            guard !a.isEmpty, a.count == b.count else { continue }
             var dot = 0, aa = 0, bb = 0
             for i in a.indices {
                 dot += a[i] * b[i]
                 aa += a[i] * a[i]
                 bb += b[i] * b[i]
             }
-            guard Double(dot) >= 0.93 * sqrt(Double(aa) * Double(bb)) else { return false }
+            if Double(dot) >= 0.91 * sqrt(Double(aa) * Double(bb)) { agreed[q] += 1 }
         }
-        return true
+        // Losing most of a previously detailed corner can mean a covered lens.
+        for q in before.indices where before[q] >= 3 && after[q] <= 1 { return false }
+        return agreed.reduce(0, +) >= 4 && agreed.filter { $0 > 0 }.count >= 3
     }
 }
 

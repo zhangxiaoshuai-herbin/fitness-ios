@@ -1,7 +1,48 @@
+import AVFoundation
 import XCTest
 @testable import Fitness
 
 final class CameraLifecycleTests: XCTestCase {
+    func testPortraitSquatKeepsBackgroundDespiteLimbMotionButRejectsTripodShift() async throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "squat-observed", withExtension: "mp4"))
+        let reader = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        reader.requestedTimeToleranceBefore = .zero
+        reader.requestedTimeToleranceAfter = .zero
+        let width = 720, height = 1280
+        func sample(_ image: CGImage, x: Int = 0, y: Int = 0) throws -> TripodEdges? {
+            let cropWidth = image.height * 9 / 16
+            let source = CGRect(x: (image.width - cropWidth) / 2, y: 0, width: cropWidth, height: image.height)
+            let crop = try XCTUnwrap(image.cropping(to: source))
+            let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                                 bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
+                                                 bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            context.interpolationQuality = .low
+            context.translateBy(x: 0, y: CGFloat(height))
+            context.scaleBy(x: 1, y: -1)
+            context.draw(crop, in: CGRect(x: x, y: y, width: width, height: height))
+            let data = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+            return withExtendedLifetime(context) {
+                TripodEdges(luma: UnsafeBufferPointer(start: data, count: height * width),
+                            width: width, height: height, stride: width)
+            }
+        }
+
+        let (opening, _) = try await reader.image(at: .zero)
+        let anchor = try XCTUnwrap(sample(opening))
+        var matched = 0
+        for frame in stride(from: 6, through: 198, by: 6) {
+            let (image, _) = try await reader.image(at: CMTime(value: Int64(frame), timescale: 24))
+            if let live = try sample(image), anchor.matches(live) { matched += 1 }
+            for (x, y) in [(12, 0), (0, -12)] {
+                if let moved = try sample(image, x: x, y: y) {
+                    XCTAssertFalse(anchor.matches(moved), "Moved portrait at frame \(frame)")
+                }
+            }
+        }
+        print("Stable portrait frames \(matched)/33")
+        XCTAssertGreaterThanOrEqual(matched, 30)
+    }
+
     private func background(shift: Int = 0, light: Int = 0, subject: Bool = false,
                             height: Int = 360, covered: Bool = false) -> TripodEdges? {
         let stride = 208
