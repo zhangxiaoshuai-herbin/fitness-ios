@@ -19,6 +19,11 @@
     return track;
   }
 
+  // A review mark labels an 8 Hz grid point. The pose was decoded
+  // slightly inside that interval. At a long frame boundary the picture
+  // active at the grid point itself can be a different, stale sample.
+  const observationTime=(t,end)=>Math.min(t+1/96,end-.0002);
+
   function reader(video, canvas, end, signal, blob, from) {
     let input, iterator, sink, stopped=false, next=1, pending, slow;
     const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
@@ -38,7 +43,7 @@
     signal.addEventListener('abort',stop,{once:true});
 
     function* targets() {
-      for(let k=1;from+k/8<end-.002;k++)yield Math.min(from+k/8+1/96,end-.0002);
+      for(let k=1;from+k/8<end-.002;k++)yield observationTime(from+k/8,end);
     }
     async function open(){
       const {Input,MP4,QTFF,WEBM,MATROSKA,BlobSource,VideoSampleSink}=await decoder();
@@ -55,11 +60,11 @@
       if(stopped)return null;
       // The next grid point may already have been read ahead. Re-decode
       // the requested timestamp from this same blob without consuming it.
-      const sample=retry?await sink.getSample(Math.min(t+1/96,end-.0002)):(await iterator.next()).value;
+      const sample=retry?await sink.getSample(observationTime(t,end)):(await iterator.next()).value;
       if(!sample)throw Error('frame');
       try {
         if(stopped)return null;
-        const target=Math.min(t+1/96,end-.0002);
+        const target=observationTime(t,end);
         if(!Number.isFinite(sample.timestamp) || sample.timestamp>target+.002 ||
             sample.timestamp<0)throw Error('timestamp');
         // A variable-rate recording can display one frame at several grid
@@ -123,7 +128,7 @@
         const track=await primary(local,video);
         if(expired)return null;
         const tail=new VideoSampleSink(track);
-        const prior=await tail.getSample(last+1/96);
+        const prior=await tail.getSample(observationTime(last,end));
         if(!prior)return null;
         let final,before,after;
         try {
@@ -199,7 +204,7 @@
     };
     if(signal.aborted)return;
     signal.addEventListener('abort',stop,{once:true});
-    async function draw(canvas,time){
+    async function draw(canvas,time,target){
       if(!sink){
         const {Input,MP4,QTFF,WEBM,MATROSKA,BlobSource,VideoSampleSink}=await decoder();
         if(closed)throw Error('cancelled');
@@ -207,24 +212,29 @@
         sink=new VideoSampleSink(await primary(input,video));
       }
       if(closed)throw Error('cancelled');
-      const sample=await sink.getSample(time);
+      const sample=await sink.getSample(target);
       if(!sample)throw Error('missing frame');
       try {
         const pts=sample.timestamp;
-        if(closed || !Number.isFinite(pts) || pts>time+.002 || time-pts>.21 ||
-            (sample.duration>0 && pts+sample.duration<time-.002))throw Error('timestamp');
+        if(closed || !Number.isFinite(pts) || pts<0 || pts>target+.002 || time-pts>.21 ||
+            (sample.duration>0 && pts+sample.duration<target-.002))throw Error('timestamp');
         const ctx=canvas.getContext('2d',{alpha:false});
         sample.draw(ctx,0,0,canvas.width,canvas.height);
         canvas.dataset.pts=String(Math.round(pts*1000));
       } finally {sample.close();}
     }
-    return async (canvas,time)=>{
+    return async (canvas,time,anchorEnd)=>{
       if(closed || !Number.isFinite(time) || time<0 || time>video.duration)throw Error('range');
       let timer;
       const timeout=new Promise((_,reject)=>{
         timer=setTimeout(()=>{stop();reject(Error('decoder timeout'));},6000);
       });
-      try{await Promise.race([draw(canvas,time),timeout]);}
+      // Only marked poses use the analysis offset. Manual scrubbing
+      // and MP4 playback retain exact seeks. Never go past a trim.
+      // Unindexed MediaRecorder clips can report Infinity until first playback.
+      const target=typeof anchorEnd==='number' && anchorEnd>time && /^video\/webm(?:;|$)/i.test(blob.type)
+        ? Math.max(time,observationTime(time,Math.min(video.duration,anchorEnd))) : time;
+      try{await Promise.race([draw(canvas,time,target),timeout]);}
       finally{clearTimeout(timer);}
     };
   };

@@ -117,14 +117,15 @@ const RepCompare=(()=>{
       });
     }
     const direct=globalThis.trainingCompareReader?.(video,blob,signal);
-    async function frame(ms){
+    async function frame(ms,phase){
       const t=ms/1000;
       if(!alive() || !Number.isFinite(t) || t<0 || t>video.duration)throw Error('range');
       const scale=Math.min(1,900/Math.max(video.videoWidth,video.videoHeight));
       const canvas=document.createElement('canvas');
       canvas.width=Math.round(video.videoWidth*scale);canvas.height=Math.round(video.videoHeight*scale);
       if(direct){
-        await direct(canvas,t);
+        const end=review.range ? review.range[1]/1000 : video.duration;
+        await direct(canvas,t,phase===0 || phase===50 || phase===100 ? end : undefined);
         return canvas;
       }
       if(video.seeking || Math.abs(video.currentTime-t)>.0001){
@@ -153,9 +154,9 @@ const RepCompare=(()=>{
           const chosen=picked.map(i=>cycles[i]),times=chosen.map(c=>at(c,phase));
           let a,b;
           try{
-            a=await frame(times[0]);
+            a=await frame(times[0],phase);
             if(ticket!==revision)continue;
-            b=await frame(times[1]);
+            b=await frame(times[1],phase);
           }catch{
             if(ticket!==revision)continue;
             error();break;

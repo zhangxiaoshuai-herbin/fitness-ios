@@ -875,7 +875,9 @@ public class OfflineTrainingTest {
         String verify="(key=>{const c=JSON.parse(localStorage.getItem(storageKey)).logs[0].entries[0].motionReview.cycles;"
             +"const rows=Array.from(document.querySelectorAll('.compare-card'));"
             +"return rows.length===2&&rows.every(row=>{const i=row.querySelector('select').selectedIndex;"
-            +"const v=row.querySelector('canvas');const pts=Number(v.dataset.pts);return v.width>0&&Number(v.dataset.ms)===c[i][key]&&pts<=c[i][key]+2&&pts>=c[i][key]-210})})";
+            +"const v=row.querySelector('canvas');const pts=Number(v.dataset.pts);const mark=c[i][key];"
+            +"const target=mark+"+(recorded?"1000/96":"0")+";"
+            +"return v.width>0&&Number(v.dataset.ms)===mark&&pts<=target+2&&pts>=mark-210})})";
         waitFor(ready,18);
         assertEquals("true",js(verify+"('bottom')"));
         assertEquals("true",js("dialog.scrollWidth<=dialog.clientWidth"));

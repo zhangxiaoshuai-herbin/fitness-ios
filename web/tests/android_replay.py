@@ -132,27 +132,28 @@ def review_pushups(p):
     assert p.evaluate("JSON.parse(localStorage.getItem(storageKey)).logs[0].sets")==0
 
 
-def compare_two(p):
+def compare_two(p, name, count):
     """Read the stored VP8 clip, including an extension at its final frame."""
     p.locator("#count-save").click()
     p.locator(".compare-open").wait_for(timeout=12000)
     p.reload()
     p.locator(".compare-open").click(timeout=12000)
     p.wait_for_selector('.rep-compare[data-state="ready"]', timeout=15000)
-    assert p.locator(".compare-card select:disabled").count() == 2
+    assert p.locator(".compare-card select:disabled").count() == (2 if count==2 else 0)
     for phase in (50, 100, 0):
         p.locator(f'[data-phase="{phase}"]').click()
         p.wait_for_selector('.rep-compare[data-state="ready"]', timeout=15000)
         frames = p.evaluate(
-            """async()=>{
+            """async name=>{
              const {Input,WEBM,BlobSource,VideoSampleSink}=await import('/media-decode.mjs');
-             const blob=await(await fetch('/terminal.webm')).blob();
+             const blob=await(await fetch('/'+name+'.webm')).blob();
              const input=new Input({formats:[WEBM],source:new BlobSource(blob)});
              const sink=new VideoSampleSink(await input.getPrimaryVideoTrack());
              const out=[];
              for(const canvas of document.querySelectorAll('.compare-card canvas')){
                const ms=Number(canvas.dataset.ms);
-               const frame=await sink.getSample(ms/1000);
+               // Independently seek the timestamp used by the pose analysis.
+               const frame=await sink.getSample(ms/1000+1/96);
                try{
                  const check=document.createElement('canvas');
                  check.width=canvas.width;check.height=canvas.height;
@@ -165,10 +166,10 @@ def compare_two(p):
                }finally{frame.close();}
              }
              input.dispose();return out;
-            }"""
+            }""",name
         )
         assert len(frames) == 2
-        assert all(pts == shown and 0 <= requested - pts <= 210 and diff == 0
+        assert all(pts == shown and pts <= requested+1000/96+2 and requested-pts <= 210 and diff == 0
                    for requested, pts, shown, diff in frames), frames
         print('VP8 pair', phase, frames, flush=True)
     p.evaluate("dialog.close()")
@@ -234,6 +235,7 @@ def check():
                 print(out)
                 assert len(out) == 7 and all(v[2] == 0 for v in out)
                 review(p, "sample", 66, (4.7, 7.7, 10.7))
+                compare_two(p,"sample",3)
                 p.close()
                 p = new_page()
                 review(p, "sample", 66, (4.7, 7.7, 10.7), displaced=True)
@@ -250,8 +252,8 @@ def check():
                     p.close()
                     p = new_page()
                     review(p, name, start, expected)
-                    if name == 'terminal':
-                        compare_two(p)
+                    if len(expected)>=2:
+                        compare_two(p,name,len(expected))
                 # The first reliable camera frame depends on warmup. Vary
                 # the analysis grid without rewriting the VP8 timestamps.
                 # 120 ms was already checked in the standard loop.
@@ -259,6 +261,7 @@ def check():
                     p.close()
                     p = new_page()
                     review(p, "held", offset, (5, 7.87))
+                    compare_two(p,"held",2)
                 print("PASS held recording at all seven start offsets")
                 p.close()
                 review_pushups(new_page())

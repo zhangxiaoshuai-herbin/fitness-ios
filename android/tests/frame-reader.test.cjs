@@ -231,6 +231,27 @@ test('comparison paints the requested sample and records its actual presentation
   await assert.rejects(draw(canvas,2));
 });
 
+test('WebM anchors use the same picture as inference without shifting manual seeks or crossing the trim',async()=>{
+  for(const type of ['video/webm;codecs=vp8','video/mp4']){
+    const {compare,controller,log}=setup({random:'good',type});
+    const canvas={width:360,height:203,dataset:{},getContext:()=>({})};
+    const draw=compare();
+    await draw(canvas,4.935,Infinity);
+    await draw(canvas,4.935,9);
+    await draw(canvas,4.935);
+    await draw(canvas,4.935,4.94);
+    const webm=type.startsWith('video/webm');
+    assert.deepEqual(log.random,[webm?4.935+1/96:4.935,webm?4.935+1/96:4.935,4.935,webm?4.94-.0002:4.935]);
+    controller.abort();
+  }
+  for(const prior of [4.608,4.99]){
+    const {compare,controller,log}=setup({prior});
+    await assert.rejects(compare()({dataset:{}},4.935,9),/timestamp/);
+    assert.equal(log.frames.length,0);
+    controller.abort();
+  }
+});
+
 test('comparison never paints an old, out-of-bounds or cancelled sample',async()=>{
   for(const opts of [{random:'block'},{random:'fail'},{random:'good',start:.7},{prior:5}]){
     let release;
