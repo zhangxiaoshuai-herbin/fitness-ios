@@ -181,6 +181,11 @@ def unavailable(page, origin):
     q("#photo-action").click()
     expect(q("#photo-hint")).to_contain_text("仍可按原来的方式录像", timeout=12000)
     expect(q("#photo-overlay > *")).to_have_count(0)
+    # This sample contains a person but no aligned equipment.
+    expect(q("#camera-equipment option:checked")).to_have_text("自动识别器械")
+    expect(q("#camera-confirm")).to_have_count(0)
+    expect(q("#camera-record")).to_be_disabled()
+    q("#camera-equipment").select_option(label="全身取景")
     expect(q("#camera-confirm")).to_be_enabled(timeout=10000)
     q("#camera-confirm").check()
     expect(q("#camera-record")).to_be_enabled()
