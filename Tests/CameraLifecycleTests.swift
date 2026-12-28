@@ -2,6 +2,94 @@ import XCTest
 @testable import Fitness
 
 final class CameraLifecycleTests: XCTestCase {
+    private func background(shift: Int = 0, light: Int = 0, subject: Bool = false,
+                            height: Int = 360, covered: Bool = false) -> TripodEdges? {
+        let stride = 208
+        var pixels = [UInt8](repeating: 0, count: height * stride)
+        for y in 0..<height {
+            for x in 0..<200 {
+                let column = x + shift
+                let value = (column * 27 + y * 31 + column * y / 3) % 160
+                let blank = (subject && x > 48 && x < 152) || (covered && x < 48 && y < 120)
+                pixels[y * stride + x] = blank ? 50 : UInt8(value + 32 + light)
+            }
+        }
+        return pixels.withUnsafeBufferPointer {
+            TripodEdges(luma: $0, width: 200, height: height, stride: stride)
+        }
+    }
+
+    private func checkedFrame() throws -> FullBodyFraming.Reference {
+        var first = FullBodyFraming()
+        first.sample(try XCTUnwrap(background()), at: 1)
+        first.confirm(true, now: 1.2)
+        return try XCTUnwrap(first.reference(now: 1.5))
+    }
+
+    func testFullBodyReturnRequiresTwoNewShotsWithMatchingBackground() throws {
+        var second = FullBodyFraming(repeating: try checkedFrame())
+        let fresh = try XCTUnwrap(background(light: 12, subject: true))
+        second.sample(fresh, at: 98)
+        second.sample(fresh, at: 98)
+        XCTAssertFalse(second.confirmed)
+        second.sample(fresh, at: 98.25)
+        XCTAssertTrue(second.reused)
+        XCTAssertTrue(second.confirmed)
+        XCTAssertNotNil(second.reference(now: 98.5))
+        XCTAssertNil(second.reference(now: 99.25))
+        second.sample(background(shift: 5), at: 98.6)
+        XCTAssertFalse(second.confirmed)
+        second.sample(fresh, at: 98.9)
+        XCTAssertFalse(second.confirmed)
+    }
+
+    func testFullBodyCannotReplayAfterMovingCoveringOrResizing() throws {
+        let saved = try checkedFrame()
+        let fresh = try XCTUnwrap(background())
+        for other in [background(shift: 4), background(height: 370), background(covered: true), nil] {
+            var check = FullBodyFraming(repeating: saved)
+            check.sample(fresh, at: 6)
+            check.sample(other, at: 6.25)
+            check.sample(fresh, at: 6.5)
+            check.sample(fresh, at: 6.75)
+            XCTAssertFalse(check.confirmed)
+            XCTAssertNil(check.reference(now: 7))
+        }
+    }
+
+    func testFullBodyRepeatExpiresAndHonorsManualCancellation() throws {
+        let saved = try checkedFrame()
+        let fresh = try XCTUnwrap(background())
+        for (first, last) in [(301.4, 301.7), (4.0, 5.0), (0.0, 0.25)] {
+            var check = FullBodyFraming(repeating: saved)
+            check.sample(fresh, at: first)
+            check.sample(fresh, at: last)
+            XCTAssertFalse(check.confirmed)
+        }
+        var check = FullBodyFraming(repeating: saved)
+        check.sample(fresh, at: 10)
+        check.confirm(false, now: 10.1)
+        check.sample(fresh, at: 10.25)
+        check.sample(fresh, at: 10.5)
+        XCTAssertFalse(check.confirmed)
+    }
+
+    func testBlankOrTruncatedFrameNeverAuthorizesAnotherSet() {
+        let blank = [UInt8](repeating: 128, count: 200 * 360)
+        blank.withUnsafeBufferPointer {
+            XCTAssertNil(TripodEdges(luma: $0, width: 200, height: 360, stride: 200))
+            XCTAssertNil(TripodEdges(luma: $0, width: 200, height: 360, stride: 201))
+            XCTAssertNil(TripodEdges(luma: $0, width: 200, height: 360, stride: 0))
+        }
+        var check = FullBodyFraming()
+        check.sample(nil, at: 20)
+        check.confirm(true, now: 20.2)
+        XCTAssertTrue(check.confirmed)
+        XCTAssertNil(check.reference(now: 20.2))
+        check.sample(nil, at: 21.2)
+        XCTAssertFalse(check.confirmed)
+    }
+
     func testReopeningCannotReuseAnEarlierPermissionOrPreviewResult() {
         var life = CameraLifecycle()
         let first = life.open()

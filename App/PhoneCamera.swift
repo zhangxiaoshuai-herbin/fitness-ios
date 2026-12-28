@@ -21,6 +21,9 @@ final class PhoneCamera: ObservableObject {
     private var outline = CameraSampleWindow()
     private var tilt = CameraSampleWindow()
     private var displayedStation: GymStation?
+    private var usesFullBody = false
+    private var nextSet: FullBodyFraming.Reference?
+    @Published private(set) var fullBody = FullBodyFraming()
     private var freshnessCheck: Task<Void, Never>?
     private var recordingFile: URL?
     private var pendingPhoto: (id: UUID, continuation: CheckedContinuation<CGImage, Error>)?
@@ -46,7 +49,7 @@ final class PhoneCamera: ObservableObject {
                 self.interrupt()
             } else if running {
                 self.state = .ready
-                self.select(self.displayedStation)
+                self.startFraming()
                 self.measureLevel()
                 self.monitorFreshness(request)
             } else {
@@ -55,13 +58,37 @@ final class PhoneCamera: ObservableObject {
         }
     }
 
-    func select(_ station: GymStation?) {
+    func select(_ station: GymStation?, repeating reference: FullBodyFraming.Reference? = nil) {
         displayedStation = station
+        usesFullBody = station == nil
+        nextSet = usesFullBody ? reference : nil
+        startFraming()
+    }
+
+    func confirmFullBody(_ value: Bool) {
+        guard usesFullBody, state == .ready else { return }
+        expireMeasurements()
+        let now = ProcessInfo.processInfo.systemUptime
+        fullBody.confirm(value && level && fullBody.fresh(now), now: now)
+    }
+
+    private func startFraming() {
+        let station = displayedStation
         outlineReady = false
         framingHint = nil
         fitPercent = 0
         let request = outline.reset()
         guard state == .ready, lifecycle.intent == .running else { return }
+        fullBody = FullBodyFraming(repeating: nextSet)
+        nextSet = nil
+        if usesFullBody {
+            driver.selectFullBody { [weak self] edges, time in
+                guard let self, self.state == .ready, self.level,
+                      self.outline.accept(request, sampledAt: time, now: ProcessInfo.processInfo.systemUptime) else { return }
+                self.fullBody.sample(edges, at: time)
+            }
+            return
+        }
         driver.select(station) { [weak self] ready, percent, hint, sampledAt in
             guard let self, self.state == .ready,
                   self.outline.accept(request, sampledAt: sampledAt, now: ProcessInfo.processInfo.systemUptime) else { return }
@@ -87,6 +114,7 @@ final class PhoneCamera: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self, self.state == .ready,
                       self.tilt.accept(request, sampledAt: sampledAt, now: ProcessInfo.processInfo.systemUptime) else { return }
+                if !aligned && self.usesFullBody { self.fullBody = FullBodyFraming() }
                 if self.level != aligned { self.level = aligned }
             }
         }
@@ -105,7 +133,13 @@ final class PhoneCamera: ObservableObject {
 
     private func expireMeasurements() {
         let now = ProcessInfo.processInfo.systemUptime
-        if level && !tilt.fresh(at: now) { level = false }
+        if level && !tilt.fresh(at: now) {
+            level = false
+            fullBody = FullBodyFraming()
+        }
+        if usesFullBody, outline.sampledAt != nil, !outline.fresh(at: now) {
+            fullBody = FullBodyFraming()
+        }
         if !outline.fresh(at: now) {
             if outlineReady { outlineReady = false }
             if fitPercent != 0 { fitPercent = 0 }
@@ -120,6 +154,7 @@ final class PhoneCamera: ObservableObject {
         motion.stopDeviceMotionUpdates()
         tilt.reset()
         outline.reset()
+        fullBody = FullBodyFraming()
         level = false
         outlineReady = false
         framingHint = nil
@@ -172,11 +207,11 @@ final class PhoneCamera: ObservableObject {
 
     func muteCoach() { driver.muteCoach() }
 
-    func record(station: GymStation?, confirmed: Bool, coach: () -> VoiceRecording? = { nil }, prepare: () -> URL?, save: @escaping @MainActor (URL) async -> Void) {
+    func record(station: GymStation?, coach: () -> VoiceRecording? = { nil }, prepare: () -> URL?, save: @escaping @MainActor (URL) async -> Void) {
         guard lifecycle.intent == .running, state == .ready, pendingPhoto == nil else { return }
         expireMeasurements()
         guard station == displayedStation,
-              PhoneFraming.ready(station: station, level: level, outlineReady: outlineReady, confirmed: confirmed) else {
+              PhoneFraming.ready(station: station, level: level, outlineReady: outlineReady, confirmed: fullBody.confirmed) else {
             message = station == nil ? "请重新调平手机，确认全身入镜。" : "请重新调平手机，让器械边缘贴合虚线。"
             return
         }
@@ -219,6 +254,7 @@ final class PhoneCamera: ObservableObject {
 
     func interrupt(needsRestart: Bool = false) {
         guard lifecycle.intent != .closed else { return }
+        nextSet = nil
         lifecycle.interrupt(needsRestart: needsRestart)
         resetMeasurements()
         if state == .recording { stop() }
@@ -242,6 +278,7 @@ final class PhoneCamera: ObservableObject {
 
     func close() {
         guard lifecycle.intent != .closed else { return }
+        nextSet = nil
         lifecycle.close()
         resetMeasurements()
         stop()

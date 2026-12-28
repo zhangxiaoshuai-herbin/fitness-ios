@@ -16,7 +16,7 @@ struct PhoneCaptureView: View {
     private var aligned: Bool {
         PhoneFraming.ready(station: station, level: camera.level, outlineReady: camera.outlineReady, confirmed: true)
     }
-    @State private var confirmed = false
+    @State private var nextSet: FullBodyFraming.Reference?
     @State private var receipt: CaptureReceipt?
     @State private var recordingPhotoID: UUID?
     @State private var requestedPhotoID: UUID?
@@ -53,10 +53,15 @@ struct PhoneCaptureView: View {
 
     var body: some View {
         content
-            .onDisappear { voice.disable(); camera.muteCoach() }
-            .onChange(of: phase) { _, next in
-                if next != .active { voice.disable(); recordingPhotoID = nil; requestedPhotoID = nil }
+            .onDisappear {
+                if receipt?.reviewing != true { nextSet = nil }
+                voice.disable()
+                camera.muteCoach()
             }
+            .onChange(of: phase) { _, next in
+                if next != .active { nextSet = nil; voice.disable(); recordingPhotoID = nil; requestedPhotoID = nil }
+            }
+            .onChange(of: workoutID) { _, _ in nextSet = nil; camera.select(station) }
             .onChange(of: trainingPhoto?.id) { _, _ in voice.disable() }
             .onChange(of: voice.recordingID) { old, new in
                 if old != nil && new == nil { camera.muteCoach() }
@@ -166,21 +171,29 @@ struct PhoneCaptureView: View {
                         Text("开录前留意手脚是否全程入画。机位不变，下一组自动沿用。")
                             .font(.footnote).foregroundStyle(Ink.muted)
                     } else {
-                        Toggle("已确认整个动作都在画面内", isOn: $confirmed).disabled(!aligned)
+                        Toggle("已确认整个动作都在画面内", isOn: Binding(
+                            get: { camera.fullBody.confirmed }, set: { camera.confirmFullBody($0) }
+                        )).disabled(!aligned || !camera.fullBody.fresh(ProcessInfo.processInfo.systemUptime))
+                        if camera.fullBody.reused {
+                            Text("机位没变，已沿用上组取景。").font(.footnote).foregroundStyle(Ink.accent)
+                        }
                     }
                     Button("开始录像") {
                         let generation = camera.previewGeneration
                         camera.message = nil
-                        camera.record(station: station, confirmed: confirmed, coach: {
+                        camera.record(station: station, coach: {
                             voice.begin(exercise.cameraStation, photo: trainingPhoto, previous: previousIssue)
                         }) {
                             let destination = reserve()
-                            if destination != nil { receipt = nil }
+                            if destination != nil {
+                                receipt = nil
+                                nextSet = camera.fullBody.reference(now: ProcessInfo.processInfo.systemUptime)
+                            }
                             return destination
                         } save: { file in
                             await finishRecording(file) { camera.stopForSelection(from: generation) }
                         }
-                    }.buttonStyle(ActionButton()).disabled(!PhoneFraming.ready(station: station, level: camera.level, outlineReady: camera.outlineReady, confirmed: confirmed) || camera.state != .ready)
+                    }.buttonStyle(ActionButton()).disabled(!PhoneFraming.ready(station: station, level: camera.level, outlineReady: camera.outlineReady, confirmed: camera.fullBody.confirmed) || camera.state != .ready)
                     Text("每段最多 3 分钟，静音录像保存在本机。")
                         .font(.footnote).foregroundStyle(Ink.muted)
                 }
@@ -203,19 +216,17 @@ struct PhoneCaptureView: View {
         .navigationBarBackButtonHidden(busy)
         .interactiveDismissDisabled(busy)
         .onAppear {
-            confirmed = false
-            camera.select(station)
+            camera.select(station, repeating: nextSet)
+            nextSet = nil
         }
-        .onChange(of: exercise) { _, _ in confirmed = false; voice.disable(); camera.select(station) }
-        .onChange(of: camera.level) { _, aligned in if !aligned { confirmed = false } }
-        .onChange(of: camera.outlineReady) { _, aligned in if !aligned { confirmed = false } }
+        .onChange(of: exercise) { _, _ in nextSet = nil; voice.disable(); camera.select(station) }
         .onReceive(NotificationCenter.default.publisher(for: AVCaptureSession.wasInterruptedNotification, object: camera.session).receive(on: DispatchQueue.main)) { _ in
-            confirmed = false
+            nextSet = nil
             voice.disable()
             camera.interrupt()
         }
         .onReceive(NotificationCenter.default.publisher(for: AVCaptureSession.runtimeErrorNotification, object: camera.session).receive(on: DispatchQueue.main)) { _ in
-            confirmed = false
+            nextSet = nil
             voice.disable()
             camera.interrupt(needsRestart: true)
         }
@@ -227,7 +238,7 @@ struct PhoneCaptureView: View {
             if CaptureReceipt.testMovie != nil { return }
             #endif
             if phase == .active { await camera.open() }
-            else { confirmed = false; camera.close() }
+            else { nextSet = nil; camera.close() }
         }.onDisappear { camera.close() }
     }
 
@@ -248,12 +259,14 @@ struct PhoneCaptureView: View {
             camera.message = "已存入本机录像"
             preview.mark("saved")
             let offer = stopPreview()
-            confirmed = false
+            if !offer { nextSet = nil }
             receipt = CaptureReceipt(clip, offerSelection: offer, offerPlayback: offer, preview: preview,
                                      directPhotoID: canRequestAnalysis ? requestedPhotoID : nil)
         } else if store.pendingPhoneClips(for: nil).contains(where: { store.clipURL($0) == file }) {
+            nextSet = nil
             camera.message = "录像还没存好。请到本机录像里尝试恢复。"
         } else {
+            nextSet = nil
             camera.message = "这次没录到可播放的画面，请重新拍摄。"
         }
     }

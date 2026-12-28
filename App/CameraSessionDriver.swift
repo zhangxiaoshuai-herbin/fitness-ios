@@ -79,6 +79,11 @@ final class CameraSessionDriver: NSObject, @unchecked Sendable, AVCaptureFileOut
         sampler.select(station, report: report)
     }
 
+    func selectFullBody(report: @escaping @MainActor @Sendable (TripodEdges?, Double) -> Void) {
+        guard let clock = session.synchronizationClock else { sampler.pause(clearGuide: true); return }
+        sampler.selectFullBody(after: CMClockGetTime(clock), clock: clock, report: report)
+    }
+
     func trainingPhoto(_ id: UUID, finish: @escaping @MainActor @Sendable (CGImage?) -> Void) {
         queue.async { [self] in
             guard !closing, recording.file == nil, session.isRunning, !session.isInterrupted,
@@ -193,6 +198,8 @@ private final class AlignmentSampler: NSObject, @unchecked Sendable, AVCaptureVi
     let queue = DispatchQueue(label: "fitness.camera.alignment")
     private var station: GymStation = .rack
     private var previousSample = -1.0
+    private var fullBody: (after: CMTime, clock: CMClock,
+                           report: @MainActor @Sendable (TripodEdges?, Double) -> Void)?
     private var hold = EquipmentHold()
     private var report: (@MainActor @Sendable (Bool, Int, String?, Double) -> Void)?
     private lazy var photoContext = CIContext(options: [.cacheIntermediates: false])
@@ -231,9 +238,20 @@ private final class AlignmentSampler: NSObject, @unchecked Sendable, AVCaptureVi
         DispatchQueue.main.async { request.finish(image) }
     }
 
+    func selectFullBody(after: CMTime, clock: CMClock,
+                        report: @escaping @MainActor @Sendable (TripodEdges?, Double) -> Void) {
+        queue.async { [self] in
+            hold = EquipmentHold()
+            self.report = nil
+            fullBody = (after, clock, report)
+            previousSample = -1
+        }
+    }
+
     func select(_ station: GymStation, report: @escaping @MainActor @Sendable (Bool, Int, String?, Double) -> Void) {
         queue.async { [self] in
             if self.station != station { hold = EquipmentHold() }
+            fullBody = nil
             self.station = station
             self.report = report
             previousSample = -1
@@ -268,7 +286,7 @@ private final class AlignmentSampler: NSObject, @unchecked Sendable, AVCaptureVi
     func pause(clearGuide: Bool = false) {
         queue.async { [self] in
             if clearGuide { hold = EquipmentHold() }
-            report = nil; voice = nil; tracker = nil
+            fullBody = nil; report = nil; voice = nil; tracker = nil
         }
     }
 
@@ -301,7 +319,7 @@ private final class AlignmentSampler: NSObject, @unchecked Sendable, AVCaptureVi
         if photo != nil { deliverPhoto(sampleBuffer, at: timestamp) }
         let time = timestamp.seconds
         if let voice { observe(sampleBuffer, at: time, recording: voice); return }
-        guard let report, time.isFinite, time - previousSample >= 0.25 || time < previousSample,
+        guard report != nil || fullBody != nil, time.isFinite, time - previousSample >= 0.25 || time < previousSample,
               let buffer = CMSampleBufferGetImageBuffer(sampleBuffer),
               CVPixelBufferGetPlaneCount(buffer) >= 1 else { return }
         let resumed = previousSample < 0
@@ -314,6 +332,16 @@ private final class AlignmentSampler: NSObject, @unchecked Sendable, AVCaptureVi
         let stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
         let luma = UnsafeBufferPointer(start: address.assumingMemoryBound(to: UInt8.self), count: height * stride)
         let width = CVPixelBufferGetWidthOfPlane(buffer, 0)
+        if let fullBody {
+            guard fullBody.after.isNumeric, timestamp > fullBody.after else { return }
+            let age = CMTimeSubtract(CMClockGetTime(fullBody.clock), timestamp).seconds
+            guard age.isFinite, age >= 0, age < 1 else { return }
+            let edges = TripodEdges(luma: luma, width: width, height: height, stride: stride)
+            let deliver = fullBody.report
+            DispatchQueue.main.async { deliver(edges, sampledAt - age) }
+            return
+        }
+        guard let report else { return }
         let match = EquipmentMatch.detect(expected: station, luma: luma, width: width, height: height, stride: stride)
         let ready = hold.check(match, for: station, width: width, height: height, now: sampledAt, resumed: resumed)
         let percent = Int((match.expected.coverage * 100).rounded())
