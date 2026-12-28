@@ -286,6 +286,27 @@ final class TrainingAppearanceTests: XCTestCase {
         XCTAssertNil(rejected)
         let single = ClipPreviewReader(url: asset.url, station: station)
         let selected = try await single.directOpening(for: photo)
+        if selected == nil {
+            // Public test movie only. Do not log images, clothing or body coordinates.
+            let initial = try await reader.frame(0)
+            let origin = TrainingAppearance(frame: initial, person: 0)
+            func describe(_ frame: PoseFrame) -> String {
+                let angles = frame.people.map { person in
+                    [PoseSide.left, .right].map { side in
+                        Int(reader.angle(person, side: side, image: frame.image)?.angle ?? 0)
+                    }
+                }
+                return "time=\(frame.time) bodies=\(frame.people.count) angles=\(angles) photo=\(photo.match(in: frame) ?? -1) initial=\(origin?.match(in: frame) ?? -1)"
+            }
+            for t in [0.0, 0.125, 0.25, 0.5, 0.75, 1.0, 3.5, 6.5] {
+                let first = try await reader.frame(t)
+                print("OPENING first " + describe(first))
+                if let second = try await single.confirmationFrame(after: first.time) {
+                    let matched = ClipPreviewReader.corroborates(photo, index: 0, in: first, with: second)
+                    print("OPENING next " + describe(second) + " corroborated=\(matched)")
+                }
+            }
+        }
         let opening = try XCTUnwrap(selected)
         XCTAssertEqual(opening.requestedTime, 0)
         let duration = try await single.duration()
