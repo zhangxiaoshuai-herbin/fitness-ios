@@ -44,6 +44,10 @@ globalThis.RepCycles = (() => {
     }
     const ax = a.x-b.x, ay = a.y-b.y, cx = c.x-b.x, cy = c.y-b.y;
     const upper = Math.hypot(ax, ay), lower = Math.hypot(cx, cy);
+    // The cable may hide the grip in front of the face. A short
+    // projection can keep an already established start, never a turn.
+    if (pull && upper+lower<.15*size && Math.min(upper,lower)>=.02*size)
+      return {short:true,length:upper+lower};
     if (Math.min(upper, lower) < Math.max(4, 0.025*size)) return null;
     const length=upper+lower;
     if (pull && (length<.15*size || Math.min(upper,lower)<.18*length)) return null;
@@ -65,17 +69,24 @@ globalThis.RepCycles = (() => {
   // insufficient to establish a complete repetition.
   function limb(anchor=null, pull=false) {
     const extended=pull?155:150;
-    let weakSince=null;
+    let weakSince=null, shortAt=null;
     let prev = anchor, top = anchor, dip = null, peak = null, lowering = false;
     const log = {cycles:[], visible:anchor?1:0, score:anchor?.score??0, missing:[], bends:[], uncertain:false};
     function reset() {
       if (dip || lowering) log.uncertain = true;
-      lowering = false;weakSince=null;
+      lowering = false;weakSince=shortAt=null;
       prev = top = dip = peak = null;
     }
     function add(time, now) {
       // A briefly uncertain grip can maintain continuity, never confirm
       // a turn. Both endpoints still require two clear observations.
+      if(now?.short){
+        if(top && !dip && !lowering && shortAt===null && time-top.time<=.45 &&
+           now.length<.62*top.length){
+          shortAt=time;prev=peak=null;return;
+        }
+        now=null;
+      }
       if(now?.weak){
         weakSince??=time;
         if(time-weakSince<.18){prev=peak=null;return;}
@@ -86,6 +97,7 @@ globalThis.RepCycles = (() => {
         reset();
         return;
       }
+      shortAt=null;
       log.visible++;
       log.score += now.score;
       if (now.lowered && now.angle <= 105) log.bends.push(time);

@@ -48,7 +48,11 @@ function recoverGrip(image,poses,sourceHeight){
   const clear=p=>p && p.visibility>=.6 && (p.presence??1)>=.6 &&
     p.x>=0 && p.x<=1 && p.y>=0 && p.y*h<sourceHeight;
   const sides=[0,1];
-  const arm=(p,i)=>[11,13,15].every(k=>clear(p[k+i]));
+  const arm=(p,i)=>{
+    if(![11,13,15].every(k=>clear(p[k+i])))return false;
+    const length=k=>Math.hypot((p[k+i].x-p[k+2+i].x)*w,(p[k+i].y-p[k+2+i].y)*h);
+    return length(11)+length(13)>=.18*Math.min(w,h);
+  };
   if(sides.some(i=>arm(base,i)))return;
   const candidates=sides.filter(i=>clear(base[11+i]) && base[13+i]?.visibility>=.32 &&
     base[15+i]?.visibility>=.25 && base[23+i]?.visibility>=.6);
