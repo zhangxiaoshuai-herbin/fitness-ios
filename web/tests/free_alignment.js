@@ -68,7 +68,8 @@ function camera() {
     for (let i=0; i<8; i++) state = tick(scene({person:i*7}));
     assert.equal(state.code, 'ready', state.message);
   }
-  return {gate, tick, lock, video, track, context};
+  function pause(ms){now+=ms;video.currentTime+=ms/1000;presented+=20;}
+  return {gate, tick, lock, video, track, context, pause};
 }
 
 test('moving center and small exposure changes do not affect stable sides of the 4:3 crop', () => {
@@ -169,6 +170,20 @@ test('losing a confirmed view requires a reset even after the original picture r
     lock();
     change(video);
     assert.equal(tick().code, 'retap');
+  }
+});
+
+test('returning from a slow review waits for new pixels and checks the old background',()=>{
+  for(const change of ['same','moved','source','freeze','timeout']){
+    const {gate,lock,tick,video,pause}=camera();
+    lock();
+    pause(change==='timeout'?186000:40000);
+    assert.equal(gate.resume(video),change!=='timeout');
+    if(change==='source')video.srcObject={};
+    assert.equal(tick(scene(),{fresh:false,clock:false}).ready,false);
+    const next=tick(scene({dx:change==='moved'?8:0}),{fresh:change!=='freeze'});
+    assert.equal(next.ready,change==='same',change);
+    if(change==='freeze')assert.equal(tick(scene(),{fresh:false}).ready,false);
   }
 });
 

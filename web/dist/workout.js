@@ -1451,7 +1451,7 @@ const FitnessWorkout = (() => {
     const active=source.entries[source.selected];
     const pending=active.pendingSet && {name:active.name,...active.pendingSet};
     const review=videoReview({id:source.id,entries},commit,pending);
-    await FitnessClips.reviewTake(clip,review,unchanged);
+    return FitnessClips.reviewTake(clip,review,unchanged);
   }
 
   function videoReview(log,commitDraft=null,pending=null) {

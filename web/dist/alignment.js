@@ -359,10 +359,22 @@ window.FitnessAlignment = (() => {
     let repeat=false,matched=null;
     // Keep only a short-lived reference in this open camera. The first
     // post-recording preview must be new, from the same source and pose.
-    function resume() {
-      if(!locked || !reference || invalidated){ reset();return; }
+    function resume(afterReview=null, now=performance.now()) {
+      if(!locked || !reference || invalidated){ reset();return false; }
+      if(afterReview){
+        // Analysis can throttle an obscured preview. Never reopen the gate on
+        // the image behind the dialog. Wait for a new frame on this track.
+        const time=afterReview.currentTime, shown=presentedFrames(afterReview);
+        if(!Number.isFinite(now) || now<lastSample || now-lastSample>185000 ||
+           !Number.isFinite(time) || time<lastTime ||
+           (lastPresented!==null && (shown===null || shown<lastPresented))){
+          reset();return false;
+        }
+        lastAdvance=now;lastTime=time;lastPresented=shown;
+      }
       repeat=true;
       verdict=result('checking','正在核对机位…');
+      return true;
     }
     function sampleMachine(video, expected, now=performance.now()){
       const track=video?.srcObject?.getVideoTracks?.()[0];

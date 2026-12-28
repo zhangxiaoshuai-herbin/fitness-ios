@@ -770,7 +770,14 @@ public class OfflineTrainingTest {
         waitFor("!document.querySelector('dialog[open]') && document.querySelector('#camera-saved').innerText.includes('已记入本次训练')",15);
         assertEquals("true",js("firstPreview.active && firstPreview===document.querySelector('#live').srcObject"));
         assertEquals("true",js(draft+".entries.length===1 && "+draft+".entries[0].motionReview.cycles.length===3"));
-        waitFor("!document.querySelector('#camera-record').disabled",18);
+        try {
+            waitFor("!document.querySelector('#camera-record').disabled",18);
+        } catch (AssertionError timeout) {
+            android.util.Log.e("TestRunner","Resume failed "+js("[document.querySelector('#camera-status').textContent,"
+                + "document.querySelector('#camera-confirm').checked,document.querySelector('#live').currentTime,"
+                + "document.querySelector('#training-photo').dataset.matched]"));
+            throw timeout;
+        }
         screenshot("continueCamera");
         tap("#camera-back");
         waitFor("document.querySelector('#recorded-summary')?.textContent.includes('已记 1 组')",15);

@@ -432,6 +432,7 @@ const FitnessClips=(()=>{
     review.open(row,video,[row.id]);
     openingReview(row,video);
     ClipCount.startReview(dialog.querySelector('#count-start'),!!row.subjectHint && clip.verified===true);
+    return video;
   }
   async function belongsTo(id,owner) {
     const row=await transact('readonly',table=>table.get(id));

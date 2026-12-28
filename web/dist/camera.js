@@ -11,6 +11,7 @@ const FitnessCamera = (() => {
   let previewTimer, previewEnd=0, failedInput=null;
   // One explicit stop action may open only this recorder's saved movie.
   const analyzeOnStop=new WeakSet();
+  let reviewing=null;
   const stationPreviewMs=90000;
   const finishStation='工位已断开。';
   function clearPreviewLimit(){
@@ -153,7 +154,7 @@ const FitnessCamera = (() => {
       el('camera-equipment').disabled=true;
       attach.disabled=true;
     }
-    capture.disabled = TrainingPhoto.busy() || !usable() || !verdict.ready || !confirmed() || lost || recording || !window.MediaRecorder;
+    capture.disabled = !!reviewing || TrainingPhoto.busy() || !usable() || !verdict.ready || !confirmed() || lost || recording || !window.MediaRecorder;
     capture.hidden = !stream || recording;
     const analyze=el('camera-analyze'), stop=el('camera-stop');
     const direct=recording && !lost && linked && !history.state?.fitnessStationLink &&
@@ -218,7 +219,7 @@ const FitnessCamera = (() => {
   function evaluate() {
     if (!openPage() || !(stream || pending)) return;
     if (lostWorkout()) { checkWorkout(); return; }
-    if (!stream || recorder) return;
+    if (!stream || recorder || reviewing) return;
     if (!usable()) {
       reset('摄像画面中断，恢复后自动检查机位。');
     } else {
@@ -314,7 +315,7 @@ const FitnessCamera = (() => {
 
   function close(message='') {
     CoachVoice.close();
-    ++request; pending=false;
+    ++request; pending=false;reviewing=null;
     TrainingPhoto.close();
     clearPreviewLimit();
     if (recorder?.state==='recording') {
@@ -362,7 +363,7 @@ const FitnessCamera = (() => {
 
   function record() {
     if(previewEnd && performance.now()>=previewEnd){expirePreview();return;}
-    if (!openPage() || recorder || !usable() || TrainingPhoto.busy() || !window.MediaRecorder) return;
+    if (!openPage() || recorder || reviewing || !usable() || TrainingPhoto.busy() || !window.MediaRecorder) return;
     evaluate();
     if (!verdict.ready || !confirmed() || lostWorkout()) return;
     try {
@@ -406,6 +407,19 @@ const FitnessCamera = (() => {
                 FitnessWorkout.reviewTake(local,current,amount=>{
                   local.message='已记入本次训练 · '+label+' '+amount+' 次。';
                   if(current())controls();
+                }).then(video=>{
+                  if(!video || !current() || !dialog.open || !dialog.contains(video))return;
+                  reviewing=video;
+                  controls();
+                  const approved=template===free && (restoreFree || confirmed());
+                  onDialogClose(video,()=>{
+                    if(reviewing!==video)return;
+                    reviewing=null;
+                    if(!current())return;
+                    restoreFree=gate.resume(el('live')) && approved;
+                    verdict={code:'checking',message:'正在核对机位…',ready:false,progress:0};
+                    controls();
+                  });
                 }).catch(()=>{if(current())alertText('录像已保存，可以在训练报告里重新打开。');});
               }
             }
@@ -424,8 +438,7 @@ const FitnessCamera = (() => {
         if(!clip.size && stream===input)failedInput=input;
         recorder=null;
         if(clip.size && !encoderFailed && stream===input && !source && openPage() && usable() && !lostWorkout()){
-          restoreFree=template===free && confirmed();
-          gate.resume();
+          restoreFree=gate.resume() && template===free && confirmed();
           verdict={code:'checking',message:'正在核对机位…',ready:false,progress:0};
           hint='';
           evaluate();
