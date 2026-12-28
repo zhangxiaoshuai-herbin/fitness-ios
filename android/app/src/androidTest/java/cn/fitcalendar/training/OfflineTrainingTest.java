@@ -703,8 +703,20 @@ public class OfflineTrainingTest {
         js("document.querySelector('.clip-series').scrollIntoView({block:'center'})");
         screenshot("setsEdit");
     }
+    // Instrumentation terminates the app process as soon as each test
+    // returns. Give WebView time to flush the completed workout, then
+    // check a fresh page. Never abandon an earlier test's draft.
+    void completedWorkout() throws Exception {
+        String saved="typeof FitnessWorkout!=='undefined' && !FitnessWorkout.id() && "
+            +"localStorage.getItem('fitness-workout-draft-v1')===null && document.querySelector('#nav a, #nav button')";
+        waitFor(saved,12);
+        js("window.oldPage=true;location.reload()");
+        waitFor("!window.oldPage && "+saved,25);
+        SystemClock.sleep(2000);
+    }
     @Test public void rackCalibration() throws Exception {
         openPage();
+        assertEquals("A previous test left an active workout","true",js("!FitnessWorkout.id()"));
         js("FitnessWorkout.start('自由训练','杠铃背蹲')");
         tap("#workout-camera");
         waitFor("document.querySelector('#camera-equipment')?.value==='rackSide'",12);
@@ -793,6 +805,7 @@ public class OfflineTrainingTest {
         tap(".workout-actions button[type=submit].primary");
         waitFor("document.querySelector('.motion-summary')",20);
         assertEquals("[1,3,1]",js("((r)=>[r.sets,r.total,r.capturedClips])(JSON.parse(localStorage.getItem(storageKey)).logs[0])"));
+        completedWorkout();
     }
 
     @Test public void recordedReport() throws Exception {
@@ -977,10 +990,12 @@ public class OfflineTrainingTest {
     @Test public void pulldown() throws Exception {
         openPage();
         extraReview("pulldown-observed","高位下拉","pulldown");
+        completedWorkout();
     }
     @Test public void pulldownOcclusion() throws Exception {
         openPage();
         extraReview("pulldown-occluded","高位下拉","crossing");
+        completedWorkout();
     }
     @Test public void pushup() throws Exception {
         openPage();

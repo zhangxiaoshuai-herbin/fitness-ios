@@ -58,6 +58,8 @@ run_test readAfterUpgrade
 first="$(report_digest Before)"
 last="$(report_digest After)"
 [[ -n "$first" && "$first" == "$last" ]]
+run_test pulldown
+run_test pulldownOcclusion
 run_test repeatedCueReplay
 run_test movedDuringPhotoConfirm
 run_test displacedOpeningReplay
@@ -65,6 +67,4 @@ run_test preparedFrameReplay
 run_test recordedReport
 run_test reviewBeforeFinishingWorkout
 run_test rackCalibration
-run_test pulldown
-run_test pulldownOcclusion
 echo "Trial $before -> $after preserved full report $last; legacy still installed" | tee upgrade-results/verified.txt
