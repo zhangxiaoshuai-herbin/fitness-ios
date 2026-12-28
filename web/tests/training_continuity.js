@@ -148,7 +148,7 @@ async function camera(owner='one',startFresh=false) {
     worker.postMessage=data=>{sent.push(data);worker.last=data;};
     return {events,sent,change:value=>{token=value;}};
   }
-  return {frame,worker,verify:el('photo-verify'),ui,video,record,advance,coach,sync};
+  return {row,frame,worker,verify:el('photo-verify'),ui,video,record,advance,coach,sync};
 }
 
 test('review yields live inference and requires fresh wearer checks on return',async()=>{
@@ -226,6 +226,66 @@ test('confirm only the box actually shown, on a post-tap frame',async()=>{
   verify.onclick();
   assert.equal(await frame(clear),'yes');
 });
+const shifted={match:person(.37).box,count:1};
+async function yellow(){
+  const c=await camera('one',true);
+  assert.equal(await c.frame(shifted),'no');
+  assert.equal(await c.frame(shifted),'check');
+  assert.equal(c.verify.hidden,false);
+  return c;
+}
+
+test('one tap survives a slow in-flight preview, but only the next live image can approve',async()=>{
+  const {row,advance,worker,verify,coach}=await yellow();
+  const {sent}=coach();
+  await advance(215);
+  assert.equal(sent.length,1);
+  verify.onclick();
+  await advance(640);
+  worker.onmessage({data:shifted});
+  assert.equal(row.dataset.matched,'check');
+  assert.equal(verify.hidden,true);
+  await advance(100);
+  assert.equal(sent.length,2);
+  await advance(530);
+  worker.onmessage({data:shifted});
+  assert.equal(row.dataset.matched,'yes');
+  assert.equal(verify.hidden,true);
+});
+
+test('a late approval cannot cross a lane, crowd, stalled camera, recording or stale reply',async()=>{
+  for(const event of ['before','after','bystander','stall','late','record','resolution','empty','rewind']){
+    const {row,advance,worker,verify,video,record,coach}=await yellow();
+    const {sent}=coach();
+    await advance(215);
+    verify.onclick();
+    await advance(640);
+    worker.onmessage({data:event==='before'?clear:shifted});
+    if(event==='record')record();
+    if(event==='resolution')video.videoWidth=500;
+    if(event==='stall')video.paused=true;
+    if(event==='rewind')video.currentTime=0;
+    await advance(100);
+    await advance(event==='late'?940:530);
+    if(sent.length===2){
+      const result=event==='after'?clear:event==='bystander'?{...shifted,count:2}:
+        event==='empty'?{count:0,match:null}:shifted;
+      worker.onmessage({data:result});
+    }
+    assert.notEqual(row.dataset.matched,'yes',event);
+  }
+});
+
+test('when idle, a tap requests the first new frame without waiting for the normal preview cadence',async()=>{
+  const {row,advance,worker,verify,coach}=await yellow();
+  const {sent}=coach();
+  verify.onclick();
+  await advance(90);
+  assert.equal(sent.length,1);
+  worker.onmessage({data:shifted});
+  assert.equal(row.dataset.matched,'yes');
+});
+
 test('moving down is not a lane change, a sudden sideways jump stops voice and opening hints',async()=>{
   const {frame,record,ui,coach}=await camera();
   assert.equal(await frame({...clear,match:{...person().box,y:.32}}),'yes');

@@ -15,10 +15,48 @@ from training_photo import (
 from pathlib import Path
 
 
-def check(browser, origin, shift):
+def check(browser, origin, shift, slow=False):
     p = browser.new_page(viewport={"width": 402, "height": 874})
     p.set_default_timeout(14000)
     p.goto(origin + "#train")
+    if slow:
+        p.evaluate('''// Delay two actual pose replies. Don't supply or change any model outputs.
+() => {
+  const Original=window.Worker;
+  window.Worker=class extends Original {
+    constructor(url,...args) {
+      super(url,...args);
+      if (!String(url).includes('photo-worker'))return;
+      let sentAt=0,index=0;
+      const send=this.postMessage.bind(this);
+      this.postMessage=(data,...rest)=>{
+        const run=window.pendingTest;
+        if(run && data.check && run.sent<2){
+          index=++run.sent;
+          sentAt=performance.now();
+          send(data,...rest);
+          if(index===1){
+            const button=document.getElementById('photo-verify');
+            if(button.hidden || button.disabled)throw Error('No candidate');
+            run.tap=performance.now();
+            button.click();
+          }
+        }else send(data,...rest);
+      };
+      this.addEventListener('message',event=>{
+        if(!index || !('count' in event.data))return;
+        event.stopImmediatePropagation();
+        const run=window.pendingTest,reply=this.onmessage,n=index;
+        index=0;
+        setTimeout(()=>{
+          if(reply!==this.onmessage)throw Error('Concurrent inference');
+          reply.call(this,event);
+          run.results.push([performance.now()-run.tap,document.getElementById('training-photo').dataset.matched]);
+        },Math.max(0,600-(performance.now()-sentAt)));
+      });
+    }
+  };
+}''')
     # Slide the original image along the capture canvas. No classifier output is changed.
     p.evaluate(
         CAPTURE.replace("let picture;", "let picture;window.offset=0;").replace(
@@ -64,7 +102,14 @@ def check(browser, origin, shift):
     assert "yes" not in states
     expect(panel).to_have_attribute("data-matched", "check")
     expect(q("#photo-verify")).to_be_visible()
-    q("#photo-verify").click()
+    if slow:
+        p.evaluate("window.pendingTest={sent:0,results:[]}")
+        p.wait_for_function("pendingTest.results.length===2")
+        first,second=p.evaluate("pendingTest.results")
+        print("One tap, delayed live replies",first,second,flush=True)
+        assert first[1]=="check" and second[0]>1050 and second[1]=="yes"
+    else:
+        q("#photo-verify").click()
     expect(panel).to_have_attribute("data-matched", "yes")
     # Move the candidate back after the first green box. The change must
     # also interrupt an already confirmed track without auto-approving it.
@@ -89,6 +134,7 @@ if __name__ == "__main__":
                 )
                 for shift in [-85, 65]:
                     check(browser, f"http://127.0.0.1:{server.server_port}/", shift)
+                check(browser, f"http://127.0.0.1:{server.server_port}/", -85, slow=True)
                 browser.close()
         finally:
             server.shutdown()

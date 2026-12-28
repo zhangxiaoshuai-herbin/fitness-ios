@@ -272,7 +272,7 @@ const TrainingPhoto = (() => {
       if(!openings.has(recorder))openings.set(recorder,{owner,subjectHint:{x,y,width:w,height:h},subjectHintMs:Math.round(stamp-start)});
       opening=null;
     }
-    function highlight(match,count,uncertain,stamp){
+    function highlight(match,count,uncertain,stamp,clock){
       clearTimeout(expiry);
       const wasGreen=row.dataset.matched==='yes', now=performance.now();
       const recent=stamp>lastSample && stamp-lastSample<=370 && now-stamp<175;
@@ -288,10 +288,20 @@ const TrainingPhoto = (() => {
         anchor=null;confirmAgain=true;
       }
       if(approval){
-        if(!near || recording || now-approval.since>1050 || !continuous(approval.box,match)){
+        const a=approval;
+        // A pre-tap request can veto confirmation, never grant it. A
+        // matching solo result hands off once to a fresh camera frame.
+        // Do not charge two separate inferences to the same reply timer.
+        if(!near || recording || count!==a.count || !continuous(a.box,match) ||
+           video.paused || video.readyState<2 || video.videoWidth!==a.w || video.videoHeight!==a.h ||
+           video.currentTime<clock || stamp-a.since>1050 || now-(a.checkedAt??a.since)>1050){
           approval=null;
-        }else if(stamp>=approval.since){
-          approval=null;confirmAgain=false;
+        }else if(a.pending===stamp){
+          a.pending=null;
+          if(count===1)a.checkedAt=now;
+        }else{
+          if(stamp>=a.since && clock>a.clock && a.pending===null)confirmAgain=false;
+          approval=null;
         }
       }
       let defer=false;
@@ -343,14 +353,20 @@ const TrainingPhoto = (() => {
       // next preview. Only one worker request may be in flight.
       const coaching=recording && window.CoachVoice?.query();
       const gap=coaching?Math.max(12,128-(now-stamp)):Math.min(205,Math.max(65,315-(now-stamp)));
-      next(defer?48:opening?65:gap);
+      next(approval?16:defer?48:opening?65:gap);
     }
     async function sample(freeze,buffered=null){
       if(!alive()){reset('画面中断，请重新拍照。');return;}
       if(requesting || reviewing || !worker)return;
-      if(video.readyState<2 || video.paused || !video.videoWidth || video.currentTime===previousTime){
+      if(approval && (video.paused || video.readyState<2 || video.currentTime<approval.clock ||
+          video.videoWidth!==approval.w || video.videoHeight!==approval.h)){
+        approval=null;
+        recheck();
+      }
+      if(video.readyState<2 || video.paused || !video.videoWidth || video.currentTime===previousTime ||
+         (approval && video.currentTime===approval.clock)){
         if(freeze)reset('没拍到新画面，请等镜头恢复后重拍。');
-        else next(opening?65:recording && window.CoachVoice?.query()?32:205);
+        else next(approval?32:opening?65:recording && window.CoachVoice?.query()?32:205);
         return;
       }
       const token=generation;
@@ -377,7 +393,7 @@ const TrainingPhoto = (() => {
           if(freeze) choose(data.options);
           else {
             const age=performance.now()-stamp;
-            highlight(age<900?data.match:null,data.count,data.retry,stamp);
+            highlight(age<900?data.match:null,data.count,data.retry,stamp,clock);
             const locked=age<370 && data.count===1 && row.dataset.matched==='yes' && !retry && !confirmAgain;
             if(recording)window.CoachVoice?.feedback(data.coach,locked);
             // Trust the pending frame only after confirming its predecessor.
@@ -432,7 +448,10 @@ const TrainingPhoto = (() => {
     verify.onclick=()=>{
       if(recording || !alive() || mode!=='tracking' || !confirmAgain || verify.hidden)return;
       if(!previous || row.dataset.matched!=='check')return;
-      approval={box:previous,since:performance.now()};
+      if(reviewing || video.paused || video.readyState<2)return;
+      approval={box:previous,count:lastCount,since:performance.now(),clock:video.currentTime,
+        w:video.videoWidth,h:video.videoHeight,pending:requesting?pendingStamp:null};
+      if(!requesting)next(16);
       verify.hidden=true;
       status('正在重新确认位置…');
     };
