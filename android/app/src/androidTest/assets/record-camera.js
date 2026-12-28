@@ -7,6 +7,32 @@
   // Decode this fixed ten-second test clip before starting the camera.
   // Copy samples out of the decoder's finite buffer pool. Rendering, pose
   // inference, encoding and subsequent replay still run in real time.
+  // Android WebView decodes this MP4 into RGBX on the software emulator.
+  // Pack its opaque pixels into the camera's 4:2:0 layout once, before the
+  // test, instead of rendering every sample through an extra live canvas.
+  function asCameraFrame(time,frame,data,layout){
+    const {width:w,height:h}=frame.visibleRect;
+    if(!['RGBX','RGBA','BGRX','BGRA'].includes(frame.format))
+      return {time,data,init:{format:frame.format,layout,codedWidth:w,codedHeight:h}};
+    if((w|h)&1)throw Error('Expected even camera frame dimensions');
+    const n=w*h,yuv=new Uint8Array(n*3/2),r=frame.format[0]==='R'?0:2,b=2-r;
+    const {stride,offset}=layout[0];
+    // Limited-range BT.601. Average chroma over each 2 x 2 block.
+    for(let y=0;y<h;y+=2)for(let x=0;x<w;x+=2){
+      let rs=0,gs=0,bs=0;
+      for(let j=0;j<2;j++)for(let i=0;i<2;i++){
+        const p=offset+(y+j)*stride+(x+i)*4;
+        const red=data[p+r],green=data[p+1],blue=data[p+b];
+        yuv[(y+j)*w+x+i]=16+((66*red+129*green+25*blue+128)>>8);
+        rs+=red;gs+=green;bs+=blue;
+      }
+      const c=n+y*w/4+x/2;
+      yuv[c]=128+((-38*rs-74*gs+112*bs+512)>>10);
+      yuv[c+n/4]=128+((112*rs-94*gs-18*bs+512)>>10);
+    }
+    return {time,data:yuv,init:{format:'I420',codedWidth:w,codedHeight:h,
+      colorSpace:{matrix:'smpte170m',fullRange:false}}};
+  }
   const frames=[];
   let next=0;
   for await (const sample of new VideoSampleSink(track).samples()){
@@ -17,8 +43,7 @@
       try{
         const data=new Uint8Array(frame.allocationSize());
         const layout=await frame.copyTo(data);
-        frames.push({time:sample.timestamp,data,init:{format:frame.format,layout,
-          codedWidth:frame.visibleRect.width,codedHeight:frame.visibleRect.height}});
+        frames.push(asCameraFrame(sample.timestamp,frame,data,layout));
       }finally{frame.close();}
     }finally{sample.close();}
   }
