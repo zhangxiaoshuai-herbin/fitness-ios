@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Only run on a fresh disposable emulator. No uninstall, clear or backup/restore.
 set -euo pipefail
+suite="${1:-all}"
+case "$suite" in
+  all|replay|pulldown|capture) ;;
+  *) echo "Unknown trial suite" >&2; exit 2 ;;
+esac
 [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
 mkdir -p upgrade-results
 pkg=cn.fitcalendar.training.trial
@@ -34,7 +39,7 @@ adb shell dumpsys connectivity | grep -i 'active default network' || true
 adb logcat -c
 adb logcat -s TestRunner chromium AndroidRuntime >upgrade-results/log.txt &
 logger=$!
-trap 'kill "$logger" || true; tail -55 upgrade-results/log.txt; adb exec-out screencap -p >upgrade-results/end.png' EXIT
+trap 'kill "$logger" || true; tail -55 upgrade-results/log.txt; adb exec-out screencap -p >upgrade-results/end.png || true' EXIT
 function version_code() {
   adb shell dumpsys package "$1" | sed -n 's/^ *versionCode=\([0-9]*\).*/\1/p' | sed -n '1p'
 }
@@ -58,13 +63,21 @@ run_test readAfterUpgrade
 first="$(report_digest Before)"
 last="$(report_digest After)"
 [[ -n "$first" && "$first" == "$last" ]]
-run_test pulldown
-run_test pulldownOcclusion
-run_test repeatedCueReplay
-run_test movedDuringPhotoConfirm
-run_test displacedOpeningReplay
-run_test preparedFrameReplay
-run_test recordedReport
-run_test reviewBeforeFinishingWorkout
-run_test rackCalibration
+# Each suite starts with the same signed v94 upgrade and data checks.
+# Keep long decoder runs separate from the live recorder and its draft.
+if [[ "$suite" == all || "$suite" == pulldown ]]; then
+  run_test pulldown
+  run_test pulldownOcclusion
+fi
+if [[ "$suite" == all || "$suite" == replay ]]; then
+  run_test repeatedCueReplay
+  run_test movedDuringPhotoConfirm
+  run_test displacedOpeningReplay
+  run_test preparedFrameReplay
+fi
+if [[ "$suite" == all || "$suite" == capture ]]; then
+  run_test recordedReport
+  run_test reviewBeforeFinishingWorkout
+  run_test rackCalibration
+fi
 echo "Trial $before -> $after preserved full report $last; legacy still installed" | tee upgrade-results/verified.txt
