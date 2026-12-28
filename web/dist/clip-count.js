@@ -419,7 +419,7 @@ const ClipCount=(()=>{
       if(!trusted)return;
       if(hasMarks()){area.append(element('small','','已有手动标记，已保留原记录。'));return;}
       const {target,reps,kg}=form.elements;
-      const quick=()=>row.subjectHint && !row.imported && row.label===movement.value &&
+      const quick=()=>!review.range && row.subjectHint && !row.imported && row.label===movement.value &&
         !movement.disabled && target.options.length===1 && target.value==='new' &&
         !reps.value && !kg.value && !hasMarks() && !form.querySelector('[type=submit]').disabled;
       const simple=quick();

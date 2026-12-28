@@ -447,7 +447,7 @@ const FitnessWorkout = (() => {
       delete row.pendingSet;
       if(Number(row.sets)===0){
         Object.assign(row,{sets:'1',amount,kg,untouched:false});
-      }else if(last===row && Number(row.amount)===Number(amount) && sameLoad && Number(row.sets)<99){
+      }else if(!row.videoClipID && last===row && Number(row.amount)===Number(amount) && sameLoad && Number(row.sets)<99){
         row.sets=String(Number(row.sets)+1);
         row.untouched=false;
       }else{
@@ -494,6 +494,11 @@ const FitnessWorkout = (() => {
       if(form.reportValidity() && sync())editRecordedSets(row.name);
     };
     const batch=form.querySelector('#batch-set');
+    if(row.videoClipID){
+      // A video cannot turn into a batch when the next set has the same load.
+      batch.hidden=true;
+      for(const field of [fields.sets,fields.amount,fields.kg])if(field)field.readOnly=true;
+    }
     batch.ontoggle=()=>{
       if(!batch.open && form.isConnected && form.checkValidity())render();
     };
@@ -644,7 +649,7 @@ const FitnessWorkout = (() => {
         return;
       }
       const entries=completed.map(entry=>({
-        name:entry.name, sets:Number(entry.sets), amount:Number(entry.amount), unit:unitFor(entry.name),
+        ...captureFields(entry),name:entry.name, sets:Number(entry.sets), amount:Number(entry.amount), unit:unitFor(entry.name),
         kg:unitFor(entry.name)==='次' && entry.kg!=null && entry.kg!==''?Number(entry.kg):null
       }));
       const started=typeof draft.startedAt==='string'?Date.parse(draft.startedAt):NaN;
@@ -1384,7 +1389,72 @@ const FitnessWorkout = (() => {
     };
   }
 
-  function videoReview(log) {
+  // Keep each confirmed recording on its own row. Manual batches may
+  // contain many sets, but a link must always describe exactly one set.
+  function captureFields(entry) {
+    if(!entry.videoClipID || Number(entry.sets)!==1)return {};
+    const {videoClipID,returnMarksMs,reviewRangeMs,motionReview}=entry;
+    return {videoClipID,returnMarksMs,reviewRangeMs,motionReview};
+  }
+
+  async function reviewTake(clip,live,onSaved) {
+    const source=current(),snapshot=draftSnapshot;
+    if(!source || !live() || source.id!==clip.owner || !clip.id || clip.source ||
+       source.entries.some(e=>e.videoClipID===clip.id))return;
+    const unchanged=()=>live() && current()===source && snapshot===draftSnapshot;
+    const entries=source.entries.map(e=>({...e,sets:Number(e.sets),amount:Number(e.amount),
+      kg:e.kg==null || e.kg===''?null:Number(e.kg),unit:unitFor(e.name)}));
+    // Do not create a new training log. Confirm and link into the active
+    // draft in one durable write, leaving previous sets and rest untouched.
+    function commit(entry,selected,notice) {
+      if(!unchanged() || entry.videoClipID!==clip.id || !valid(entry) ||
+         localStorage.getItem(draftKey)!==snapshot ||
+         JSON.parse(localStorage.getItem(storageKey)||'{}').logs?.some(log=>log.id===source.id)){
+        notice.textContent='训练或机位已变化，未记组。请返回本次训练核对。';
+        return;
+      }
+      const next={...source,entries:[...source.entries]};
+      const index=selected?.index??source.selected;
+      const prior=source.entries[index];
+      const same=entry.name===prior.name;
+      const saved={...entry,sets:'1',amount:String(entry.amount),kg:entry.kg==null?'':String(entry.kg),untouched:false};
+      if(same && prior.targetIndex!=null)saved.targetIndex=prior.targetIndex;
+      if(selected){
+        const {offset}=selected;
+        const rest=Number(prior.sets)-offset-1;
+        const manual={...prior};
+        delete manual.pendingSet;
+        const parts=[...(offset?[{...manual,sets:String(offset)}]:[]),saved,
+          ...(rest?[{...manual,sets:String(rest)}]:[])];
+        if(prior.pendingSet)parts.at(-1).pendingSet=prior.pendingSet;
+        next.entries.splice(index,1,...parts);
+        if(next.selected>=index)next.selected+=parts.length-1;
+      }else if(same && Number(prior.sets)===0){
+        next.entries[index]=saved;
+      }else{
+        if(same && prior.pendingSet){
+          next.entries[index]={...prior};
+          delete next.entries[index].pendingSet;
+        }
+        next.entries.push(saved);
+        if(same)next.selected=next.entries.length-1;
+      }
+      // An earlier manual "undo" must not remove a newly linked set.
+      delete next.lastSet;
+      const raw=JSON.stringify(next);
+      try{localStorage.setItem(draftKey,raw);}
+      catch{notice.textContent='本机空间不足，未记组。请腾出空间后再试。';return;}
+      draft=next;draftSnapshot=raw;temporaryOnly=false;saveSession(draftKey,null);
+      dialog.close();onSaved(entry.amount);
+      alertText('已记 '+entry.amount+' 次，可以继续拍下一组');
+    }
+    const active=source.entries[source.selected];
+    const pending=active.pendingSet && {name:active.name,...active.pendingSet};
+    const review=videoReview({id:source.id,entries},commit,pending);
+    await FitnessClips.reviewTake(clip,review,unchanged);
+  }
+
+  function videoReview(log,commitDraft=null,pending=null) {
     const entries=Array.isArray(log.entries)?log.entries:[];
     const linked=id=>entries.find(e=>e.videoClipID===id);
     function open(row,video,order) {
@@ -1426,8 +1496,10 @@ const FitnessWorkout = (() => {
       reps.oninput=()=>{countEdited=reps.value!=='';};
       function fill(){
         const selected=options.get(target.value);
-        if(!countEdited)reps.value=selected?.entry.amount??'';
-        kg.value=selected?.entry.kg??'';
+        const next=target.value==='new' && movement.value===pending?.name?pending:null;
+        if(!countEdited)reps.value=selected?.entry.amount??next?.amount??'';
+        kg.value=selected?.entry.kg??next?.kg??'';
+        if(pending)notice.textContent=next?'保存后，这段录像会记为刚才填写的那一组。':'';
       }
       function refresh(){
         options.clear();target.replaceChildren();notice.textContent='';
@@ -1445,7 +1517,7 @@ const FitnessWorkout = (() => {
         });
         if(!old){
           if(options.size>0)target.prepend(new Option('选择已记的一组或新增',''));
-          target.add(new Option('新增一组','new'));
+          target.add(new Option(pending?.name===movement.value?'记下待确认的一组':'新增一组','new'));
           target.selectedIndex=0;
         }
         movement.disabled=target.disabled=!!old;
@@ -1465,8 +1537,14 @@ const FitnessWorkout = (() => {
         submit.disabled=true;
         try{
           const owns=await FitnessClips.belongsTo(row.id,log.id);
-          if(!dialog.open||!dialog.contains(form)||page()!=='result'||selectedResult?.id!==log.id)return;
+          if(!dialog.open || !dialog.contains(form))return;
           if(!owns){notice.textContent='本机录像已移除，请关闭后重新查看。';return;}
+          if(commitDraft){
+            if(page()!=='camera' || old)return;
+            commitDraft({name,sets:1,amount,kg:weight,unit:'次',videoClipID:row.id,...reviewData},selected,notice);
+            return;
+          }
+          if(page()!=='result' || selectedResult?.id!==log.id)return;
           const latest={...defaults,...JSON.parse(localStorage.getItem(storageKey)||'{}')};
           const saved=latest.logs.find(item=>item.id===log.id);
           if(!saved || JSON.stringify(saved.entries)!==JSON.stringify(log.entries)){
@@ -1499,7 +1577,7 @@ const FitnessWorkout = (() => {
         }catch{notice.textContent='暂时无法读取录像或训练记录，请稍后重试。';}
         finally{submit.disabled=false;}
       };
-      onDialogClose(video,()=>{
+      if(!commitDraft)onDialogClose(video,()=>{
         // Rendering revokes the report's blob URLs, including the next clip.
         if(dialog.open || !dialog.contains(video) || page()!=='result')return;
         try{data={...defaults,...JSON.parse(localStorage.getItem(storageKey)||'{}')};}catch{}
@@ -1529,5 +1607,5 @@ const FitnessWorkout = (() => {
     }
   });
 
-  return {start,addMovement,view,mount,mountClips,resumeSummary,result,showResult,acceptsRecording,unit:unitFor,maxAmount,names:()=>catalog().map(e=>e.name),isActive:()=>!!current(),id:()=>current()?.id,name:()=>current()?.name};
+  return {start,addMovement,view,mount,mountClips,reviewTake,resumeSummary,result,showResult,acceptsRecording,unit:unitFor,maxAmount,names:()=>catalog().map(e=>e.name),isActive:()=>!!current(),id:()=>current()?.id,name:()=>current()?.name};
 })();

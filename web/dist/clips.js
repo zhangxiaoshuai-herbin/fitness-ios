@@ -416,9 +416,26 @@ const FitnessClips=(()=>{
   function count(owner) {
     return transact('readonly',table=>table.index('owner').count(owner));
   }
+  async function reviewTake(clip,review,current) {
+    const row=await transact('readonly',table=>table.get(clip.id));
+    if(!current() || dialog.open)return;
+    if(!row || row.owner!==clip.owner || row.imported || !ClipCount.supports(row.label))
+      throw Error('Original recording unavailable');
+    openDialog('这组练得怎么样','<small class="muted">录像已结束，摄像头仍在取景。关闭后可接着拍。</small>');
+    const url=URL.createObjectURL(row.blob),video=element('video');
+    video.src=url;video.controls=true;video.playsInline=true;
+    video.style.cssText='width:100%;max-height:32vh;background:#000';
+    dialog.append(video,playbackTools(video));
+    onDialogClose(video,()=>{
+      video.pause();video.removeAttribute('src');video.load();URL.revokeObjectURL(url);
+    });
+    review.open(row,video,[row.id]);
+    openingReview(row,video);
+    ClipCount.startReview(dialog.querySelector('#count-start'),!!row.subjectHint && clip.verified===true);
+  }
   async function belongsTo(id,owner) {
     const row=await transact('readonly',table=>table.get(id));
     return !!row && row.owner===owner;
   }
-  return {save,mount,release,count,belongsTo,previewImport};
+  return {save,mount,release,count,belongsTo,previewImport,reviewTake};
 })();

@@ -595,7 +595,7 @@ public class OfflineTrainingTest {
         tap("#confirm-discard");
         waitFor("!FitnessWorkout.id() && location.hash==='#today'",12);
     }
-    // Only the two tests using the bundled public-domain camera fixture call
+    // Only tests using the bundled public-domain camera fixture call
     // this helper. Retain the failing VP8 sample, never a real camera stream.
     void expectCameraCount(int count) throws Exception {
         android.util.Log.i("TestRunner","Fixture delivery "+js("window.delivery"));
@@ -741,6 +741,45 @@ public class OfflineTrainingTest {
         tap("#camera-stop");
         waitFor("document.querySelector('#camera-saved').innerText.includes('本次已存 2 段')",20);
         tap("#camera-start");
+    }
+
+    @Test public void reviewBeforeFinishingWorkout() throws Exception {
+        startLockedCamera();
+        tap("#camera-confirm");
+        js("window.firstPreview=document.querySelector('#live').srcObject");
+        tap("#camera-record");
+        waitFor("document.querySelector('#camera-analyze')?.hidden===false",10);
+        SystemClock.sleep(1550);
+        js("performSet().catch(e=>window.testError=e.message)");
+        waitFor("window.finishedSet",30);
+        SystemClock.sleep(600);
+        tap("#camera-analyze");
+        waitFor("['pick','count','done'].includes(document.querySelector('.clip-count')?.dataset.state)",55);
+        if("true".equals(js("!!document.querySelector('#count-confirm')"))) {
+            assertEquals("false",js("FitnessCamera.videoFor(FitnessWorkout.id()).verified"));
+            waitFor("document.querySelector('#count-confirm')?.disabled===false",10);
+            tap("#count-confirm");
+        }
+        waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",225);
+        expectCameraCount(3);
+        String draft="JSON.parse(localStorage.getItem('fitness-workout-draft-v1'))";
+        assertEquals("0",js(draft+".entries.filter(e=>e.videoClipID).length"));
+        js("document.querySelector('#count-save').scrollIntoView({block:'nearest'})");
+        screenshot("activeSet");
+        tap("#count-save");
+        waitFor("!document.querySelector('dialog[open]') && document.querySelector('#camera-saved').innerText.includes('已记入本次训练')",15);
+        assertEquals("true",js("firstPreview.active && firstPreview===document.querySelector('#live').srcObject"));
+        assertEquals("true",js(draft+".entries.length===1 && "+draft+".entries[0].motionReview.cycles.length===3"));
+        waitFor("!document.querySelector('#camera-record').disabled",18);
+        screenshot("continueCamera");
+        tap("#camera-back");
+        waitFor("document.querySelector('#recorded-summary')?.textContent.includes('已记 1 组')",15);
+        js("location.reload()");
+        SystemClock.sleep(1500);
+        waitFor("document.querySelector('#recorded-summary')?.textContent.includes('已记 1 组')",25);
+        tap(".workout-actions button[type=submit].primary");
+        waitFor("document.querySelector('.motion-summary')",20);
+        assertEquals("[1,3,1]",js("((r)=>[r.sets,r.total,r.capturedClips])(JSON.parse(localStorage.getItem(storageKey)).logs[0])"));
     }
 
     @Test public void recordedReport() throws Exception {
