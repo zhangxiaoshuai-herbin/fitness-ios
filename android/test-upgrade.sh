@@ -84,9 +84,11 @@ if [[ "$suite" == all || "$suite" == replay ]]; then
 fi
 if [[ "$suite" == all || "$suite" == capture ]]; then
   run_test recordedReport
+  run_test thighReplay
 fi
 if [[ "$suite" == all || "$suite" == review ]]; then
   run_test reviewBeforeFinishingWorkout
+  run_test crossing
 fi
 if [[ "$suite" == all || "$suite" == rack ]]; then
   run_test rackCalibration

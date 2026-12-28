@@ -332,16 +332,59 @@ globalThis.ReviewTracking = (() => {
          q.box.width*q.box.height>.48*p.box.width*p.box.height || q.y-p.y<.15*p.span)return null;
     }
     if(![11,12,23,24].every(i=>near(x.pose[i],y.pose[i],.18)))return null;
+    return unchangedGrid(prior,pixels)?[a,b]:null;
+  }
+  function unchangedGrid(prior,pixels){
     const grid=stanceGrid(pixels,prior.body);
-    if(!grid || grid.length!==prior.grid.length)return null;
+    if(!grid || grid.length!==prior.grid.length)return false;
     let total=0,unequal=0;
     for(let i=0;i<grid.length;i+=3){
       const delta=(Math.abs(grid[i]-prior.grid[i])+Math.abs(grid[i+1]-prior.grid[i+1])+Math.abs(grid[i+2]-prior.grid[i+2]))/3;
-      if(delta>55)return null;
+      if(delta>55)return false;
       if(delta>20)unequal++;
       total+=delta;
     }
-    return total<=4*480 && unequal<=16?[a,b]:null;
+    return total<=4*480 && unequal<=16;
+  }
+  // A side-on thigh can be labelled as a second, upside-down torso.
+  // This only nominates a pose for full-frame rechecks. A short person,
+  // an upright torso, or even one new foot position cannot pass by size.
+  function thighCandidate(raw,history,prior){
+    const {bodies,poses,w,h,pixels}=raw;
+    if(!prior?.grid || !prior.body?.shirt || history?.length!==3 ||
+       history[2]!==prior.pose || bodies.length!==2 || !bodies.every(b=>b?.shirt))return null;
+    const i=bodies[0].span>bodies[1].span?0:1;
+    const main=bodies[i],inner=bodies[1-i],pose=poses[i],extra=poses[1-i],unit=main.span;
+    if(main.dy<.75*unit || inner.span<.4*unit || inner.span>.65*unit ||
+       inner.dy>-.18*inner.span || dot(inner,main)>-.2 ||
+       inner.y<main.y+.42*unit || inner.y>main.y+.78*unit ||
+       inner.box.width*inner.box.height>.4*main.box.width*main.box.height ||
+       overlap(main.box,inner.box)<.45 || changed(main.shirt,inner.shirt) ||
+       changed(main.shirt,prior.body.shirt))return null;
+    const near=(p,q,r)=>visible(p) && visible(q) && Math.hypot((p.x-q.x)*w,(p.y-q.y)*h)<r*unit;
+    const strong=p=>visible(p) && p.visibility>=.65 && (p.presence??1)>=.65;
+    // An occluded ankle in the oldest observation needs BOTH the heel
+    // and toe at the same locations. The last two ankles must be visible.
+    const planted=k=>history.every((p,j)=>near(p[k],pose[k],.16) ||
+      (j===0 && !visible(p[k]) && near(p[k+2],pose[k+2],.12) && near(p[k+4],pose[k+4],.16)));
+    if(![11,12,23,24,25,26,27,28].every(k=>strong(extra[k])) ||
+       ![27,28].every(planted) ||
+       near(pose[27],pose[28],.35))return null;
+    // The two false legs split above and below the thigh, both well
+    // above the lifter's planted feet. Reject any plausible standing pair.
+    if(![0,1].some(side=>extra[27+side].y<extra[23+side].y-.25*unit/h &&
+        extra[28-side].y>extra[24-side].y+.25*unit/h) ||
+       Math.max(extra[27].y,extra[28].y)>=Math.min(pose[27].y,pose[28].y)-.06*unit/h)return null;
+    const aligned=[0,1].some(side=>{
+      const hip=pose[23+side],knee=pose[25+side];
+      if(![11,23,25,27].every(k=>strong(pose[k+side])) ||
+         Math.abs(hip.y-knee.y)*h>.35*unit || Math.abs(hip.x-knee.x)*w<.5*unit)return false;
+      const axis=(knee.x-hip.x)*w*inner.dx+(knee.y-hip.y)*h*inner.dy;
+      return axis>.72*inner.span*Math.hypot((knee.x-hip.x)*w,(knee.y-hip.y)*h) &&
+        [11,12].every(k=>near(extra[k],hip,.44)) && [23,24].every(k=>near(extra[k],knee,.34));
+    });
+    if(!aligned || !unchangedGrid(prior,pixels))return null;
+    return {body:main,pose};
   }
   // Normalize a left-facing squat during flexion only. Both orientations
   // use the entire frame, including any other people in the background.
@@ -362,5 +405,5 @@ globalThis.ReviewTracking = (() => {
       return {...p,x:1-p.x};
     });
   }
-  return {facingLeft,unflip,body,selectable,create,agrees,sameSide,sameSquat,waistPair,nestedSquat,stanceGrid,stillSquat};
+  return {facingLeft,unflip,body,selectable,create,agrees,sameSide,sameSquat,waistPair,nestedSquat,stanceGrid,stillSquat,thighCandidate};
 })();

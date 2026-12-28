@@ -94,9 +94,10 @@ function observe(image,time,prepared,sourceHeight=image.height,pull=false) {
   if (sourceHeight<h) for(const pose of poses)for(let i=11;i<=16;i++){
     if(pose[i]?.y*h>=sourceHeight)pose[i]=null;
   }
-  const people=OutfitMatcher.people(ctx.getImageData(0,0,w,h),poses);
+  const pixels=ctx.getImageData(0,0,w,h);
+  const people=OutfitMatcher.people(pixels,poses);
   const bodies=poses.map((pose,i)=>ReviewTracking.body(pose,people[i],w,h));
-  return {poses,bodies,w,h,time};
+  return {poses,bodies,w,h,time,pixels};
 }
 function recheck(image,observation,resuming=false,scale=.87){
   const {w,h,bodies,poses}=observation;
@@ -199,6 +200,24 @@ function inspectLane(image,raw,region,scale,mirror=false){
     return body?{body,pose}:null;
   } finally {sample.close();crop.width=crop.height=0;}
 }
+// Never skip the disputed timestamp. The original full-size skeleton and
+// three independent full-frame detections must all describe the same lift.
+function resolveThigh(image,raw,stamp){
+  if(!squat || !stance || soloSamples<3 || held || !stamp || !accepted ||
+      !(stamp.duration>0 && stamp.duration<=.21 && accepted.duration>0 && accepted.duration<=.21) ||
+      stamp.pts<=accepted.pts || stamp.pts-accepted.pts>.21 ||
+      stamp.pts<accepted.pts+accepted.duration-.002)return null;
+  const main=ReviewTracking.thighCandidate(raw,stance,accepted);
+  if(!main)return null;
+  const region={left:0,width:raw.w},views=[main];
+  for(const [scale,mirror] of [[.96,false],[.87,true],[.72,true]]){
+    const view=inspectLane(image,raw,region,scale,mirror);
+    if(!view || !follow.corroborated(main.body,view.body) ||
+        !ReviewTracking.sameSide(main.pose,view.pose,raw.w,raw.h,main.body.span))return null;
+    views.push(view);
+  }
+  return ReviewTracking.sameSquat(views,raw.w,raw.h)?main:null;
+}
 function recoverLane(image,raw,region){
   const a=inspectLane(image,raw,region,1);
   if(!a)return false;
@@ -270,6 +289,17 @@ async function run({type,image,time,index,kind,retryLast,stamp,prepared,sourceHe
       if(stamp.pts-accepted.pts>.21 && !planted(accepted.pose,poses[0],w,h))
         return {...gap,reason:'stance'};
     }
+    if(bodies.length===2){
+      const main=resolveThigh(image,raw,stamp);
+      if(main){
+        const match=follow.next([main.body],time);
+        if(match.index!==0)return match;
+        soloSamples=0;stance.length=0;resumed=null;
+        remember(stamp,main.pose);
+        reps.add(time,main.pose,w,h);
+        return {ok:true};
+      }
+    }
     // A bystander at any accepted observation disables the waist-box
     // exception for the remainder of the clip.
     if(bodies.length>2 || bodies.some(p=>!p))stance=null;
@@ -307,9 +337,9 @@ async function run({type,image,time,index,kind,retryLast,stamp,prepared,sourceHe
       if(stance.length>3)stance.shift();
     }
     remember(stamp,poses[verdict.index]);
-    if(resumed && accepted && stance && bodies.length===1 && bodies[0]?.shirt){
+    if(accepted && stance && (resumed || stance.length===3) && bodies.length===1 && bodies[0]?.shirt){
       accepted.body=bodies[0];
-      accepted.grid=ReviewTracking.stanceGrid(ctx.getImageData(0,0,w,h),bodies[0]);
+      accepted.grid=ReviewTracking.stanceGrid(raw.pixels,bodies[0]);
     }
     reps.add(time,poses[verdict.index],w,h);
     return {ok:true};

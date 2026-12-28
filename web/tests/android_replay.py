@@ -23,7 +23,7 @@ class Files(SimpleHTTPRequestHandler):
         if path == "/sample.webm":
             return str(ROOT / "Tests/Fixtures/squat-recorded.webm")
         if path in ("/session.webm", "/opening.webm", "/unfinished.webm", "/terminal.webm", "/one-top.webm",
-                    "/held.webm", "/sparse.webm", "/regular.webm"):
+                    "/held.webm", "/sparse.webm", "/regular.webm", "/thigh.webm"):
             return str(ROOT / "android/app/src/androidTest/assets" / ("squat-" + path[1:]))
         return super().translate_path(path)
 
@@ -43,7 +43,7 @@ def review(p, name, start, expected, *, displaced=False):
         """async([name,start,x])=>{
          FitnessWorkout.start('自由训练','徒手深蹲');
          const movie=await(await fetch('/'+name+'.webm')).blob();
-         await FitnessClips.save(movie,FitnessWorkout.id(),'徒手深蹲','webm',false,{owner:FitnessWorkout.id(),subjectHintMs:start,subjectHint:{x,y:.3,width:.18,height:.3}});
+         await FitnessClips.save(movie,FitnessWorkout.id(),'徒手深蹲','webm',false,{owner:FitnessWorkout.id(),subjectHintMs:start,subjectHint:name==='thigh'?{x:.512,y:.202,width:.156,height:.353}:{x,y:.3,width:.18,height:.3}});
          window.dispatchEvent(new Event('fitness-clip-ready'));
        }""", [name, start, .17 if displaced else .52]
     )
@@ -263,6 +263,14 @@ def check():
                     review(p, "held", offset, (5, 7.87))
                     compare_two(p,"held",2)
                 print("PASS held recording at all seven start offsets")
+                # At 3.796s this recording produces an extra, inverted torso
+                # over the thigh. Confirm both cycles without resampling it away.
+                for offset in (46, 85, 111):
+                    p.close()
+                    p = new_page()
+                    review(p, "thigh", offset, (4.94, 7.94))
+                    compare_two(p, "thigh", 2)
+                print("PASS single squat lifter at all three overlapping-box offsets")
                 p.close()
                 review_pushups(new_page())
                 b.close()

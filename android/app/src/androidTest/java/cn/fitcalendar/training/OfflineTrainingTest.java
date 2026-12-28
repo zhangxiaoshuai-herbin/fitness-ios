@@ -87,6 +87,7 @@ public class OfflineTrainingTest {
             case "squat-unfinished": case "squat-one-top": return 110;
             case "squat-terminal": case "squat-held": return 120;
             case "squat-sparse": return 115;
+            case "squat-thigh": return 85;
             case "squat-regular": return 107;
             default: return 0;
         }
@@ -152,8 +153,9 @@ public class OfflineTrainingTest {
         int start=recordingStart(file);
         boolean moved="displacedOpening".equals(tag);
         String x=moved?".17":".52";
+        String box="thigh".equals(tag)?"x:.512,y:.202,width:.156,height:.353":"x:"+x+",y:.3,width:.18,height:.3";
         String params=start>0
-            ? "'webm',false,{owner:FitnessWorkout.id(),subjectHintMs:"+start+",subjectHint:{x:"+x+",y:.3,width:.18,height:.3}}"
+            ? "'webm',false,{owner:FitnessWorkout.id(),subjectHintMs:"+start+",subjectHint:{"+box+"}}"
             : "'mp4',true";
         js("FitnessClips.save(movie,FitnessWorkout.id(),'" + movement + "',"+params+")"
             + ".then(()=>window.dispatchEvent(new Event('fitness-clip-ready'))).catch(e=>window.testError=e.message)");
@@ -231,6 +233,7 @@ public class OfflineTrainingTest {
                     case "unfinished" -> "[4.75]";
                     case "oneTop" -> "[5.48]";
                     case "terminal" -> "[4.74,7.87]";
+                    case "thigh" -> "[4.94,7.94]";
                     default -> "[4.7,7.7,10.7]";
                 };
                 assertEquals("Expected full replay and correct return times for "+tag,"true",
@@ -242,7 +245,7 @@ public class OfflineTrainingTest {
                     String target="oneTop".equals(tag)?"7.98":"6.71";
                     waitFor("Array.from(document.querySelectorAll('video')).some(v=>v.paused && Math.abs(v.currentTime-"+target+")<.71)",5);
                 } else {
-                    assertEquals(("opening".equals(tag) || "terminal".equals(tag) || "held".equals(tag))?"\"保存这组 · 2 次\"":"\"保存这组 · 3 次\"", js("document.querySelector('#count-save')?.textContent"));
+                    assertEquals(("opening".equals(tag) || "terminal".equals(tag) || "held".equals(tag) || "thigh".equals(tag))?"\"保存这组 · 2 次\"":"\"保存这组 · 3 次\"", js("document.querySelector('#count-save')?.textContent"));
                 }
             } else {
                 assertEquals("\"采用 3 次\"", js("document.querySelector('#count-apply')?.textContent"));
@@ -921,6 +924,10 @@ public class OfflineTrainingTest {
     @Test public void crossing() throws Exception {
         openPage();
         extraReview("squat-crossing","杠铃背蹲","crossing");
+    }
+    @Test public void thighReplay() throws Exception {
+        openPage();
+        extraReview("squat-thigh","徒手深蹲","thigh");
     }
     @Test public void heldReplay() throws Exception {
         openPage();
