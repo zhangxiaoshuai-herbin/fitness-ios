@@ -234,7 +234,8 @@ actor ClipPreviewReader {
             if n == 0 {
                 frame = first
             } else {
-                guard time <= length - 1 else { return nil }
+                guard time <= length - 1, firstMatch != nil || time <= ClipWindow().lastStart(duration: length)
+                else { return nil }
                 let image = try await decode(at: time)
                 guard abs(image.time - time) <= 0.10,
                       FrameContinuity.check(previous: prior.time, requested: time, actual: image.time) == .advance

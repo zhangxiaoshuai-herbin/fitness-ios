@@ -19,19 +19,22 @@ struct TrainingAppearance: Equatable, Sendable {
         return uniqueIndex(in: looks)
     }
 
-    enum OpeningEvidence { case match, unclear, conflict }
+    enum OpeningEvidence: Equatable { case match, unclear, conflict }
 
     // Distinguish an unreadable colour patch from a measured mismatch.
-    // Missing evidence is never a vote, and even an incomplete frame can
-    // veto a different shirt. Never discard a second person.
+    // A partial observation cannot vote for the wearer. A different
+    // visible garment can still veto them. Never discard a second person.
     func openingEvidence(in frame: PoseFrame) -> OpeningEvidence {
         guard frame.people.count == 1, let person = frame.people.first,
-              let pixels = Pixels(frame.image), let torso = Torso(person),
-              let top = torso.shirt(in: pixels) else { return .conflict }
-        guard let candidate = Self(pixels: pixels, person: person) else {
-            return abs(top.light - shirt.light) <= 32 && shirt.chromaChange(top) <= 18 ? .unclear : .conflict
+              let pixels = Pixels(frame.image), let torso = Torso(person) else { return .conflict }
+        let upper = torso.shirt(in: pixels)
+        let lower = Self.lowerColor(pixels, person: person)
+        if let upper, let lower, let candidate = Self(top: upper, bottom: lower) {
+            return distance(to: candidate) <= 1 ? .match : .conflict
         }
-        return distance(to: candidate) <= 1 ? .match : .conflict
+        if let upper, abs(upper.light - shirt.light) > 32 || shirt.chromaChange(upper) > 18 { return .conflict }
+        if let lower, abs(lower.light - shorts.light) > 32 || shorts.chromaChange(lower) > 20 { return .conflict }
+        return upper != nil || lower != nil ? .unclear : .conflict
     }
 
     private func uniqueIndex(in looks: [Self]) -> Int? {
@@ -172,7 +175,12 @@ struct TrainingAppearance: Equatable, Sendable {
     }
 
     private init?(pixels: Pixels, person: PosePerson) {
-        guard let top = Torso(person)?.shirt(in: pixels) else { return nil }
+        guard let top = Torso(person)?.shirt(in: pixels),
+              let bottom = Self.lowerColor(pixels, person: person) else { return nil }
+        self.init(top: top, bottom: bottom)
+    }
+
+    private static func lowerColor(_ pixels: Pixels, person: PosePerson) -> Color? {
         let sides: [(Joint, Joint)] = [(.leftHip, .leftKnee), (.rightHip, .rightKnee)]
         var lower: [Color] = []
         for (hip, knee) in sides {
@@ -180,8 +188,11 @@ struct TrainingAppearance: Equatable, Sendable {
                 lower += pixels.strip(pixels.location(h), pixels.location(k), start: 0.14, end: 0.41, minimum: 12)
             }
         }
-        guard let bottom = Color.median(lower),
-              max(top.light, bottom.light) >= 45, min(top.light, bottom.light) <= 225,
+        return Color.median(lower)
+    }
+
+    private init?(top: Color, bottom: Color) {
+        guard max(top.light, bottom.light) >= 45, min(top.light, bottom.light) <= 225,
               abs(top.light - bottom.light) >= 36 || top.chromaChange(bottom) >= 20 ||
                 (max(top.saturation, bottom.saturation) >= 22 && abs(top.light - bottom.light) >= 15)
         else { return nil }

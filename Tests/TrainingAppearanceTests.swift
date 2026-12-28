@@ -61,6 +61,18 @@ final class TrainingAppearanceTests: XCTestCase {
         XCTAssertEqual(cue.match(in: reordered), 0)
     }
 
+    func testDirectSetupRejectsVisibleConflictsEvenWithIncompleteSamples() throws {
+        let ref = try scene([(0.5, blue, black)])
+        let cue = try XCTUnwrap(TrainingAppearance(frame: ref, person: 0))
+        XCTAssertEqual(cue.openingEvidence(in: ref), .match)
+        XCTAssertEqual(cue.openingEvidence(in: try scene([(0.5, blue, black)], knees: false)), .unclear)
+        XCTAssertEqual(cue.openingEvidence(in: try scene([(0.5, red, black)], knees: false)), .conflict)
+        XCTAssertEqual(cue.openingEvidence(in: try scene([(0.5, blue, red)])), .conflict)
+        XCTAssertEqual(cue.openingEvidence(in: try scene([(0.5, blue, blue)])), .conflict)
+        XCTAssertEqual(cue.openingEvidence(in: try scene([(0.25, blue, black), (0.75, red, black)])), .conflict)
+        XCTAssertEqual(cue.openingEvidence(in: try scene([])), .conflict)
+    }
+
     func testAloneIsNotEnoughWhenOneGarmentChangesOrLandmarksAreMissing() throws {
         let ref = try scene([(0.5, blue, black)])
         let cue = try XCTUnwrap(TrainingAppearance(frame: ref, person: 0))
