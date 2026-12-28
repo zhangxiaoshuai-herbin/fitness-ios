@@ -21,7 +21,7 @@ def check(browser, origin, shift, slow=False):
     p.goto(origin + "#train")
     if slow:
         p.evaluate('''// Delay two actual pose replies. Don't supply or change any model outputs.
-() => {
+late => {
   const Original=window.Worker;
   window.Worker=class extends Original {
     constructor(url,...args) {
@@ -38,8 +38,13 @@ def check(browser, origin, shift, slow=False):
           if(index===1){
             const button=document.getElementById('photo-verify');
             if(button.hidden || button.disabled)throw Error('No candidate');
-            run.tap=performance.now();
-            button.click();
+            const tap=()=>{
+              if(button.hidden || button.disabled)throw Error('Candidate expired before tap');
+              run.tap=performance.now();
+              button.click();
+            };
+            if(late)setTimeout(tap,280);
+            else tap();
           }
         }else send(data,...rest);
       };
@@ -52,11 +57,11 @@ def check(browser, origin, shift, slow=False):
           if(reply!==this.onmessage)throw Error('Concurrent inference');
           reply.call(this,event);
           run.results.push([performance.now()-run.tap,document.getElementById('training-photo').dataset.matched]);
-        },Math.max(0,600-(performance.now()-sentAt)));
+        },Math.max(0,(late && n===1?1081:600)-(performance.now()-sentAt)));
       });
     }
   };
-}''')
+}''', slow=='late')
     # Slide the original image along the capture canvas. No classifier output is changed.
     p.evaluate(
         CAPTURE.replace("let picture;", "let picture;window.offset=0;").replace(
@@ -107,7 +112,8 @@ def check(browser, origin, shift, slow=False):
         p.wait_for_function("pendingTest.results.length===2")
         first,second=p.evaluate("pendingTest.results")
         print("One tap, delayed live replies",first,second,flush=True)
-        assert first[1]=="check" and second[0]>1050 and second[1]=="yes"
+        assert first[1]==("no" if slow=="late" else "check")
+        assert second[0]>1050 and second[1]=="yes"
     else:
         q("#photo-verify").click()
     expect(panel).to_have_attribute("data-matched", "yes")
@@ -135,6 +141,7 @@ if __name__ == "__main__":
                 for shift in [-85, 65]:
                     check(browser, f"http://127.0.0.1:{server.server_port}/", shift)
                 check(browser, f"http://127.0.0.1:{server.server_port}/", -85, slow=True)
+                check(browser, f"http://127.0.0.1:{server.server_port}/", 65, slow="late")
                 browser.close()
         finally:
             server.shutdown()

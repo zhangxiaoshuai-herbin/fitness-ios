@@ -148,7 +148,7 @@ async function camera(owner='one',startFresh=false) {
     worker.postMessage=data=>{sent.push(data);worker.last=data;};
     return {events,sent,change:value=>{token=value;}};
   }
-  return {row,frame,worker,verify:el('photo-verify'),ui,video,record,advance,coach,sync};
+  return {row,frame,worker,layer:el('photo-overlay'),verify:el('photo-verify'),ui,video,record,advance,coach,sync};
 }
 
 test('review yields live inference and requires fresh wearer checks on return',async()=>{
@@ -272,6 +272,76 @@ test('a late approval cannot cross a lane, crowd, stalled camera, recording or s
         event==='empty'?{count:0,match:null}:shifted;
       worker.onmessage({data:result});
     }
+    assert.notEqual(row.dataset.matched,'yes',event);
+  }
+});
+
+test('a late solo preview can only veto the tap, a new frame must make the decision',async()=>{
+  // The yellow overlay expires during the first inference. Its image must
+  // still be cleared, even though the user tapped more recently.
+  const {row,advance,worker,verify,layer,coach}=await yellow();
+  const {sent}=coach();
+  await advance(480);
+  verify.onclick();
+  await advance(806); // preview captured at 205 ms, reply age 1081 ms
+  assert.equal(row.dataset.matched,'no');
+  assert.equal(layer.children.length,0);
+  worker.onmessage({data:shifted});
+  assert.equal(row.dataset.matched,'no');
+  assert.equal(verify.hidden,true);
+  assert.equal(layer.children.length,0);
+  await advance(50);
+  assert.equal(sent.length,2);
+  await advance(640);
+  worker.onmessage({data:shifted});
+  assert.equal(row.dataset.matched,'yes');
+});
+
+test('a slow first post-tap reply may request one fresh picture within the original capture window',async()=>{
+  const {row,advance,worker,verify,coach}=await yellow();
+  const {sent}=coach();
+  verify.onclick();
+  await advance(958);
+  worker.onmessage({data:shifted});
+  assert.equal(row.dataset.matched,'no');
+  assert.equal(verify.hidden,true);
+  await advance(50);
+  assert.equal(sent.length,2);
+  await advance(640);
+  worker.onmessage({data:shifted});
+  assert.equal(row.dataset.matched,'yes');
+});
+
+test('late solo recovery never crosses a stale second reply, motion, crowd, interruption or expiry',async()=>{
+  for(const event of ['moved','other','empty','crowd','ambiguous','changed','interrupt','paused','rewound','record','review','expired','stale','stop']){
+    const {row,advance,worker,verify,coach,video,sync,ui}=await yellow();
+    const {sent}=coach();
+    verify.onclick();
+    await advance(event==='expired'?1070:958);
+    worker.onmessage({data:event==='other'?clear:event==='empty'?{match:null,count:0}:
+      event==='crowd'?{...shifted,count:2}:event==='ambiguous'?{...shifted,retry:shifted.match}:shifted});
+    assert.notEqual(row.dataset.matched,'yes',event);
+    if(event==='changed')video.videoWidth=600;
+    if(event==='paused')video.paused=true;
+    if(event==='interrupt')video.readyState=1;
+    if(event==='rewound')video.currentTime=0;
+    if(event==='record')sync(true);
+    if(event==='review')sync(false,true);
+    if(event==='stop')ui.close();
+    await advance(100);
+    if(event==='review')sync(false,false);
+    if(event==='record')sync(false);
+    if(event==='changed')video.videoWidth=720;
+    if(event==='paused')video.paused=false;
+    if(event==='interrupt')video.readyState=4;
+    if(event==='rewound')video.currentTime=3;
+    await advance(event==='stale'?900:170);
+    if(sent.length>=2)worker.onmessage({data:event==='moved'?clear:shifted});
+    assert.notEqual(row.dataset.matched,'yes',event);
+    if(event==='stop')continue;
+    const n=sent.length;
+    await advance(320);
+    if(sent.length>n)worker.onmessage({data:shifted});
     assert.notEqual(row.dataset.matched,'yes',event);
   }
 });

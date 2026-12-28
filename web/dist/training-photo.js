@@ -272,6 +272,46 @@ const TrainingPhoto = (() => {
       if(!openings.has(recorder))openings.set(recorder,{owner,subjectHint:{x,y,width:w,height:h},subjectHintMs:Math.round(stamp-start)});
       opening=null;
     }
+    // A tap and the box on screen have different start times. Erase the
+    // overlay on schedule. Never let a pending tap keep a stale box alive.
+    function expireBox(){
+      layer.replaceChildren();previous=null;retry=null;opening=null;row.dataset.matched='no';verify.hidden=true;
+      if(followed || anchor)confirmAgain=true;
+      anchor=null;
+      if(approval?.count===1 && requesting && !reviewing && !recording && alive()){
+        const remaining=1050-(performance.now()-(approval.checkedAt??approval.since));
+        if(remaining>0){
+          status('正在用新画面确认，请保持位置。');
+          expiry=setTimeout(expireBox,remaining);
+          return;
+        }
+      }
+      approval=null;
+      status('画面不清楚，已暂停跟随。');
+      if(recording)window.CoachVoice?.feedback(null,false);
+    }
+    function sameCamera(a,clock){
+      return !video.paused && video.readyState>=2 && video.videoWidth===a.w &&
+        video.videoHeight===a.h && video.currentTime>=clock && video.currentTime>=a.clock;
+    }
+    // A slow result can reject the request, never supply the confirmation.
+    // Retry at most once. Both captures still have to fit the tap window.
+    function refreshApproval(data,stamp,clock){
+      const a=approval,now=performance.now();
+      if(!a || a.retried || recording || reviewing || !confirmAgain ||
+         a.count!==1 || data.count!==1 || !data.match || data.retry ||
+         !fits(data.match) || !continuous(a.box,data.match) || !sameCamera(a,clock) ||
+         now-a.since>=1050 || (a.pending!==stamp &&
+           (a.pending!==null || stamp<a.since || clock<=a.clock)))return false;
+      clearTimeout(expiry);
+      layer.replaceChildren();previous=null;lastCount=0;lastSample=-Infinity;
+      row.dataset.matched='no';verify.hidden=true;
+      status('正在用新画面确认，请保持位置。');
+      approval={...a,checkedAt:now,pending:null,retried:true,clock:Math.max(a.clock,clock)};
+      expiry=setTimeout(expireBox,1050);
+      next(0);
+      return true;
+    }
     function highlight(match,count,uncertain,stamp,clock){
       clearTimeout(expiry);
       const wasGreen=row.dataset.matched==='yes', now=performance.now();
@@ -281,7 +321,9 @@ const TrainingPhoto = (() => {
       layer.replaceChildren();
       const a=previous;previous=match;
       const position=match && fits(match);
-      const near=position && adjacent(a,match);
+      // If the old overlay expired, only the originally tapped box can
+      // anchor this fresh result. Never use the late detector's position.
+      const near=position && adjacent(a??approval?.box,match);
       // Comparing two live boxes with one another is insufficient. A similar
       // outfit could have appeared elsewhere while the still was on screen.
       if(anchor && (!position || !continuous(anchor,match))){
@@ -293,8 +335,7 @@ const TrainingPhoto = (() => {
         // matching solo result hands off once to a fresh camera frame.
         // Do not charge two separate inferences to the same reply timer.
         if(!near || recording || count!==a.count || !continuous(a.box,match) ||
-           video.paused || video.readyState<2 || video.videoWidth!==a.w || video.videoHeight!==a.h ||
-           video.currentTime<clock || stamp-a.since>1050 || now-(a.checkedAt??a.since)>1050){
+           !sameCamera(a,clock) || stamp-a.since>1050 || now-(a.checkedAt??a.since)>1050){
           approval=null;
         }else if(a.pending===stamp){
           a.pending=null;
@@ -342,13 +383,7 @@ const TrainingPhoto = (() => {
         verified.delete(openings.get(checking.recorder));
       }
       noteOpening(match,count,stamp,now);
-      expiry=setTimeout(()=>{
-        layer.replaceChildren();previous=null;retry=null;opening=null;row.dataset.matched='no';verify.hidden=true;
-        if(followed || anchor)confirmAgain=true;
-        anchor=null;approval=null;
-        status('画面不清楚，已暂停跟随。');
-        if(recording)window.CoachVoice?.feedback(null,false);
-      },defer?420:1050);
+      expiry=setTimeout(expireBox,defer?420:1050);
       // Keep a slow inference from adding another full pause before the
       // next preview. Only one worker request may be in flight.
       const coaching=recording && window.CoachVoice?.query();
@@ -358,10 +393,9 @@ const TrainingPhoto = (() => {
     async function sample(freeze,buffered=null){
       if(!alive()){reset('画面中断，请重新拍照。');return;}
       if(requesting || reviewing || !worker)return;
-      if(approval && (video.paused || video.readyState<2 || video.currentTime<approval.clock ||
-          video.videoWidth!==approval.w || video.videoHeight!==approval.h)){
+      if(approval && (!sameCamera(approval,approval.clock) || performance.now()-approval.since>1050)){
         approval=null;
-        recheck();
+        if(row.dataset.matched==='check')recheck();
       }
       if(video.readyState<2 || video.paused || !video.videoWidth || video.currentTime===previousTime ||
          (approval && video.currentTime===approval.clock)){
@@ -393,6 +427,7 @@ const TrainingPhoto = (() => {
           if(freeze) choose(data.options);
           else {
             const age=performance.now()-stamp;
+            if(age>=900 && refreshApproval(data,stamp,clock))return;
             highlight(age<900?data.match:null,data.count,data.retry,stamp,clock);
             const locked=age<370 && data.count===1 && row.dataset.matched==='yes' && !retry && !confirmAgain;
             if(recording)window.CoachVoice?.feedback(data.coach,locked);
