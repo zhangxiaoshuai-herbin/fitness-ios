@@ -3,7 +3,7 @@
 set -euo pipefail
 suite="${1:-all}"
 case "$suite" in
-  all|replay|pulldown|capture) ;;
+  all|replay|pulldown|capture|review|rack) ;;
   *) echo "Unknown trial suite" >&2; exit 2 ;;
 esac
 [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
@@ -44,8 +44,15 @@ function version_code() {
   adb shell dumpsys package "$1" | sed -n 's/^ *versionCode=\([0-9]*\).*/\1/p' | sed -n '1p'
 }
 function run_test() {
-  adb shell am instrument -w -e class "cn.fitcalendar.training.OfflineTrainingTest#$1" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "upgrade-results/$1.txt"
-  grep -Fq 'OK (1 test)' "upgrade-results/$1.txt"
+  adb shell am instrument -w -e fixtureExport 1 -e class "cn.fitcalendar.training.OfflineTrainingTest#$1" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "upgrade-results/$1.txt"
+  if ! grep -Fq 'OK (1 test)' "upgrade-results/$1.txt"; then
+    # The release target is not debuggable. Only pull the generated, muted
+    # public squat fixture from this clean CI emulator, never any user files.
+    if [[ "$1" == recordedReport || "$1" == reviewBeforeFinishingWorkout ]]; then
+      adb pull "/sdcard/Android/data/$pkg/files/fixture.webm" upgrade-results/fixture.webm || true
+    fi
+    return 1
+  fi
 }
 function report_digest() {
   sed -n "s/.*$1 upgrade report //p" upgrade-results/log.txt | tail -1 | tr -d '\r'
@@ -77,7 +84,11 @@ if [[ "$suite" == all || "$suite" == replay ]]; then
 fi
 if [[ "$suite" == all || "$suite" == capture ]]; then
   run_test recordedReport
+fi
+if [[ "$suite" == all || "$suite" == review ]]; then
   run_test reviewBeforeFinishingWorkout
+fi
+if [[ "$suite" == all || "$suite" == rack ]]; then
   run_test rackCalibration
 fi
 echo "Trial $before -> $after preserved full report $last; legacy still installed" | tee upgrade-results/verified.txt

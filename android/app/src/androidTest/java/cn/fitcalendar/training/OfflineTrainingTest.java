@@ -619,7 +619,12 @@ public class OfflineTrainingTest {
                     +"const r=new FileReader();r.onload=()=>window.failedClip=r.result.split(',')[1];r.readAsDataURL(file)})()");
                 waitFor("window.failedClip",10);
                 int size=Integer.parseInt(js("window.failedClip.length"));
-                try(OutputStream out=test.getTargetContext().openFileOutput("fixture.webm",0)){
+                android.content.Context target=test.getTargetContext();
+                boolean exportFixture=target.getPackageName().equals("cn.fitcalendar.training.trial")
+                    && "1".equals(InstrumentationRegistry.getArguments().getString("fixtureExport"));
+                File directory=exportFixture ? target.getExternalFilesDir(null) : target.getFilesDir();
+                if(directory==null)throw new IOException("Test fixture directory unavailable");
+                try(OutputStream out=new FileOutputStream(new File(directory,"fixture.webm"))){
                     for(int i=0;i<size;i+=65536){
                         String block=js("window.failedClip.slice("+i+","+(i+65536)+")");
                         out.write(Base64.decode(block.substring(1,block.length()-1),Base64.DEFAULT));
