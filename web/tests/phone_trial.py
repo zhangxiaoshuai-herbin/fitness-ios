@@ -411,6 +411,31 @@ def check_build_filter(browser, width):
     expect(items).to_have_count(2)
     remaining = export()
     assert "深蹲" in remaining and "高位下拉" in remaining and "构建 124" not in remaining
+    # No extra form fields. Separate uninterrupted solo camera scenes from
+    # other people crossing, imports and unprocessed setup-only recordings.
+    assert "单人深蹲 1 段，其中中断 0 段" in remaining
+    q("#model").select_option(label="Android 手机")
+    q("#androidModel").fill("Pixel 8")
+    q("#os").fill("15")
+    q("#scene").select_option(label="单人完整入镜")
+    record("116", "徒手深蹲", "目标不清，暂停待核对")
+    selector.select_option(value="116")
+    expect(summary).to_contain_text("单人深蹲 1 段，其中中断 1 段")
+    expect(review).to_contain_text("单人深蹲中断")
+    q("#scene").select_option(label="两人交叉或遮挡")
+    record("116", "深蹲", "目标不清，暂停待核对")
+    q("#scene").select_option(label="单人完整入镜")
+    q("#cameraCheck summary").click()
+    q("#cameraCase").select_option(label="原机位连拍")
+    q("#cameraResult").select_option(label="符合预期")
+    record("116", "深蹲", "没有做分析")
+    q("#source").select_option(label="导入录像")
+    record("116", "深蹲", "目标不清，暂停待核对")
+    selector.select_option(value="116")
+    expect(review.locator("a")).to_have_count(1)
+    expect(summary).to_contain_text("单人深蹲 1 段，其中中断 1 段")
+    assert export().count("单人深蹲中断，请回看停在哪一秒")==1
+    assert page.evaluate("document.body.scrollWidth <= innerWidth")
     assert not errors, errors
     context.close()
 

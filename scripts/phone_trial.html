@@ -604,6 +604,12 @@ function photoSummary(rows) {
     "未确认就入队或分析 "+count("photoAction",3)+" 次 · 未确认就记组 "+count("photoAction",4)+" 次",
     "确认后才入队或分析 "+count("photoAction",2)+" 次 · 有项目没能验证 "+unknown+" 次"];
 }
+// Use existing answers only. A pause is a review request, not proof of a tracking error.
+function soloSquat(r) {
+  return r.source===choice("source",0) && r.scene===choice("scene",0) &&
+    (r.exercise===choice("exercise",0) || r.exercise===choice("exercise",5)) &&
+    (complete(r) || paused(r) || r.state===choice("state",3));
+}
 function summary(rows) {
   if (!rows.length) return "还没录入实测结果。";
   const camera = rows.filter(r=>r.cameraCase && r.cameraResult);
@@ -612,6 +618,8 @@ function summary(rows) {
   const cameraLines = camera.length ? ["", "相机检查 "+camera.length+" 次 · 异常 "+issues.length+" 次 · 没能验证 "+(camera.length-checked.length)+" 次"] : [];
   const only = rows.filter(r=>r.state===choice("state",6)).length;
   const extra = [...captureSummary(rows),...cameraLines,...photoSummary(rows),...searchSummary(rows)];
+  const solo=rows.filter(soloSquat);
+  if(solo.length) extra.push("手机三脚架 · 单人深蹲 "+solo.length+" 段，其中中断 "+solo.filter(paused).length+" 段");
   const checksByCode = rows.filter(r=>stationFields.some(id=>r[id]));
   if (checksByCode.length) {
     const flagged = checksByCode.filter(r=>stationIssues(r).length);
@@ -768,6 +776,7 @@ function issues(r) {
   reasons.push(...photoIssues(r));
   const is = (id,...indices) => indices.some(i => r[id] === choice(id,i));
   if (is("state",3,4,5)) reasons.push(r.state);
+  if (paused(r) && soloSquat(r)) reasons.push("单人深蹲中断，请回看停在哪一秒");
   if (paused(r) && is("resume",2)) reasons.push("重新选人后认错人");
   if (paused(r) && is("resume",1) && is("verdict",2,3,4,5)) reasons.push(r.verdict);
   if (complete(r) && r.actual !== r.auto) reasons.push("次数不一致");

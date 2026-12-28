@@ -30,9 +30,9 @@
 
 # 接手时已有的产品和缺口
 
-[打开网页试用](https://fitness-calendar-training.zhw445611.chatgpt.site/)　[查看 GitHub 仓库](https://github.com/zhangxiaoshuai-herbin/fitness-ios)　[查看本轮安卓测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52290006951)
+[打开网页试用](https://fitness-calendar-training.zhw445611.chatgpt.site/)　[查看 GitHub 仓库](https://github.com/zhangxiaoshuai-herbin/fitness-ios)　[查看本轮安卓测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52293146795)
 
-网页第 98 版已上线，安卓 v115 测试对应提交 1e94f73，安装包与 v114 内测版签名一致。已有 v92 或 v93 的用户请保留旧应用，按[内测说明](android/TRIAL.md)另装新版。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
+网页第 98 版已上线，安卓 v116 测试对应提交 b30dd99，安装包与 v115 内测版签名一致。已有 v92 或 v93 的用户请保留旧应用，按[内测说明](android/TRIAL.md)另装新版。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
 
 ### iPhone · 拍完一组直接看分析
 
@@ -61,6 +61,14 @@
 - [原生录像检查](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52238063763)通过 17 项。Mac 上用 Vision 读取公开深蹲样片，先从另一时刻的画面提取衣着线索。首次测试在开头没有读到完整的衣着颜色。修正后通过连续核对，得到 3 次完整回位，双人并排样片不直接选人。不是健身房身份识别率测试。
 - [iPhone 训练照](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52238143768)通过 31 项单元测试、3 项界面测试。覆盖两组直接分析、换位要求手选、仅保存不自动入队和解除锁定。模拟器用固定姿态驱动开头的匹配，检查是否进入分析界面。另在修改连续核对前的 `d11db81` 上通过[连拍检查](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52236388867)，32 项单元测试、4 项界面测试。界面测试时长不代表推理速度。
 - [iPhone 免签归档](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52238087337)和包内检查通过，尚无真机签名和 TestFlight 分发。仍需在真实器械、移动三脚架和旁人穿过时复测。
+
+### 安卓 v116 · 单人深蹲误暂停
+
+已复现一个误检。安卓测试相机录制的单人侧面深蹲在 3.796 秒出现横向小框，肩髋方向与躯干相反，位置落在大腿。原逻辑在 46、85、111 毫秒三个起点上都停止。保留原片为 [squat-thigh.webm](android/app/src/androidTest/assets/squat-thigh.webm)，来源和时间见[样片说明](Tests/Fixtures/SOURCES.md)。仅用于测试。
+
+复核只在有可信帧时间的安卓 WebM 深蹲中启用。保留最近单人画面的低分辨率颜色采样用于比较。检查前面三次站位、双脚、衣着和小框相对关节的位置。同一时刻重新识别完整画面一次，再识别两种尺寸的镜像。每次都须只有同一人，并与原始全身姿势吻合。仅把原始姿势传给计次一次。没有跳过该帧，没有把小框当作主角。若最近一帧重复、出现旁人、站位变化或复核不一致，则不能按大腿误检处理。
+
+本机运行 `node --test web/tests/review_tracking.js`，以及 `python android/prepare_assets.py` 后的 `python web/tests/android_replay.py`。三个起点全部得到 2 次。完整回放检查包括 48 组对照、96 张画面。另用交叉遮挡和分开站位的双人样片验证。以上结果不能代表健身房现场准确率。网页第 98 版和原生 iPhone 未加入此次处理。
 
 ### 安卓 v115 和网页第 98 版 · 拍照后换位
 

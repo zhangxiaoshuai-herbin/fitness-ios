@@ -195,6 +195,37 @@ function mirroredReplay(options={}) {
     return sandbox.run({type:'sample',image,time,retryLast});
   }
   async function trial(){
+    if(options.thigh){
+      const [a,x,previous]=thighViews().map(({body,pose})=>{pose[11].detected=body;return pose;});
+      const sample=(time,stamp)=>sandbox.run({type:'sample',image,time,stamp});
+      const frame=t=>({pts:t,duration:.125});
+      scene.push([a]);
+      await sandbox.run({type:'preview',image,time:0});
+      await sandbox.run({type:'select',index:0,kind:options.kind||'squat'});
+      for(const t of [.125,.25,.375]){
+        const prior=structuredClone(previous);
+        if(t===.125 && options.heel){
+          prior[28].visibility=.3;
+          if(options.noToe)prior[32]=null;
+        }
+        if(t===.25 && options.step)prior[27].x-=.04;
+        const far=pose(-.25);far[11].detected=torso(65);
+        scene.push(options.crowd && t===.125?[prior,far]:[prior]);
+        assert.ok((await sample(t,frame(t))).ok);
+      }
+      if(options.moved)options.pixels.data.fill(255);
+      if(options.upright)[x[23].y,x[11].y]=[x[11].y,x[23].y];
+      if(options.standing)x[28].y=.94;
+      if(options.different)x[11].detected.shirt=[0,0,255];
+      // The detector always emits all 33 landmarks, including hidden joints.
+      for(let k=11;k<=32;k++)a[k]??={x:0,y:0,visibility:0};
+      const first=structuredClone(a);
+      if(options.clash)first[25].x+=.09;
+      const left=flip(a);
+      scene.push(options.reverse?[x,a]:[a,x],options.scaledPair?[a,x]:[first],
+        options.mirrorPair?[left,left]:[left],options.missing?[]:[flip(a)]);
+      return sample(.5,options.unstamped?null:options.gap?{pts:.5,duration:.35}:frame(.5));
+    }
     if(options.pixels){
       const [a,x,b,y,u,v,r,s,t]=stationaryViews().map(({body,pose})=>{
         body.shirt??=[120,121,82];
@@ -610,4 +641,43 @@ test('reflection restores left and right coordinates without propagating facial 
     assert.deepEqual(restored[i],{...from,x:1-from.x});
   }
   assert.deepEqual(ReviewTracking.unflip(restored).slice(11),pose.slice(11));
+});
+
+// Rounded landmarks at PTS 3.796 of squat-thigh.webm. Only the selected
+// athlete's real thigh and the detector's inverted extra torso are used.
+function thighViews(){
+  const views=observations([
+    [[113,110,73],[[400,214,99],[444,206,99],[424,297,99],[447,295,99],[372,312,97],[432,322,30],[401,371,96],[453,361,55]]],
+    [[101,74,51],[[432,329,99],[433,302,99],[388,307,99],[389,291,99],[403,350,83],[402,288,88],[391,350,73],[377,266,82]]],
+    [[115,110,75],[[411,221,99],[452,219,99],[431,296,99],[456,297,99],[387,320,99],[445,322,31],[403,379,98],[453,360,45]]]
+  ]);
+  for(const p of [views[0].pose,views[2].pose]){
+    p[30]={x:460/720,y:365/406,visibility:.68};
+    p[32]={x:449/720,y:373/406,visibility:.52};
+  }
+  return views;
+}
+function thighTrial(options={}){
+  const data=Buffer.alloc(720*406*4,255);
+  for(let i=0;i<data.length;i+=4)if(i/4%720<415)data.fill(30,i,i+3);
+  return mirroredReplay({thigh:true,pixels:{width:720,height:406,data},...options});
+}
+test('a stationary thigh needs a solo view at reduced size and in both mirrors, and counts once',async()=>{
+  for(const options of [{},{reverse:true},{heel:true}]){
+    const replay=thighTrial(options);
+    assert.equal((await replay.trial()).ok,true);
+    assert.deepEqual(replay.samples.map(s=>s[0]),[0,.125,.25,.375,.5]);
+    assert.equal(replay.transforms.length,2);
+    assert.equal(replay.samples.at(-1)[1][11].x,400/720);
+  }
+});
+test('a second person, conflicting evidence or incomplete history vetoes thigh recovery',async()=>{
+  for(const options of [{crowd:true},{upright:true},{standing:true},{different:true},{moved:true},
+    {mirrorPair:true},{scaledPair:true},{missing:true},{clash:true},{step:true},{heel:true,noToe:true},
+    {unstamped:true},{gap:true},{kind:'pushup'},{kind:'pulldown'}]){
+    const replay=thighTrial(options);
+    const verdict=await replay.trial();
+    assert.ok(verdict.stop,JSON.stringify(options));
+    assert.equal(replay.samples.length,4,JSON.stringify(options));
+  }
 });
