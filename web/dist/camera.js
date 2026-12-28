@@ -113,7 +113,7 @@ const FitnessCamera = (() => {
     if (!openPage()) return;
     const recording = !!recorder;
     const linked=owner(), lost=!!history.state?.fitnessCameraSession && !linked;
-    TrainingPhoto.sync({video:el('live'), input:stream, owner:linked, recording,
+    TrainingPhoto.sync({video:el('live'), input:stream, owner:linked, recording, reviewing:!!reviewing,
       active:!!stream && usable() && !lost,refresh:controls});
     const remaining=el('station-remaining');
     if(remaining){

@@ -603,6 +603,8 @@ public class OfflineTrainingTest {
             + " ? document.querySelector('.clip-count .count-head b').textContent : null");
         String expected="\"完整回位 "+count+" 次\"";
         if (!expected.equals(actual)) {
+            android.util.Log.e("TestRunner","Count mismatch "+js("[document.querySelector('.clip-count')?.innerText,"
+                + "FitnessCamera.videoFor(FitnessWorkout.id())?.verified,!!document.querySelector('#count-save')]"));
             try {
                 js("window.failedClip=null; (async()=>{const u=document.querySelector('dialog video').currentSrc;"
                     +"if(!u.startsWith('blob:'))return;const file=await (await fetch(u)).blob();"

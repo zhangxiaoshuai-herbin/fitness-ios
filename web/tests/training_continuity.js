@@ -92,7 +92,7 @@ async function camera(owner='one',startFresh=false) {
   const input = {getVideoTracks:()=>[{readyState:'live'}]};
   const video = {isConnected:true, srcObject:input, videoWidth:720, videoHeight:406, readyState:4, currentTime:1};
   const row = el('training-photo'), action = el('photo-action');
-  const sync = recording => ui.sync({video,input,owner,active:true,recording,refresh(){}});
+  const sync = (recording,reviewing=false) => ui.sync({video,input,owner,active:true,recording,reviewing,refresh(){}});
   sync(false);
   action.onclick();
   worker.onmessage({data:{ready:true}});
@@ -150,6 +150,28 @@ async function camera(owner='one',startFresh=false) {
   }
   return {frame,worker,verify:el('photo-verify'),ui,video,record,advance,coach,sync};
 }
+
+test('review yields live inference and requires fresh wearer checks on return',async()=>{
+  for(const shifted of [false,true]){
+    const {frame,advance,sync,coach,verify}=await camera();
+    const {sent}=coach();
+    sync(false,true);
+    await advance(42000);
+    assert.equal(sent.length,0);
+    sync(false,false);
+    const after=shifted?{match:person(.65).box,count:1}:clear;
+    assert.equal(await frame(after),'no');
+    assert.equal(await frame(after),shifted?'check':'yes');
+    assert.equal(verify.hidden,!shifted);
+  }
+});
+
+test('an in-flight result from before opening the review cannot restore a green box',async()=>{
+  const {frame,sync}=await camera();
+  assert.equal(await frame(clear,40,0,()=>{sync(false,true);sync(false,false);}), 'no');
+  assert.equal(await frame(clear,40,10),'no');
+  assert.equal(await frame(clear),'yes');
+});
 
 test('two fresh solo checks can qualify only the exact in-memory opening',async()=>{
   for(const scenario of ['solo','no proof','shift','second person','late crowd','wrong owner','stopped']){

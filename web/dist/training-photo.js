@@ -37,7 +37,7 @@ const TrainingPhoto = (() => {
     let retry=null,lastSample=-Infinity,lastCount=0,opening=null,checking=null;
     // Only compare a frozen selection with the first fresh frames of this camera.
     // A later set may reuse the outfit, never this position or an earlier confirmation.
-    let anchor=null,approval=null;
+    let anchor=null,approval=null,reviewing=false,resumedAt=-Infinity;
     let reserveTimer,spare;
     const busy=()=>['loading','counting','reading','confirm'].includes(mode);
     const status=text=>{if(hint.textContent!==text) hint.textContent=text;};
@@ -79,7 +79,7 @@ const TrainingPhoto = (() => {
       frame.classList.remove('photo-freeze');
     }
     function stop(){
-      generation++;
+      generation++;reviewing=false;resumedAt=-Infinity;
       clearInterval(tick);clearTimeout(loop);clearTimeout(deadline);clearTimeout(expiry);
       worker?.terminate();worker=null;anchor=null;approval=null;
       clearPicture();cue=null;requesting=false;previousTime=-1;
@@ -117,7 +117,7 @@ const TrainingPhoto = (() => {
     // typical device keeps a standing-up motion inside the continuity gate.
     function next(delay=205){
       clearTimeout(loop);
-      loop=setTimeout(()=>sample(false),delay);
+      if(!reviewing)loop=setTimeout(()=>sample(false),delay);
     }
     function countdown(){
       mode='counting';buttons();
@@ -347,7 +347,7 @@ const TrainingPhoto = (() => {
     }
     async function sample(freeze,buffered=null){
       if(!alive()){reset('画面中断，请重新拍照。');return;}
-      if(requesting || !worker)return;
+      if(requesting || reviewing || !worker)return;
       if(video.readyState<2 || video.paused || !video.videoWidth || video.currentTime===previousTime){
         if(freeze)reset('没拍到新画面，请等镜头恢复后重拍。');
         else next(opening?65:recording && window.CoachVoice?.query()?32:205);
@@ -373,6 +373,7 @@ const TrainingPhoto = (() => {
           if(token!==generation || !alive())return;
           clearTimeout(deadline);requesting=false;
           if(data.failed){fail();return;}
+          if(!freeze && (reviewing || stamp<=resumedAt)){next(0);return;}
           if(freeze) choose(data.options);
           else {
             const age=performance.now()-stamp;
@@ -451,7 +452,28 @@ const TrainingPhoto = (() => {
     };
     status(owner?'倒计时 5 秒，本次训练拍一次就够。只在本机比对穿着，不存照片。':'倒计时 5 秒。仅本机比对穿着，关闭相机后清除。');
     buttons();
-    session={input,owner,video,busy,beginRecording,close(){
+    function review(value){
+      if(value===reviewing || mode!=='tracking' || recording)return;
+      reviewing=value;
+      if(value){
+        // The review worker owns inference while its dialog covers the camera.
+        // A pending preview must never colour the first box after it closes.
+        const certain=followed && !confirmAgain && !retry && !approval && lastCount===1 &&
+          row.dataset.matched==='yes' && previous && performance.now()-lastSample<=370;
+        anchor=certain?previous:null;
+        confirmAgain=!certain;
+        followed=false;approval=null;
+        clearTimeout(expiry);clearTimeout(loop);clearPicture();
+        row.dataset.matched='no';verify.hidden=true;
+        status('看完这一组后，重新核对画面。');
+      }else{
+        resumedAt=performance.now();
+        previousTime=video.currentTime;
+        status('正在核对位置…');
+        next(16);
+      }
+    }
+    session={input,owner,video,busy,beginRecording,review,close(){
       stop();row.hidden=true;primary.onclick=null;other.onclick=null;verify.onclick=null;status('');
     },record(value){
       if(recording===value)return;
@@ -468,6 +490,7 @@ const TrainingPhoto = (() => {
        session.owner!==options.owner || !options.active))close();
     if(!session && options.active && !options.recording && options.video.readyState>=2)mount(options);
     session?.record(options.recording);
+    session?.review(!!options.reviewing);
   }
   window.addEventListener('pagehide',release);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)close();});
