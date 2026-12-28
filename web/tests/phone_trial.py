@@ -144,7 +144,7 @@ def check(browser, width):
     q("#cameraCheck summary").click()
     for scenario, instruction, outcome in [
         ("保存后跳过选人", "稍后再选", "跳过后擅自计数或记组"),
-        ("从选人页再拍一组", "重新调平", "下一段沿用上次选择"),
+        ("从选人页再拍一组", "无需重新调平", "下一段沿用上次选择"),
     ]:
         choose("cameraCase", scenario)
         expect(q("#cameraHint")).to_contain_text(instruction)
@@ -870,7 +870,39 @@ def check_photo_lock(browser, width):
     assert "按位置找人" not in good and "构建 711" not in good and "需复查" not in good
     assert "拍照锁定 · 两人交换站位 · 绿框建议本人 · 点确认后才入队或分析" in good
     assert page.evaluate("document.body.scrollWidth <= innerWidth")
-    assert q("#photoCheck :is(input,textarea)").count() == 0
+    assert q("#photoCheck :is(input,textarea):not(#directWait)").count() == 0
+    expect(q("#directWait")).to_be_disabled()
+    # Test the explicit stop action separately from saving without analysis.
+    choose("model", "iPhone 17")
+    q("#os").fill("26.1")
+    q("#build").fill("710")
+    if not q("#photoCase").is_visible():
+        q("#photoCheck summary").click()
+    for scenario in ["单人结束并分析", "空镜后结束并分析", "开头多人结束并分析"]:
+        choose("photoCase", scenario)
+        choose("photoPick", "直接分析了本人")
+        choose("photoAction", "点结束并分析后直接入队")
+        choose("state", "始终是本人，计数完成")
+        q("#actual").fill("3")
+        q("#auto").fill("3")
+        choose("report", "正常打开")
+        choose("saved", "没有测试")
+        if scenario.startswith("开头多人"):
+            expect(q("#directWait")).to_be_disabled()
+        else:
+            q("#directWait").fill("12.5")
+        save()
+    expect(q("#result")).to_contain_text("结束后直接分析本人 2 次")
+    expect(q("#result")).to_contain_text("停录到次数 · 单人结束并分析")
+    expect(q("#result")).to_contain_text("中位数 12.5 秒")
+    q("#export").click()
+    assert "开头多人结束并分析 · 不应跳过选人确认" in q("#feedback").input_value()
+    assert page.evaluate("""() => {
+      const row={source:"手机三脚架",photoCase:"单人结束并分析",photoPick:"直接分析了本人",photoAction:"点结束并分析后直接入队"};
+      return photoIssues(row).length===0 && photoIssues({...row,source:"自购设备"}).length>0 &&
+        photoIssues({...row,photoPick:"直接分析了旁人"}).length>0 &&
+        photoIssues({...row,photoAction:"未确认就记组"}).length>0;
+    }""")
     # Do not echo free-form or partial fields from a modified local store.
     page.evaluate("""() => {
         const key='fitness.qa.trial.v1', rows=JSON.parse(localStorage.getItem(key));
@@ -965,6 +997,22 @@ def check_consecutive_and_voice(browser, width):
         !validRow({...row,source:"自购设备"}) && !validRow({...row,voiceRoute:"备注"}) &&
         !validRow({...row,cameraResult:"选人页卡住"}) && !validRow({...row,voiceWait:-1});
     }""")
+    choose("model", "iPhone 17")
+    q("#os").fill("26.1")
+    q("#build").fill("98")
+    if not q("#cameraCase").is_visible():
+        q("#cameraCheck summary").click()
+    for case, tip, problem in [
+        ("原机位连拍", "保持不动", "原机位仍要求手动校准"),
+        ("三脚架移位", "平移", "移位后错误沿用旧机位"),
+        ("器械被遮挡后恢复", "纸板", "遮挡时仍能开录"),
+    ]:
+        choose("cameraCase", case)
+        expect(q("#cameraHint")).to_contain_text(tip)
+        choose("cameraResult", problem)
+        expect(q("#pickerWait")).to_be_disabled()
+        save()
+        expect(q("#reviewList")).to_contain_text(problem)
     assert page.evaluate("document.body.scrollWidth<=innerWidth")
     assert not errors, errors
     context.close()
