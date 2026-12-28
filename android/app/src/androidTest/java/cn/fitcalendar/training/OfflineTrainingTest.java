@@ -826,7 +826,11 @@ public class OfflineTrainingTest {
         }
         assertEquals("true",js("window.encodedType?.includes('vp8')"));
         js("performSet().catch(e=>window.testError=e.message)");
+        waitFor("document.querySelector('#camera-status').textContent.includes('等 1 秒')",5);
         waitFor("window.finishedSet", 30);
+        // Like the in-workout review, follow the visible one-second finish cue.
+        // The camera fixture has already sent the final pose for 400 ms.
+        SystemClock.sleep(600);
         android.util.Log.i("TestRunner","Stopping recorded clip");
         tap("#camera-stop");
         waitFor("document.body.innerText.includes('录像已保存到本次训练')", 15);

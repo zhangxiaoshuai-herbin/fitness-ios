@@ -21,9 +21,13 @@ def start_locked(browser,origin,android_camera=None):
           window.movie=await (await fetch('/samples/squat-observed.mp4')).blob();
           FitnessWorkout.start('自由训练','徒手深蹲');
         }""")
+        # Match startFrozenCamera on Android. Its framing log observes the mounted preview.
+        q('#workout-camera').click()
+        q('#camera-status').wait_for(state='attached')
         page.evaluate(android_camera.read_text(encoding="utf8"))
         # Passing the function itself to Playwright would start playback.
-        page.wait_for_function("Boolean(window.performSet)")
+        page.wait_for_function("Boolean(window.performSet || window.testError)", timeout=45000)
+        assert not page.evaluate('window.testError'), page.evaluate('window.testError')
         assert not page.evaluate('window.delivery || window.finishedSet || window.testError')
     else:
         page.evaluate("""async()=>{
@@ -36,7 +40,7 @@ def start_locked(browser,origin,android_camera=None):
           navigator.mediaDevices.getUserMedia=async()=>c.captureStream(24);
           FitnessWorkout.start('自由训练','徒手深蹲');
         }""")
-    q('#workout-camera').click()
+        q('#workout-camera').click()
     q('#camera-start').click()
     q('#photo-action').click()
     expect(q('#training-photo')).to_have_attribute('data-mode','confirm',timeout=40000)
