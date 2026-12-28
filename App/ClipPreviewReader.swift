@@ -212,14 +212,63 @@ actor ClipPreviewReader {
             guard abs(sample.time - time) <= 0.10, length - sample.time >= 1 else { return nil }
             let first = try await identify(sample)
             if first.people.isEmpty { continue }
-            let a = extendedSides(first)
-            guard a.left || a.right, photo.match(in: first) == 0,
-                  let second = try await confirmationFrame(after: first.time) else { return nil }
-            let b = extendedSides(second)
-            guard (a.left && b.left) || (a.right && b.right),
-                  Self.corroborates(photo, index: 0, in: first, with: second) else { return nil }
+            return try await verifySetup(first, requested: time, length: length, photo: photo)
+        }
+        return nil
+    }
+
+    // Colour sampling can fail briefly even with a steady, extended limb.
+    // Keep only the initial setup, checking every transition in both
+    // directions. A measured mismatch ends the attempt, never restart it.
+    private func verifySetup(_ first: PoseFrame, requested: Double, length: Double,
+                             photo: TrainingAppearance) async throws -> ClipAnalysisSelection? {
+        var sides = extendedSides(first)
+        guard sides.left || sides.right else { return nil }
+        var prior = first
+        var continuity = TrainingAppearance.ClipContinuity(person: first.people[0], image: first.image)
+        var firstMatch: ClipAnalysisSelection?
+        for n in 0...10 {
             try Task.checkCancellation()
-            return ClipAnalysisSelection(requestedTime: time, frameTime: first.time, torso: first.people[0].torso)
+            let time = requested + Double(n) / 10
+            let frame: PoseFrame
+            if n == 0 {
+                frame = first
+            } else {
+                guard time <= length - 1 else { return nil }
+                let image = try await decode(at: time)
+                guard abs(image.time - time) <= 0.10,
+                      FrameContinuity.check(previous: prior.time, requested: time, actual: image.time) == .advance
+                else { return nil }
+                frame = try await identify(image)
+                let now = extendedSides(frame)
+                sides = (sides.left && now.left, sides.right && now.right)
+                guard sides.left || sides.right,
+                      prior.people[0].torso.uniqueMatch(in: frame.association.torsos) == 0,
+                      frame.people[0].torso.uniqueMatch(in: prior.association.torsos) == 0,
+                      !continuity.conflicts(from: prior, selected: 0, to: frame, candidate: 0)
+                else { return nil }
+            }
+            prior = frame
+            switch photo.openingEvidence(in: frame) {
+            case .conflict: return nil
+            case .unclear: continue
+            case .match: break
+            }
+            if let firstMatch {
+                guard frame.time - firstMatch.frameTime >= Self.confirmationInterval - 1.0 / 600 else { continue }
+                guard firstMatch.torso.uniqueMatch(in: frame.association.torsos) == 0,
+                      !firstMatch.torso.changesLane(to: frame.people[0].torso, width: frame.image.width,
+                                                    height: frame.image.height) else { return nil }
+                return firstMatch
+            }
+            firstMatch = ClipAnalysisSelection(requestedTime: time, frameTime: frame.time, torso: frame.people[0].torso)
+            if n == 0 {
+                guard let second = try await confirmationFrame(after: frame.time) else { return nil }
+                let b = extendedSides(second)
+                guard (sides.left && b.left) || (sides.right && b.right),
+                      Self.corroborates(photo, index: 0, in: frame, with: second) else { return nil }
+                return firstMatch
+            }
         }
         return nil
     }

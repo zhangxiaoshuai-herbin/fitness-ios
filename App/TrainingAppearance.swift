@@ -19,6 +19,21 @@ struct TrainingAppearance: Equatable, Sendable {
         return uniqueIndex(in: looks)
     }
 
+    enum OpeningEvidence { case match, unclear, conflict }
+
+    // Distinguish an unreadable colour patch from a measured mismatch.
+    // Missing evidence is never a vote, and even an incomplete frame can
+    // veto a different shirt. Never discard a second person.
+    func openingEvidence(in frame: PoseFrame) -> OpeningEvidence {
+        guard frame.people.count == 1, let person = frame.people.first,
+              let pixels = Pixels(frame.image), let torso = Torso(person),
+              let top = torso.shirt(in: pixels) else { return .conflict }
+        guard let candidate = Self(pixels: pixels, person: person) else {
+            return abs(top.light - shirt.light) <= 32 && shirt.chromaChange(top) <= 18 ? .unclear : .conflict
+        }
+        return distance(to: candidate) <= 1 ? .match : .conflict
+    }
+
     private func uniqueIndex(in looks: [Self]) -> Int? {
         var match: Int?
         for (index, candidate) in looks.enumerated() {

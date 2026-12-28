@@ -296,9 +296,9 @@ final class TrainingAppearanceTests: XCTestCase {
                         Int(reader.angle(person, side: side, image: frame.image)?.angle ?? 0)
                     }
                 }
-                return "time=\(frame.time) bodies=\(frame.people.count) angles=\(angles) photo=\(photo.match(in: frame) ?? -1) initial=\(origin?.match(in: frame) ?? -1)"
+                return "evidence=\(photo.openingEvidence(in: frame)) time=\(frame.time) bodies=\(frame.people.count) angles=\(angles) photo=\(photo.match(in: frame) ?? -1) initial=\(origin?.match(in: frame) ?? -1)"
             }
-            for t in [0.0, 0.125, 0.25, 0.5, 0.75, 1.0, 3.5, 6.5] {
+            for t in (0...10).map({ Double($0) / 10 }) {
                 let first = try await reader.frame(t)
                 print("OPENING first " + describe(first))
                 if let second = try await single.confirmationFrame(after: first.time) {
@@ -308,7 +308,9 @@ final class TrainingAppearanceTests: XCTestCase {
             }
         }
         let opening = try XCTUnwrap(selected)
-        XCTAssertEqual(opening.requestedTime, 0)
+        XCTAssertTrue((0...1).contains(opening.requestedTime))
+        let start = try await reader.frame(opening.requestedTime)
+        XCTAssertEqual(photo.match(in: start), 0)
         let duration = try await single.duration()
         let review = try await reader.analyze(selection: opening, duration: duration) { _ in }
         XCTAssertEqual(review.completions.count, 3)
