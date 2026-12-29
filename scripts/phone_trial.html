@@ -92,13 +92,16 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 <summary>也测一下相机（选填）</summary>
 <label>这次怎么拍<select id="cameraCase">
 <option value="">没有单独测试</option><option>切换器械再切回来</option><option>刚开录就点停</option><option>录制时锁屏再解锁</option><option>拍摄时相机被占用</option><option>连续拍两段</option><option>保存后跳过选人</option><option>从选人页再拍一组</option><option>锁定后首组</option><option>锁定后再拍</option><option>解除后再拍</option><option>原机位连拍</option><option>三脚架移位</option><option>器械被遮挡后恢复</option><option id="confirmCase">换位后确认本人</option>
+<option id="autoGuideCase">自由拍摄识别器械</option><option id="crowdedGuideCase">多种器械同时入画</option><option id="bodyGuideCase">全身取景后器械入画</option>
 </select></label>
 <p class="hint" id="cameraHint">建议在空场地测试。只测相机时，跟踪结果可选「没有做分析」。</p>
 <label id="cameraAnswer" hidden>实际结果<select id="cameraResult" disabled>
 <option value="">选一个最接近的结果</option><option>符合预期</option><option>没对齐就能开始</option><option>一直停在保存中</option><option>录像丢失或打不开</option><option>重复保存或串片</option><option>无法重新开拍</option><option>没能验证</option><option>选人时镜头仍在工作</option><option>跳过后擅自计数或记组</option><option>下一段沿用上次选择</option><option>没有出现选人页</option><option>选人页卡住</option><option>选中了旁人</option><option>原机位仍要求手动校准</option><option>移位后错误沿用旧机位</option><option>遮挡时仍能开录</option><option>解除遮挡后无法恢复</option>
+<option data-guide="autoGuideCase">没找到器械</option><option data-guide="autoGuideCase">识别成了其他器械</option><option data-guide="crowdedGuideCase">多种器械时擅自选定</option><option data-guide="bodyGuideCase">确认全身后被换成器械</option><option data-guide>擅自改动作或开始计次</option>
 <option data-confirm>需要再次点确认</option><option data-confirm>一直停在黄框</option><option data-confirm>确认前就变绿</option><option data-confirm>误锁旁人</option><option data-confirm>再换位置仍沿用绿框</option>
 </select></label>
 <label id="confirmClock" hidden>点「框里是我」到变绿（秒）<input id="confirmWait" type="number" min="0" max="86400" step="any" inputmode="decimal" placeholder="仅一次通过时填写，没计时留空" disabled></label>
+<label id="guideClock" hidden><span id="guideLabel"></span>（秒）<input id="guideWait" type="number" min="0" max="86400" step="any" inputmode="decimal" placeholder="没计时可留空" disabled></label>
 <label id="pickerClock" hidden>停录到可点选人物（秒）<input id="pickerWait" type="number" min="0" max="86400" step="any" inputmode="decimal" placeholder="卡住或没计时请留空" disabled></label>
 </details>
 <details id="voiceCheck" hidden>
@@ -291,7 +294,7 @@ const appFields = [...appTimes,"appVideoState"];
 const photoFields = ["photoCase","photoPick","photoAction"];
 const voiceFields = ["voiceRoute","voiceMode","voiceResult","voiceWait"];
 const voiceExercises = ["深蹲","徒手深蹲","俯卧撑"];
-const followUp = ["androidModel","confirmWait",...voiceFields,"pickerWait","directWait",...stationFields,...appFields,...photoFields,"duration","processing","resume","before","after","verdict","cameraCase","cameraResult","searchResult","searchAction","pairResult","pairDelay","cueResult","manualResult","splitResult","tempoResult"];
+const followUp = ["androidModel","guideWait","confirmWait",...voiceFields,"pickerWait","directWait",...stationFields,...appFields,...photoFields,"duration","processing","resume","before","after","verdict","cameraCase","cameraResult","searchResult","searchAction","pairResult","pairDelay","cueResult","manualResult","splitResult","tempoResult"];
 const cameraInstructions = [
   "建议在空场地测试。只测相机时，跟踪结果可选「没有做分析」。",
   "先调平并对齐，切换器械再切回来。应重新检测当前画面，对齐后才可开拍，无需手动标点。",
@@ -304,13 +307,16 @@ const cameraInstructions = [
   "单独打开拍摄页并锁定本人。第一组结束后核对绿框和号码，先别提交分析。",
   "在上一组选人页点「再拍一组」。手机不动直接拍第二组，核对是新录像。被遮挡时应手选，不应默认替你分析。",
   "点「稍后再选」，重开拍摄方式并解除锁定。再录一组，编号应可点但未选中，不能自动入队。",
-  "拍完第一组后让三脚架保持不动。点「再拍一组」，检查是否自动复用机位，无需手动标点或确认器械。",
+  "拍完第一组后让三脚架保持不动。点「再拍一组」，从点「再拍一组」计时到允许开录。检查是否自动复用机位，无需手动标点或确认器械。",
   "停录后把手机向侧方平移，让立柱离开虚线。下一组应先禁止开录，重新对齐后自动恢复。",
-  "用纸板遮住器械的一条固定边。等画面稳定后检查能否开录，移开纸板，检查虚线能否自动变绿。",
-  "安卓或网页端，空手试拍。照片定格后向旁边挪一步，再锁定本人。应先出现黄框。确认是自己，只点一次「框里是我」。变绿后再换位置，应暂停跟随。只测这一步可选「没有做分析」。"
+  "用纸板遮住器械的一条固定边，例如深蹲架的右立柱。等画面稳定后检查能否开录，移开纸板，检查虚线能否自动变绿。",
+  "安卓或网页端，空手试拍。照片定格后向旁边挪一步，再锁定本人。应先出现黄框。确认是自己，只点一次「框里是我」。变绿后再换位置，应暂停跟随。只测这一步可选「没有做分析」。",
+  "从自由拍摄打开手机三脚架，不选动作。先固定手机并对准一种器械。从第一帧实时画面计时到正确的虚线变绿。只保存录像时不应擅自指定动作或计次。",
+  "在空场地选两种能分别对齐的器械，让两组完整轮廓同时入画。画面有歧义时应继续等待，不应自行选定器械。无法同时对齐就选「没能验证」。",
+  "从自由拍摄确认全身入镜，手机保持不动。让已对齐的器械从遮挡后露出。系统不应自动把全身取景换成器械取景。"
 ];
 const fields = ["model","os","build","exercise","source","scene","state","actual","auto","report","delay","video","saved",...followUp];
-const numeric = ["confirmWait","pickerWait","directWait","voiceWait",...appTimes,"pairDelay","duration","processing","actual","auto","delay","video","before","after"];
+const numeric = ["guideWait","confirmWait","pickerWait","directWait","voiceWait",...appTimes,"pairDelay","duration","processing","actual","auto","delay","video","before","after"];
 const choice = (name, i) => $(name).options[i].text;
 const selected = (name, i) => $(name).selectedIndex === i;
 const complete = row => row.state === choice("state",1);
@@ -349,6 +355,9 @@ function update() {
   }
   const handoff = station && stationFields.some(id=>$(id).value);
   if (handoff && !$("state").value) $("state").selectedIndex = 6;
+  const guideTest=!manual && selected("source",0) &&
+    ["autoGuideCase","crowdedGuideCase","bodyGuideCase"].some(id=>$(id).selected);
+  if (guideTest && !$("state").value) $("state").selectedIndex = 6;
   const full = selected("state",1);
   $("actual").required = $("auto").required = full;
   const phone = !manual && selected("source",0);
@@ -372,10 +381,15 @@ function update() {
   if (!testing) $("cameraResult").value="";
   const confirming=testing && $("confirmCase").selected;
   Array.from($("cameraResult").options).forEach((option,i)=>{
-    const other=i!==0 && i!==1 && i!==7 && confirming!==option.hasAttribute("data-confirm");
+    const other=i!==0 && i!==1 && i!==7 && (confirming!==option.hasAttribute("data-confirm") ||
+      guideTest!==option.hasAttribute("data-guide") ||
+      (option.dataset.guide && !$(option.dataset.guide).selected));
     option.disabled=option.hidden=other;
     if(other && option.selected)$("cameraResult").value="";
   });
+  const guideTime=guideTiming($("cameraCase").value);
+  $("guideClock").hidden=$("guideWait").disabled=!testing || !guideTime || !selected("cameraResult",1);
+  $("guideLabel").textContent=guideTime;
   $("confirmClock").hidden=$("confirmWait").disabled=!confirming || !selected("cameraResult",1);
   if($("confirmWait").disabled)$("confirmWait").value="";
   $("pickerClock").hidden=$("pickerWait").disabled=!testing || !canTimePicker($("cameraCase").value,$("cameraResult").value);
@@ -461,6 +475,11 @@ function update() {
   if (!back) $("verdict").value="";
   numeric.forEach(id => { if ($(id).disabled) $(id).value=""; });
 }
+function guideTiming(scenario) {
+  if(scenario===$("autoGuideCase").value)return "首帧到器械对齐";
+  if(scenario===choice("cameraCase",11))return "再拍一组到可开录";
+  return "";
+}
 function canTimePicker(scenario,result) {
   return [6,7,8,9,10].some(i=>scenario===choice("cameraCase",i)) &&
     [1,8,9,10,13].some(i=>result===choice("cameraResult",i));
@@ -480,6 +499,8 @@ const validRow = row => row &&
   (row.model==="Android 手机" ? typeof row.androidModel==="string" && !!row.androidModel.trim() &&
     row.androidModel.length<=36 && !/[\r\n]/.test(row.androidModel) : row.androidModel==null) &&
   (row.confirmWait==null || (row.source===choice("source",0) && row.cameraCase===$("confirmCase").value &&
+    row.cameraResult===choice("cameraResult",1))) &&
+  (row.guideWait==null || (row.source===choice("source",0) && !!guideTiming(row.cameraCase) &&
     row.cameraResult===choice("cameraResult",1))) &&
   (row.directWait==null || canTimeDirect(row)) &&
   (row.pickerWait==null || (row.source===choice("source",0) && canTimePicker(row.cameraCase,row.cameraResult))) &&
@@ -741,13 +762,20 @@ function captureSummary(rows) {
       " 次 · 需再点 "+count("需要再次点确认")+" 次 · 停在黄框 "+count("一直停在黄框")+
       " 次 · 误锁旁人 "+count("误锁旁人")+" 次");
   }
+  for (const scenario of [$("autoGuideCase").value,choice("cameraCase",11),$("crowdedGuideCase").value,$("bodyGuideCase").value]) {
+    const attempts=rows.filter(r=>r.cameraCase===scenario && r.cameraResult);
+    if(!attempts.length)continue;
+    const pass=attempts.filter(r=>r.cameraResult===choice("cameraResult",1)).length;
+    const unknown=attempts.filter(r=>r.cameraResult===choice("cameraResult",7)).length;
+    lines.push(scenario+" · 符合预期 "+pass+" 次 · 异常 "+(attempts.length-pass-unknown)+" 次 · 未验证 "+unknown+" 次");
+  }
   const tested=rows.filter(r=>r.voiceRoute);
   if (tested.length) {
     const count=i=>tested.filter(r=>r.voiceResult===choice("voiceResult",i)).length;
     lines.push("耳机检查 "+tested.length+" 次 · 意外外放 "+count(5)+" 次 · 跟错人仍在提醒 "+count(6)+" 次 · 无法判断 "+count(11)+" 次");
   }
   for (const r of rows) {
-    for (const [name,duration] of [["换位确认到绿框 · "+r.scene,r.confirmWait],["停录到次数 · "+r.photoCase,r.directWait],["停录到选人 · "+r.cameraCase,r.pickerWait],["回位到提示 · "+r.voiceRoute,r.voiceWait]]) {
+    for (const [name,duration] of [[guideTiming(r.cameraCase)+" · "+r.scene,r.guideWait],["换位确认到绿框 · "+r.scene,r.confirmWait],["停录到次数 · "+r.photoCase,r.directWait],["停录到选人 · "+r.cameraCase,r.pickerWait],["回位到提示 · "+r.voiceRoute,r.voiceWait]]) {
       if (!Number.isFinite(duration)) continue;
       const label=[device(r),"构建 "+r.build,r.exercise,name].join(" · ");
       if (!groups.has(label)) groups.set(label,[]);
@@ -763,7 +791,7 @@ function captureSummary(rows) {
   return lines;
 }
 function cameraDetail(r) {
-  return r.cameraCase ? "相机检查 · "+r.cameraCase+" · "+(r.cameraResult || "未记录")+(r.confirmWait!=null ? " · 确认到绿框 "+r.confirmWait+" 秒" : "")+(r.pickerWait!=null ? " · 停录到选人 "+r.pickerWait+" 秒" : "") : "";
+  return r.cameraCase ? "相机检查 · "+r.cameraCase+" · "+(r.cameraResult || "未记录")+(r.guideWait!=null ? " · "+guideTiming(r.cameraCase)+" "+r.guideWait+" 秒" : "")+(r.confirmWait!=null ? " · 确认到绿框 "+r.confirmWait+" 秒" : "")+(r.pickerWait!=null ? " · 停录到选人 "+r.pickerWait+" 秒" : "") : "";
 }
 function searchDetail(r) {
   return r.searchResult ? "按位置找人 · "+r.searchResult+" · "+(r.searchAction || "未记录") : "";
@@ -957,6 +985,7 @@ function feedback() {
     r.state===choice("state",6) ? "" : "重启复查 "+r.saved].filter(Boolean).join("\n"))].join("\n\n");
 }
 $("model").addEventListener("change",update);
+$("guideWait").addEventListener("invalid",()=>{ $("cameraCheck").open=true; });
 $("confirmWait").addEventListener("invalid",()=>{ $("cameraCheck").open=true; });
 $("pickerWait").addEventListener("invalid",()=>{ $("cameraCheck").open=true; });
 $("cameraResult").addEventListener("change",update);
@@ -974,7 +1003,7 @@ for(const id of ["source","exercise"]) $(id).addEventListener("change",()=>{
   for (const field of ["searchResult",...stationFields]) $(field).value="";
 });
 for(const id of ["source","exercise","scene"]) $(id).addEventListener("change",()=>{
-  for (const field of [...appFields,...photoFields,...voiceFields,"pickerWait","confirmWait"]) $(field).value="";
+  for (const field of [...appFields,...photoFields,...voiceFields,"pickerWait","confirmWait","guideWait"]) $(field).value="";
   $("tempoResult").value=$("manualResult").value=$("splitResult").value=$("pairResult").value=$("cueResult").value="";
   update();
 });

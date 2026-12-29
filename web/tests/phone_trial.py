@@ -1037,6 +1037,41 @@ def check_consecutive_and_voice(browser, width):
         expect(q("#cameraHint")).to_contain_text(tip)
     choose("exercise", "深蹲")
     expect(q("#cameraHint")).to_contain_text("器械的一条固定边")
+    for case, tip, label, seconds in [
+        ("自由拍摄识别器械", "不选动作", "首帧到器械对齐", "1.47"),
+        ("原机位连拍", "保持不动", "再拍一组到可开录", "0.63"),
+    ]:
+        choose("cameraCase",case)
+        expect(q("#cameraHint")).to_contain_text(tip)
+        choose("cameraResult","符合预期")
+        expect(q("#guideClock")).to_contain_text(label)
+        q("#guideWait").fill(seconds)
+        save()
+        expect(q("#result")).to_contain_text(label)
+        expect(q("#result")).to_contain_text("中位数 "+seconds+" 秒")
+        expect(q("#guideWait")).to_have_value("")
+    for case, problem in [
+        ("自由拍摄识别器械","识别成了其他器械"),
+        ("多种器械同时入画","多种器械时擅自选定"),
+        ("全身取景后器械入画","确认全身后被换成器械"),
+    ]:
+        choose("cameraCase",case)
+        choose("cameraResult","符合预期")
+        expect(q("#state")).to_have_value("没有做分析")
+        if case=="自由拍摄识别器械":
+            expect(q("#cameraResult option[data-guide=crowdedGuideCase]")).to_be_disabled()
+            q("#guideWait").fill("7.87")
+        choose("cameraResult",problem)
+        expect(q("#guideWait")).to_be_disabled()
+        expect(q("#guideWait")).to_have_value("")
+        save()
+        expect(q("#reviewList")).to_contain_text(problem)
+    assert page.evaluate("""() => {
+        const row=rows.find(r=>r.guideWait===1.47);
+        return !!row && validRow(row) && !validRow({...row,guideWait:-1}) &&
+            !validRow({...row,source:'自购设备'}) && !validRow({...row,cameraCase:'三脚架移位'}) &&
+            !validRow({...row,cameraResult:'没找到器械'});
+    }""")
     for case, tip, problem in [
         ("原机位连拍", "保持不动", "原机位仍要求手动校准"),
         ("三脚架移位", "平移", "移位后错误沿用旧机位"),
@@ -1048,6 +1083,11 @@ def check_consecutive_and_voice(browser, width):
         expect(q("#pickerWait")).to_be_disabled()
         save()
         expect(q("#reviewList")).to_contain_text(problem)
+    page.reload()
+    expect(q("#result")).to_contain_text("中位数 0.63 秒")
+    expect(q("#result")).to_contain_text("中位数 1.47 秒")
+    expect(q("#result")).not_to_contain_text("7.87")
+    expect(q("#result")).to_contain_text("自由拍摄识别器械 · 符合预期 1 次 · 异常 1 次 · 未验证 0 次")
     assert page.evaluate("document.body.scrollWidth<=innerWidth")
     assert not errors, errors
     context.close()
