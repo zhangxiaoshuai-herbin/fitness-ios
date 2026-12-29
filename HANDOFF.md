@@ -30,9 +30,18 @@
 
 # 接手时已有的产品和缺口
 
-[打开网页试用](https://fitness-calendar-training.zhw445611.chatgpt.site/)　[查看 GitHub 仓库](https://github.com/zhangxiaoshuai-herbin/fitness-ios)　[查看本轮安卓测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52525643332)
+[打开网页试用](https://fitness-calendar-training.zhw445611.chatgpt.site/)　[查看 GitHub 仓库](https://github.com/zhangxiaoshuai-herbin/fitness-ios)　[查看本轮安卓测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52545183065)
 
-网页第 104 版已上线，安卓 v122 测试对应提交 f254f91，安装包与 v121 内测版签名一致。已有 v92 或 v93 的用户请保留旧应用，按[内测说明](android/TRIAL.md)另装新版。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
+网页第 105 版已上线，安卓 v123 测试对应提交 5e2069f，安装包与 v122 内测版签名一致。已有 v92 或 v93 的用户请保留旧应用，按[内测说明](android/TRIAL.md)另装新版。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
+
+### 器械还没对齐时怎么调
+
+自由拍摄时，连续两帧看到同一种器械、同一个偏移方向，才会出现方向提示。调整提示只用于取景，不能解锁录像。已选动作继续按计划内的器械校准。已确认全身取景后，不再用器械轮廓打断用户。
+
+- iPhone 对五种器械搜索轻微偏移和距离偏差。出现多种候选、画面过期或手机未调平时，撤下方向提示。对齐后仍要通过正式的轮廓校验。[Swift 取景测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52542957487)通过 16 项，使用模拟轮廓。提交 `5a00b4f` 的 [iPhone 模拟器测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52542973819)通过 57 项单元测试和 4 项界面测试，覆盖连续两组、换位、解除锁定和导入。与前面的 Swift 检查有重叠。[iPhone 免签归档](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52543019411)通过。
+- Android 和网页自由拍摄时额外核对深蹲架后立柱或底座、下拉机坐垫和配重塔内侧、训练垫侧边。曾把深蹲架的支撑杆当成坐垫，已增加配重塔的检查。沿用机位时保留文字反馈，移机后撤下。本人核对仍独立进行。
+- 浏览器测试用 6 种模拟取景检查偏移、遮挡、移机和复位。另用 6 段取景不合格的实拍视频，分别在已指定器械和自动选择下检查，每段取 12 帧，均未放行。用网页和 APK 内置资源在电脑上各跑一次两组连拍，每组使用同一段 3 次深蹲样片，均保存为 3 次。两组共用同一个相机预览，结束训练后仍保留两份录像分析。
+- 以上未测实体手机、不同品牌器械或真实健身房。现场先测橙线提示方向和绿线出现时间，固定机位再拍一组，再将手机挪偏并恢复。另测两台器械同框和只看到部分支架。
 
 ### iPhone · 自由拍摄和机位复用
 
