@@ -1,6 +1,9 @@
 import XCTest
 import Vision
 import AVFoundation
+#if os(macOS)
+import CoreImage
+#endif
 #if os(iOS)
 @testable import Fitness
 #endif
@@ -215,20 +218,35 @@ final class LiveRepCoachTests: XCTestCase {
             var matched = Array(repeating: false, count: 6)
             var returns = Array(repeating: [Double](), count: 6)
             var lost = Array<Double?>(repeating: nil, count: 6)
-            let batch = reader.frameBatch()
-            let generator = batch.generator
-            generator.requestedTimeToleranceAfter = .zero
-            // Probe the middle of each frame. One fixture has a sub-millisecond
-            // presentation offset, so use frame ordinal only for the initial phase.
+            // Decode in presentation order like AVCapture. Exact seeks between
+            // two frames can fail on assets with a fractional edit offset.
+            let tracks = try await asset.loadTracks(withMediaType: .video)
+            let track = try XCTUnwrap(tracks.first)
+            let decoder = try AVAssetReader(asset: asset)
+            let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+            ])
+            guard decoder.canAdd(output) else { return XCTFail("No video output for \(name)") }
+            decoder.add(output)
+            guard decoder.startReading() else { return XCTFail("Cannot start decoding \(name)") }
+            defer { decoder.cancelReading() }
+            let context = CIContext(options: [.cacheIntermediates: false])
             var previous = -1.0
-            for index in 0..<Int((duration * 24).rounded()) {
-                let requested = CMTime(value: Int64(2 * index + 1), timescale: 48)
-                let (image, actual) = try await generator.image(at: requested)
-                let time = actual.seconds
+            var index = 0
+            while let sample = output.copyNextSampleBuffer() {
+                let time = CMSampleBufferGetPresentationTimeStamp(sample).seconds
                 guard time > previous else { XCTFail("Nonmonotonic source frame at \(time)"); return }
                 previous = time
-                let pose = try ClipPoseReader.trainingPortrait(image)
-                let frame = PoseFrame(image: image, people: pose.people, time: time)
+                defer { index += 1 }
+                if lost.allSatisfy({ $0 != nil }) { continue }
+                let frame = try autoreleasepool { () throws -> PoseFrame in
+                    let buffer = try XCTUnwrap(CMSampleBufferGetImageBuffer(sample))
+                    let input = CIImage(cvPixelBuffer: buffer)
+                    let image = try XCTUnwrap(context.createCGImage(input, from: input.extent.integral,
+                        format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB(), deferred: false))
+                    let pose = try ClipPoseReader.trainingPortrait(image)
+                    return PoseFrame(image: image, people: pose.people, time: time)
+                }
                 for i in coaches.indices where lost[i] == nil {
                     guard index >= i % 3 else { continue }
                     let normal = time - last[i] >= 0.095
@@ -246,6 +264,8 @@ final class LiveRepCoachTests: XCTestCase {
                     }
                 }
             }
+            XCTAssertEqual(decoder.status, .completed, "\(name) \(String(describing: decoder.error))")
+            XCTAssertEqual(index, Int((duration * 24).rounded()), name)
             for i in coaches.indices {
                 let label = "\(name) slot=\(i) samples=\(counts[i]) fast=\(fast[i]) lost=\(lost[i] ?? -1) reps=\(returns[i])"
                 print("FITNESS_CADENCE \(label)")
