@@ -200,9 +200,12 @@ window.FitnessAlignment = (() => {
       return [width/2+dx+c*a-s*b,height/2+dy+s*a+c*b];
     };
   }
-  function inspect(frame,guide,map=project) {
+  function inspect(frame,guide,map=project,discovering=false) {
     const missing=guide.rails.findIndex(line=>!followsRail(frame,map,line));
     if(missing>=0)return {rail:missing};
+    // Search covers many offsets. Use a distinguishing feature as well as
+    // the common rails, so e.g. a squat rack cannot supply a pulldown seat.
+    if(discovering && guide.discoveryEdge && !followsRail(frame,map,guide.discoveryEdge))return {};
     const centers=[];
     let corners=0;
     for(const p of guide.anchors){
@@ -218,7 +221,7 @@ window.FitnessAlignment = (() => {
 
   // A displaced match is useful for directions only. Never use it to
   // unlock the record button or to move the target to an incorrect angle.
-  function search(frame,guide) {
+  function search(frame,guide,discovering=false) {
     const offsets=[9,14,20,26];
     for(const step of offsets){
       for(const sign of [-1,1]){
@@ -229,7 +232,7 @@ window.FitnessAlignment = (() => {
         ];
         for(const [x,y,scale,angle] of candidates){
           const map=transform(x,y,scale,angle);
-          if(!inspect(frame,guide,map).guide)continue;
+          if(!inspect(frame,guide,map,discovering).guide)continue;
           if(angle)return (angle>0?'右':'左')+'侧偏低，把手机调平。';
           const found=guide.anchors.map(p=>{
             const [u,v]=map(400*p.x,300*p.y);
@@ -262,7 +265,7 @@ window.FitnessAlignment = (() => {
         for(let i=-4;i<=4;i+=2)for(let j=-4;j<=4;j+=2){
           const v=frame[k+i*width+j];lo=Math.min(lo,v);hi=Math.max(hi,v);
         }
-        if(hi-lo<30 || !inspect(frame,guide,map).guide)continue;
+        if(hi-lo<30 || !inspect(frame,guide,map,discovering).guide)continue;
         const found=guide.anchors.map(p=>{
           const [u,v]=map(400*p.x,300*p.y);
           return {x:u/width,y:v/height};
@@ -278,7 +281,7 @@ window.FitnessAlignment = (() => {
     const matches=[];
     let miss;
     for(const guide of FitnessEquipment.templates){
-      const hit=inspect(frame,guide);
+      const hit=inspect(frame,guide,project,!expected);
       if(hit.guide)matches.push(hit);
       else if(guide===expected)miss=hit;
     }
@@ -297,11 +300,14 @@ window.FitnessAlignment = (() => {
       }
       return result('edges','让'+expected.name+'的边角都入镜，避开遮挡和逆光。');
     }
+    let suggestion=null;
     for(const guide of FitnessEquipment.templates){
-      const direction=search(frame,guide);
-      if(direction)return {...result('position',guide.name+' · '+direction),suggestion:guide.id};
+      const direction=search(frame,guide,true);
+      if(!direction)continue;
+      if(suggestion)return result('ambiguous','画面里有多种器械轮廓，只对准正在使用的这台。');
+      suggestion={...result('position',guide.name+' · '+direction),suggestion:guide.id};
     }
-    return result('search','把整台器械放进画面，或选器械查看取景虚线。');
+    return suggestion || result('search','把整台器械放进画面，或选器械查看取景虚线。');
   }
 
   // Seek a coherent light-to-dark (or dark-to-light) boundary, not merely
@@ -339,8 +345,11 @@ window.FitnessAlignment = (() => {
     let key, source, dimensions, reference, start, count, lastSample, lastAdvance, lastTime;
     let locked, invalidated, verdict;
     let freePoints, freeTrack, lastPresented;
+    let priorHint=null, carried=false;
 
     function clearHold() {
+      priorHint=null;
+      carried=false;
       reference = null;
       count = 0;
       start = 0;
@@ -409,9 +418,16 @@ window.FitnessAlignment = (() => {
       catch{ reset(); return result('frame','暂时无法读取摄像画面。'); }
       const hit=recognize(frame,expected);
       if(!hit.guide){
+        const stable=hit.suggestion && hit.suggestion===priorHint?.suggestion &&
+          hit.message===priorHint.message && now>priorHint.at && now-priorHint.at<=650;
         clearHold();locked=repeat=false;matched=null;
+        if(hit.suggestion){
+          priorHint={suggestion:hit.suggestion,message:hit.message,at:now};
+          if(!stable)return verdict=result('search','正在确认器械位置…');
+        }
         return verdict=hit;
       }
+      priorHint=null;
       const {guide,centers}=hit;
       if(reference && (matched!==guide || !centers.every(c=>stillMatches(reference,frame,c)))){
         clearHold();locked=repeat=false;
@@ -422,7 +438,8 @@ window.FitnessAlignment = (() => {
       if(progress>=1)locked=true;
       const reused=repeat && locked;
       repeat=false;
-      const status=locked ? result('ready',guide.name+'已对齐，可以开拍。',1)
+      if(reused)carried=true;
+      const status=locked ? result('ready',carried?'机位没变，已沿用上组取景。':guide.name+'已对齐，可以开拍。',1)
         :result('holding','已找到'+guide.name+'，保持手机不动。',progress);
       return verdict={...status,equipment:guide.id,reused};
     }

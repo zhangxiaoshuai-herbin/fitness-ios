@@ -51,6 +51,40 @@ SIMULATE = """scenes=>{
       check(!lost.ready && lost.rail===i,'missing '+rails[i][0],lost);
       draw('aligned');check(hold().at(-1).ready,'automatic recovery');
     }
+    start();draw('aligned',29);
+    const candidate=read(null);
+    check(!candidate.ready&&!candidate.suggestion,'one frame cannot suggest a guide',candidate);
+    const frozen=gate.sampleMachine(c,null,now+60);
+    check(!frozen.suggestion,'duplicate pixels cannot confirm a direction',frozen);
+    const hint=read(null);
+    check(hint.suggestion===id && !hint.ready && hint.message.includes('向右'),'stable auto direction',hint);
+    draw('aligned',-29);
+    const changed=read(null);
+    check(!changed.suggestion&&!changed.ready,'drop the old direction immediately',changed);
+    const opposite=read(null);
+    check(opposite.suggestion===id && opposite.message.includes('向左'),'new direction',opposite);
+    c.srcObject={};
+    const replaced=read(null);
+    check(!replaced.suggestion,'different stream loses suggestion',replaced);
+    now+=600;
+    check(!read(null).suggestion,'late sample does not confirm the old direction');
+    if(guide.discoveryEdge){
+      start();draw('aligned');
+      const [,x,y,u,v]=guide.discoveryEdge;
+      g.translate(x,y);g.rotate(Math.atan2(v-y,u-x));
+      // Remove the full padded seat, not just the upper seam.
+      const thickness=id==='pulldown'?18:7;
+      g.fillStyle='#292927';g.fillRect(-2,-thickness,Math.hypot(u-x,v-y)+4,2*thickness);
+      const missing=Array.from({length:9},()=>read(null));
+      check(missing.every(v=>!v.ready),'missing distinguishing edge',missing);
+    }
+    if(id==='rack'){
+      start();draw('aligned',29);
+      g.translate(-58,0);
+      for(const path of scenes.bench)g.stroke(new Path2D(path));
+      const crowd=[read(null),read(null),read(null)];
+      check(crowd.every(v=>!v.ready&&!v.suggestion&&v.code==='ambiguous'),'two displaced machines',crowd);
+    }
     start();draw('aligned');
     const auto=Array.from({length:9},()=>read(null)).at(-1);
     check(auto.ready&&auto.equipment===id,'automatic selection',auto);
@@ -64,13 +98,14 @@ SIMULATE = """scenes=>{
     check(!stale.ready,'must wait for a fresh frame after review',stale);
     const fresh=read(null);
     check(fresh.ready && fresh.reused && fresh.equipment===id,'keep unchanged camera',fresh);
+    check(fresh.message.includes('沿用') && read(null).message.includes('沿用'),'stable reuse feedback',fresh);
     gate.resume();now+=30000;draw('aligned',34);
     const moved=read(null);
     check(!moved.ready && !moved.reused,'auto tripod moved',moved);
     draw('aligned');
     check(!read(null).ready,'do not reuse old auto match');
     const recovered=Array.from({length:9},()=>read(null)).at(-1);
-    check(recovered.ready && recovered.equipment===id,'auto recovery',recovered);
+    check(recovered.ready && recovered.equipment===id && !recovered.message.includes('沿用'),'auto recovery',recovered);
     const wrong=read(FitnessEquipment.templates.find(t=>t!==guide));
     check(!wrong.ready && wrong.code==='other','wrong movement',wrong);
     for(const sign of [-1,1]){
@@ -133,9 +168,10 @@ def check(page, dist):
     ]:
         movie = (ROOT / "Tests/Fixtures" / (clip + ".mp4")).read_bytes()
         url = "data:video/mp4;base64," + base64.b64encode(movie).decode()
-        results = page.evaluate(REAL, [url, template])
-        print(clip, sorted(set(results)))
-        assert "ready" not in results and len(results) == 12, (clip, results)
+        for requested in [template, None]:
+            results = page.evaluate(REAL, [url, requested])
+            print(clip, requested or 'auto', sorted(set(results)))
+            assert "ready" not in results and len(results) == 12, (clip, requested, results)
 
 
 if __name__ == "__main__":
