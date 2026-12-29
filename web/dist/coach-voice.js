@@ -113,6 +113,16 @@ globalThis.CoachVoice=(()=>{
         }
         if(!event || event.token!==token || !event.complete)return;
         observed=true;
+        // Only a completed return for this recording may retire a live
+        // correction. A quiet frame alone tells us nothing about the rep.
+        if(event.issue==null){
+          if(issue){
+            if(announced===issue)halt();
+            issue=null;announced=null;
+            sayText(mode.value==='rest'?'组间提醒已开，练完这组再看反馈。':'正在跟随，继续按自己的节奏练。');
+          }
+          return;
+        }
         if(!issues.includes(event.issue) || (name==='俯卧撑')===(event.issue==='hipsFirst'))return;
         issue=event.issue;
         if(mode.value==='live' && announced!==issue && performance.now()-lastCue>=4000){

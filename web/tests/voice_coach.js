@@ -121,3 +121,33 @@ test('a fresh training photo cannot inherit the earlier live correction',()=>{
   next(null);rep();app.end(false);
   next(null);assert.equal(out.at(-1),'squat');
 });
+
+test('only the latest complete live rep can queue a correction for rest or the next set',()=>{
+  for(const mode of ['live','rest']){
+    const {app,open,out,rep,note}=setup();
+    open(mode);
+    const token=app.query().token;
+    // Still inside the opening cooldown. Both modes would otherwise save this cue.
+    app.feedback({token,complete:true,issue:'hipsFirst'},true);
+    rep(null);
+    app.end(false);
+    assert.ok(!out.includes('hipsFirst'));
+    assert.match(note.textContent,/完整分析/);
+    open();assert.equal(out.at(-1),'squat');
+  }
+});
+
+test('a clean return clears the displayed issue and a pending opposite cue is replaced',()=>{
+  const web=setup(true);
+  web.open();web.rep();web.rep(null);
+  assert.doesNotMatch(web.note.textContent,/臀部先抬/);
+  const {open,rep,app,out}=setup();
+  open('rest','a','俯卧撑');
+  rep('hipsHigh');rep('hipsLow');
+  const token=app.query().token;
+  app.feedback({token,complete:false,issue:null},true);
+  app.feedback({token:token-1,complete:true,issue:null},true);
+  app.end(false);
+  assert.equal(out.at(-1),'hipsLow');
+  assert.ok(!out.includes('hipsHigh'));
+});
