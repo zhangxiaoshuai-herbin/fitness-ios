@@ -560,3 +560,44 @@ test('a buffered frame never survives loss, another set, shutdown, or a stale re
     assert.equal(sent.length,1,why);
   }
 });
+
+test('a discarded double requests exactly one new camera frame with no match or cue in between',async()=>{
+  for(const change of ['fresh','off','new','pause','late','repeat','resize','duplicate']){
+    const {coach,advance,worker,record,video,row,layer}=await camera();
+    const {sent,events,change:set}=coach();
+    record();
+    await advance(65);
+    assert.equal(sent[0].canRefresh,false);
+    await advance(70);
+    worker.onmessage({data:{...clear,returning:true}});
+    await advance(28);
+    assert.equal(sent.length,2);
+    assert.equal(sent[1].canRefresh,true);
+    await advance(75);
+    if(change==='duplicate')video.currentTime=sent[1].clock;
+    worker.onmessage({data:{count:2,refresh:true,match:null}});
+    await advance(0);
+    assert.equal(row.dataset.matched,'no');
+    assert.equal(layer.children.length,0);
+    assert.equal(events.at(-1).locked,false);
+    if(change==='duplicate'){
+      assert.equal(sent.length,2);
+      continue;
+    }
+    assert.equal(sent.length,3);
+    assert.ok(sent[2].clock>sent[1].clock && sent[2].clock-sent[0].clock<=.21);
+    assert.equal(sent[2].refresh,true);
+    assert.equal(sent[2].allowRetry,false);
+    if(change==='off')set(null);
+    if(change==='new')set(2);
+    if(change==='pause')video.paused=true;
+    if(change==='resize')video.videoWidth=640;
+    await advance(change==='late'?195:70);
+    worker.onmessage({data:change==='repeat'?{count:2,refresh:true,match:null}:
+      {...clear,coach:{complete:true,token:1}}});
+    await advance(0);
+    assert.equal(sent.length,3);
+    assert.equal(events.at(-1).locked,change==='fresh',change);
+    assert.equal(row.dataset.matched==='yes',change==='fresh',change);
+  }
+});

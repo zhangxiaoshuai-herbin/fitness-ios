@@ -94,6 +94,44 @@ function verifySquat(image,data,people,poses,pixels,mirror,review){
     return {person:people2[0],pose};
   }finally{frame.close();small.width=small.height=0;}
 }
+// An upright double estimate may request a NEW camera frame. Neither
+// estimate can advance the counter, confirm a person or provide a cue.
+function closePair(data,poses,people,w,h){
+  if(!data.canRefresh || !liveCoach.returning() || !canRecheck(data) || prior.run<6 || prior.bent ||
+     poses.length!==2 || prior.w!==w || prior.h!==h ||
+     !OutfitMatcher.reconsider(data.check,people,poses,w/h)?.flip ||
+     people.some(p=>OutfitMatcher.match(data.check,[p])!==0))return false;
+  const [a,b]=poses;
+  const strong=(p,t)=>p && p.visibility>=t && (p.presence??1)>=t;
+  const distance=(p,q)=>Math.hypot((p.x-q.x)*w,(p.y-q.y)*h);
+  const span=Math.min(...poses.map((p,i)=>ReviewTracking.body(p,people[i],w,h)?.span));
+  if(!(span>=24) || !poses.every(p=>ReviewTracking.sameSide(prior.pose,p,w,h,span)))return false;
+  for(const i of [11,12,23,24,25,26,27,28]){
+    const floor=i<=24 ? .8 : .5;
+    if(!strong(a[i],floor) || !strong(b[i],floor) || distance(a[i],b[i])>.085*span)return false;
+    if(i>=27 && (!strong(prior.pose[i],.5) ||
+        Math.max(distance(a[i],prior.pose[i]),distance(b[i],prior.pose[i]))>.09*span))return false;
+  }
+  for(const i of [13,14,15,16]){
+    if(strong(a[i],.6) && strong(b[i],.6) && distance(a[i],b[i])>(i<=14 ? .30 : .17)*span)return false;
+  }
+  // Both estimates must share the same standing leg with the preceding
+  // clean observation. Never grant a retry at the bottom or on a crossing.
+  return [0,1].some(s=>[prior.pose,a,b].every(p=>{
+    const [hip,knee,foot]=[23,25,27].map(i=>p[i+s]);
+    return [hip,knee,foot].every(x=>strong(x,.7)) && hip.y<knee.y && knee.y<foot.y &&
+      (foot.y-hip.y)*h>.86*(distance(hip,knee)+distance(knee,foot)) &&
+      distance(foot,prior.pose[27+s])<.075*span;
+  }));
+}
+function sameReturn(pose,person,pair,w,h){
+  const body=ReviewTracking.body(pose,person,w,h);
+  return body && pair.every(p=>ReviewTracking.sameSide(p,pose,w,h,body.span) &&
+    [27,28].every(i=>p[i].visibility>=.5 && pose[i].visibility>=.5 &&
+      (pose[i].presence??1)>=.5 &&
+      Math.hypot((p[i].x-pose[i].x)*w,(p[i].y-pose[i].y)*h)<.09*body.span));
+}
+const legPose=p=>p.map((v,i)=>[11,12,23,24,25,26,27,28].includes(i)?v:null);
 function openingMatch(image,cue){
   // Independent checks against the original outfit. Refuse an extra
   // skeleton even when one candidate looks much closer.
@@ -133,13 +171,28 @@ self.onmessage = async ({data,ports}) => {
       prior.kind===data.coach.kind && data.clock>prior.at && data.clock-prior.at<=.21;
     // Decide before looking at this frame. Never change orientations
     // to look for a more convenient person after seeing multiple people.
-    const reflected=connected && data.allowRetry && prior.bent && typeof surface.transferToImageBitmap==='function';
+    const reflected=connected && !prior.pending && data.allowRetry && prior.bent && typeof surface.transferToImageBitmap==='function';
     const landmarks=reflected ? reflectedView(image).poses.map(ReviewTracking.unflip) : detector.detect(image).landmarks;
     context.drawImage(image,0,0);
     const pixels=context.getImageData(0,0,image.width,image.height);
     let people=OutfitMatcher.people(pixels,landmarks);
     if(data.check){
       let match=OutfitMatcher.match(data.check,people),points=landmarks;
+      const pending=prior?.pending;
+      if(pending || data.refresh){
+        // The 210 ms bound runs from the previous clean sample, not
+        // the discarded frame. No mirror, second retry or synthetic hold.
+        if(!pending || !data.refresh || !connected || !(data.clock>pending.at) ||
+           image.width!==prior.w || image.height!==prior.h ||
+           landmarks.length!==1 || match!==0 ||
+           !sameReturn(landmarks[0],people[0],pending.pair,image.width,image.height)){
+          prior=null;liveCoach.reset();
+          self.postMessage({match:null,count:landmarks.length,coach:null});return;
+        }
+      }else if(match==null && closePair(data,landmarks,people,image.width,image.height)){
+        prior.pending={at:data.clock,pair:landmarks.map(legPose)};
+        self.postMessage({match:null,count:2,refresh:true,coach:null});return;
+      }
       let secondary;
       const mirror=()=>secondary??=reflectedView(image,true);
       const review={solo:false};
@@ -166,11 +219,11 @@ self.onmessage = async ({data,ports}) => {
           checkedAt:verified ? (prior.run>=3 ? data.clock : null)
             : connected && prior.run===0 ? prior.checkedAt : null,
           bent:data.coach.kind==='squat' && ReviewTracking.facingLeft(points[0],image.width,image.height),
-          pose:{27:points[0][27],28:points[0][28]},
-          at:data.clock,token:data.coach.token,run:verified?0:connected?prior.run+1:1};
+          pose:legPose(points[0]),w:image.width,h:image.height,
+          at:data.clock,token:data.coach.token,run:verified || pending?0:connected?prior.run+1:1};
         coach=liveCoach.observe(data.coach,data.clock,points[0],image.width,image.height);
       }else {prior=null;liveCoach.reset();}
-      self.postMessage({match: match==null ? null : people[match].box, count:people.length, retry,coach});
+      self.postMessage({match: match==null ? null : people[match].box, count:people.length, retry,coach,returning:liveCoach.returning()});
     } else {
       prior=null;liveCoach.reset();
       // Show numbered candidates on the frozen frame. No face coordinates

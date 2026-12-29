@@ -53,11 +53,16 @@ async () => {
         for(let phase=0;phase<3;phase++){
           const token=start*10000+end*10+phase;
           const result={lost:null,completed:[]};
-          for(let i=start+phase;i<end;i+=3){
-            const row=await infer({check:window.cue,allowRetry:true,clock:i/24,
+          let refresh=false;
+          for(let i=start+phase;i<end;){
+            const row=await infer({check:window.cue,allowRetry:!refresh,canRefresh:!refresh,refresh,clock:i/24,
               coach:{token,kind:'squat'}},await frame(i));
-            if(!row.match || row.count!==1)result.lost??=i;
+            if(row.refresh){
+              if(refresh || row.match || row.count!==2 || row.coach)throw new Error('unsafe refresh');
+            }else if(!row.match || row.count!==1)result.lost??=i;
             if(row.coach)result.completed.push([i,row.coach.issue]);
+            refresh=!!row.refresh;
+            i+=refresh?2:3;
           }
           phases.push(result);
         }

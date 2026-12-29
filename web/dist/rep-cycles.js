@@ -285,9 +285,10 @@ globalThis.RepCycles = (() => {
   // Short-lived live analysis. Discard an interrupted cycle entirely.
   // The saved report always runs its own independent full-video analysis.
   function live(){
-    let track,token,kind,start,last;
-    function reset(){track=null;last=null;}
+    let track,token,kind,start,last,returning=false;
+    function reset(){track=null;last=null;returning=false;}
     function observe(options,time,points,w,h){
+      returning=false;
       if(!options || !Number.isInteger(options.token) || !['pushup','squat'].includes(options.kind) ||
           !points || !Number.isFinite(time) || time<0){reset();return null;}
       if(!track || options.token!==token || options.kind!==kind || time<=last || time-last>.21 || time-start>12){
@@ -297,6 +298,9 @@ globalThis.RepCycles = (() => {
       if(!track.add(time,points,w,h)){reset();return null;}
       const result=track.finish(true);
       if(!result.cycles.length){
+        // Camera scheduling only. The hint cannot create a repetition.
+        returning=kind==='squat' && result.pendingBottom!=null &&
+          [0,1].some(side=>sample(kind,time,points,w,h,side)?.angle>=118);
         // A long setup must not put the timeout in the middle of a rep.
         // Keep the hard 12 s limit if we cannot confirm a fresh start.
         if(time-start>=5 && track.restartAtTop())start=time;
@@ -308,7 +312,7 @@ globalThis.RepCycles = (() => {
       else reset();
       return {token,complete:true,issue:cycle.issue||null};
     }
-    return {observe,reset};
+    return {observe,reset,returning:()=>returning};
   }
   return {create,live};
 })();

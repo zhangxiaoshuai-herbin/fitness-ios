@@ -312,7 +312,7 @@ const TrainingPhoto = (() => {
       next(0);
       return true;
     }
-    function highlight(match,count,uncertain,stamp,clock){
+    function highlight(match,count,uncertain,stamp,clock,returning){
       clearTimeout(expiry);
       const wasGreen=row.dataset.matched==='yes', now=performance.now();
       const recent=stamp>lastSample && stamp-lastSample<=370 && now-stamp<175;
@@ -387,10 +387,10 @@ const TrainingPhoto = (() => {
       // Keep a slow inference from adding another full pause before the
       // next preview. Only one worker request may be in flight.
       const coaching=recording && window.CoachVoice?.query();
-      const gap=coaching?Math.max(12,128-(now-stamp)):Math.min(205,Math.max(65,315-(now-stamp)));
+      const gap=coaching?Math.max(12,(returning ? 98 : 128)-(now-stamp)):Math.min(205,Math.max(65,315-(now-stamp)));
       next(approval?16:defer?48:opening?65:gap);
     }
-    async function sample(freeze,buffered=null){
+    async function sample(freeze,buffered=null,refresh=null){
       if(!alive()){reset('画面中断，请重新拍照。');return;}
       if(requesting || reviewing || !worker)return;
       if(approval && (!sameCamera(approval,approval.clock) || performance.now()-approval.since>1050)){
@@ -427,8 +427,24 @@ const TrainingPhoto = (() => {
           if(freeze) choose(data.options);
           else {
             const age=performance.now()-stamp;
+            if(data.refresh && canRefresh && sameSet(coach) && age<160 &&
+               row.dataset.matched==='yes' && !confirmAgain && !retry && !video.paused &&
+               video.readyState>=2 && video.currentTime>clock &&
+               video.videoWidth===frameData.w && video.videoHeight===frameData.h){
+              discardSpare();
+              layer.replaceChildren();row.dataset.matched='no';
+              window.CoachVoice?.feedback(null,false);
+              status('正在核对位置，录像继续。');
+              sample(false,null,coach);
+              return;
+            }
+            if(refresh && (!sameSet(refresh) || age>=175 || confirmAgain || data.count!==1 ||
+                video.paused || video.readyState<2 || video.currentTime<clock ||
+                video.videoWidth!==frameData.w || video.videoHeight!==frameData.h)){
+              expireBox();next(65);return;
+            }
             if(age>=900 && refreshApproval(data,stamp,clock))return;
-            highlight(age<900?data.match:null,data.count,data.retry,stamp,clock);
+            highlight(age<900?data.match:null,data.count,data.retry,stamp,clock,data.returning);
             const locked=age<370 && data.count===1 && row.dataset.matched==='yes' && !retry && !confirmAgain;
             if(recording)window.CoachVoice?.feedback(data.coach,locked);
             // Trust the pending frame only after confirming its predecessor.
@@ -445,9 +461,11 @@ const TrainingPhoto = (() => {
           }
         };
         const allowRetry=!freeze && row.dataset.matched==='yes' && !confirmAgain && lastCount===1 && stamp-lastSample<=370;
-        const coach=recording && !freeze && !confirmAgain && !retry && row.dataset.matched==='yes' ?
-          window.CoachVoice?.query() : null;
-        worker.postMessage({image,check:freeze?null:cue,allowRetry,coach,clock},[image]);
+        const coach=refresh || (recording && !freeze && !confirmAgain && !retry && row.dataset.matched==='yes' ?
+          window.CoachVoice?.query() : null);
+        const canRefresh=!!(allowRetry && coach?.kind==='squat' && !opening &&
+          (!checking || stamp>checking.start+1000));
+        worker.postMessage({image,check:freeze?null:cue,allowRetry,coach,clock,canRefresh,refresh:!!refresh},[image]);
         if(coach && allowRetry)reserve(coach,frameData);
       }catch{if(token===generation)fail();}
     }

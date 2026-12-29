@@ -312,6 +312,7 @@ test('squat cue follows a full return, not the first sign of a hip rise',()=>{
     const p=pose('squat',a);
     if(i===5||i===6)for(const k of [11,12]){p[k].y+=17/406;p[k].x-=36/720;}
     const result=coach.observe({token:6,kind:'squat'},i/8,p,720,406);
+    assert.equal(coach.returning(),i===6 || i===7);
     if(result)events.push([i,result]);
   });
   assert.deepEqual(events,[[8,{token:6,complete:true,issue:'hipsFirst'}]]);
