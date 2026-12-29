@@ -1324,9 +1324,34 @@ final class TrainingFlowTests: XCTestCase {
                 XCTAssertEqual(count.label, "所选片段识别到 3 次完整往返")
                 let confirmSet = app.buttons["clip.draftSave"]
                 XCTAssertTrue(confirmSet.waitForExistence(timeout: 15))
-                XCTAssertEqual(confirmSet.label, "确认 3 次，保存这组")
-                XCTAssertFalse(app.staticTexts["clip.draftRecorded"].exists)
+                let recorded = app.staticTexts["clip.draftRecorded"]
+                XCTAssertFalse(recorded.exists)
                 attachPreview("停止即分析第" + String(round) + "组", in: app)
+                if round == 1 {
+                    XCTAssertEqual(confirmSet.label, "确认 3 次，保存这组")
+                    let edit = app.buttons["clip.draftEdit"]
+                    waitForVisibleAction(edit)
+                    edit.tap()
+                    let weight = app.textFields["clip.draftWeight"]
+                    waitForVisibleAction(weight)
+                    XCTAssertEqual(app.textFields["实际完成次数"].value as? String, "3")
+                    weight.tap()
+                    weight.typeText("40")
+                    let apply = app.buttons["clip.draftSaveEdited"]
+                    waitForVisibleAction(apply)
+                    apply.tap()
+                } else {
+                    XCTAssertEqual(confirmSet.label, "沿用上组 40 kg，记 3 次")
+                    waitForVisibleAction(confirmSet)
+                    confirmSet.tap()
+                }
+                guard recorded.waitForExistence(timeout: 20) else {
+                    attachPreview("未能保存第" + String(round) + "组", in: app)
+                    XCTFail("没有看到本组已记入训练")
+                    return
+                }
+                XCTAssertTrue(recorded.label.contains("3 次 · 40 kg"), recorded.label)
+                XCTAssertFalse(confirmSet.exists)
                 if round == 1 {
                     let next = app.buttons["capture.next"]
                     waitForVisibleAction(next)
@@ -1338,6 +1363,28 @@ final class TrainingFlowTests: XCTestCase {
                     save.tap()
                 }
             }
+            let done = app.buttons["capture.done"]
+            waitForVisibleAction(done)
+            done.tap()
+            let finish = app.navigationBars.buttons["workout.finish"]
+            waitForVisibleAction(finish)
+            finish.tap()
+            let summary = app.staticTexts["report.videoSummary"]
+            XCTAssertTrue(summary.waitForExistence(timeout: 25))
+            XCTAssertEqual(summary.label, "2 段已有结果")
+            app.terminate()
+            app.launch()
+            let history = app.buttons["today.sessionReport"]
+            waitForVisibleAction(history, timeout: 55)
+            XCTAssertFalse(app.buttons["workout.resume"].exists)
+            history.tap()
+            XCTAssertTrue(summary.waitForExistence(timeout: 25))
+            XCTAssertEqual(summary.label, "2 段已有结果")
+            let savedSets = app.staticTexts.matching(NSPredicate(format: "label == %@", "3 次 · 40 kg"))
+            for _ in 0..<5 where savedSets.count < 2 { app.swipeUp() }
+            XCTAssertEqual(savedSets.count, 2)
+            XCTAssertEqual(app.buttons.matching(identifier: "report.correctSet").count, 2)
+            attachPreview("重开后两组重量", in: app)
             return
         }
         XCTAssertTrue(matched.waitForExistence(timeout: 20))

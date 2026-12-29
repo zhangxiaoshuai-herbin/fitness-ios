@@ -446,6 +446,83 @@ final class WorkoutVideoReportTests: XCTestCase {
     }
 
     @MainActor
+    func testConsecutivePhoneSetsRequireTheDisplayedWeightAndSurviveFinishing() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let state = folder.appending(path: "state.json")
+        let store = FitnessStore(stateURL: state)
+        let draft = try XCTUnwrap(store.openWorkout(TrainingSession(name: "腿日"), withinPlan: false))
+        @MainActor func capture() throws -> FitnessStore.DraftVideoSet {
+            let file = folder.appending(path: UUID().uuidString + ".mov")
+            try Data([1]).write(to: file)
+            XCTAssertTrue(store.saveClip(file: file, station: GymStation.rack.rawValue, workoutID: draft.id))
+            let id = try XCTUnwrap(store.clips.first?.id)
+            XCTAssertTrue(store.saveReview(twoRepetitions(), for: id))
+            return try XCTUnwrap(store.draftVideoSet(for: XCTUnwrap(store.videoReportItem(for: id))))
+        }
+        let first = try capture()
+        XCTAssertTrue(store.saveDraftVideoSet(first, count: 3, kilograms: 42.5))
+        let second = try capture()
+        XCTAssertNil(store.previousVideoWeight(for: second, after: nil))
+        XCTAssertNil(store.previousVideoWeight(for: second, after: UUID()))
+        XCTAssertEqual(store.previousVideoWeight(for: second, after: first.clip.id), 42.5)
+        XCTAssertFalse(store.confirmDraftVideoSet(second, after: first.clip.id, displayedWeight: nil))
+        XCTAssertFalse(store.confirmDraftVideoSet(second, after: first.clip.id, displayedWeight: 41))
+        XCTAssertEqual(store.data.workoutDraft?.sets.count, 1)
+        XCTAssertNil(store.clips.first?.confirmedRepetitions)
+        let old = try XCTUnwrap(store.data.workoutDraft?.sets.first)
+        XCTAssertTrue(store.correctSet(old, in: draft.id, amount: 3, kilograms: 45, duringWorkout: true))
+        XCTAssertFalse(store.confirmDraftVideoSet(second, after: first.clip.id, displayedWeight: 42.5))
+        let changed = try XCTUnwrap(store.draftVideoSet(for: XCTUnwrap(store.videoReportItem(for: second.clip.id))))
+        XCTAssertEqual(store.previousVideoWeight(for: changed, after: first.clip.id), 45)
+        XCTAssertTrue(store.confirmDraftVideoSet(changed, after: first.clip.id, displayedWeight: 45))
+        XCTAssertFalse(store.confirmDraftVideoSet(changed, after: first.clip.id, displayedWeight: 45))
+        let resumed = FitnessStore(stateURL: state)
+        XCTAssertEqual(resumed.data.workoutDraft?.sets.count, 2)
+        let log = try XCTUnwrap(resumed.finishWorkout(draft.id))
+        let history = FitnessStore(stateURL: state)
+        let result = try XCTUnwrap(history.data.logs.first { $0.id == log.id })
+        XCTAssertEqual(result.sets.map(\.reps), [3, 2])
+        XCTAssertEqual(result.sets.compactMap(\.kilograms), [45, 45])
+        XCTAssertEqual(result.sets.compactMap(\.videoClipID), [first.clip.id, second.clip.id])
+        XCTAssertNil(history.previousVideoWeight(for: changed, after: first.clip.id))
+        XCTAssertFalse(history.confirmDraftVideoSet(changed, after: first.clip.id, displayedWeight: 45))
+    }
+
+    @MainActor
+    func testRepeatWeightCannotSkipAnInterveningSetOrCarryAcrossMovements() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = FitnessStore(stateURL: folder.appending(path: "state.json"))
+        let draft = try XCTUnwrap(store.openWorkout(TrainingSession(name: "全身力量"), withinPlan: false))
+        @MainActor func capture(_ station: GymStation) throws -> FitnessStore.DraftVideoSet {
+            let file = folder.appending(path: UUID().uuidString + ".mov")
+            try Data([1]).write(to: file)
+            XCTAssertTrue(store.saveClip(file: file, station: station.rawValue, workoutID: draft.id))
+            let id = try XCTUnwrap(store.clips.first?.id)
+            XCTAssertTrue(store.saveReview(twoRepetitions(), for: id))
+            return try XCTUnwrap(store.draftVideoSet(for: XCTUnwrap(store.videoReportItem(for: id))))
+        }
+        let first = try capture(.rack)
+        XCTAssertTrue(store.saveDraftVideoSet(first, count: 2, kilograms: 55))
+        let bench = try capture(.bench)
+        XCTAssertNil(store.previousVideoWeight(for: bench, after: first.clip.id))
+        let next = try capture(.rack)
+        XCTAssertNil(store.previousVideoWeight(for: next, after: first.clip.id))
+        XCTAssertTrue(store.confirmDraftVideoSet(next, after: bench.clip.id, displayedWeight: nil))
+        let bare = try capture(.rack)
+        XCTAssertNil(store.previousVideoWeight(for: bare, after: next.clip.id))
+        XCTAssertTrue(store.saveDraftVideoSet(bare, count: 2, kilograms: 22.5))
+        let last = try capture(.rack)
+        XCTAssertEqual(store.previousVideoWeight(for: last, after: bare.clip.id), 22.5)
+        XCTAssertTrue(store.addSet(SetRecord(exercise: "俯卧撑", reps: 5, kilograms: nil), to: draft.id, exerciseIndex: 0))
+        XCTAssertNil(store.previousVideoWeight(for: last, after: bare.clip.id))
+        XCTAssertFalse(store.confirmDraftVideoSet(last, after: bare.clip.id, displayedWeight: 22.5))
+        XCTAssertTrue(store.saveDraftVideoSet(last, count: 4, kilograms: nil))
+        XCTAssertNil(store.data.workoutDraft?.sets.last?.kilograms)
+    }
+
+    @MainActor
     func testOnlyVerifiedOpeningCanSkipLeadInAndManualSetInvalidatesOffer() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

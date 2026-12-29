@@ -121,6 +121,9 @@ jobs:
             scope=(
               -only-testing:FitnessUITests/TrainingFlowTests/testBodyweightSquatKeepsItsNameAndNeverOpensBarbellAnalysis
               -only-testing:FitnessTests/ClipAnalysisJobTests/testUnavailablePoseModelKeepsMovieAndSelectionWithoutCounting
+              -only-testing:FitnessTests/WorkoutVideoReportTests/testConsecutivePhoneSetsRequireTheDisplayedWeightAndSurviveFinishing
+              -only-testing:FitnessTests/WorkoutVideoReportTests/testRepeatWeightCannotSkipAnInterveningSetOrCarryAcrossMovements
+              -only-testing:FitnessTests/WorkoutVideoReportTests/testDraftSetSavesEditedValuesTogetherAndDoesNotDuplicateAfterReopening
               -only-testing:FitnessTests/OutlineFitTests
               -only-testing:FitnessTests/CapturePlanTests
               -only-testing:FitnessTests/CameraLifecycleTests

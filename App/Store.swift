@@ -909,6 +909,31 @@ final class FitnessStore: ObservableObject {
         return DraftVideoSet(clip: clip, context: context, suggestion: canSuggest ? review.completions.count : nil)
     }
 
+    // A visible suggestion for consecutive sets, never a default for a
+    // review from the library, a later workout, or an unrelated live set.
+    func previousVideoWeight(for offer: DraftVideoSet, after id: UUID?) -> Double? {
+        let current = offer.clip
+        guard let id, offer.suggestion != nil, current.source == .phone,
+              let station = GymStation(rawValue: current.station), station == .rack || station == .bench || station == .cable,
+              let draft = data.workoutDraft, draft.id == current.workoutID,
+              let last = draft.sets.last, last.videoClipID == id, offer.context.records.last == last,
+              let kg = last.kilograms, kg > 0, kg <= 1000, (kg * 100).rounded() / 100 == kg,
+              clips.first == current, let prior = clips.dropFirst().first,
+              prior.id == id, prior.id != current.id, prior.date <= current.date,
+              prior.source == .phone, prior.station == current.station,
+              prior.workoutID == draft.id, prior.confirmedRepetitions == last.reps,
+              prior.pendingAnalysis == nil, prior.analysisFailure == nil,
+              draft.sets.filter({ $0.videoClipID == id }).count == 1,
+              clips.filter({ $0.id == id }).count == 1 else { return nil }
+        return kg
+    }
+
+    func confirmDraftVideoSet(_ offer: DraftVideoSet, after id: UUID?, displayedWeight: Double?) -> Bool {
+        guard let count = offer.suggestion,
+              previousVideoWeight(for: offer, after: id) == displayedWeight else { return false }
+        return saveDraftVideoSet(offer, count: count, kilograms: displayedWeight)
+    }
+
     func saveDraftVideoSet(_ offer: DraftVideoSet, count: Int, kilograms: Double? = nil) -> Bool {
         let snapshot = offer.clip
         guard (1...999).contains(count), kilograms.map({ (0...1000).contains($0) }) ?? true,

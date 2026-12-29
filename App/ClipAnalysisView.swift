@@ -4,6 +4,7 @@ import SwiftUI
 struct ClipAnalysisView: View {
     @EnvironmentObject private var store: FitnessStore
     let clip: TrainingClip
+    var precedingClipID: UUID? = nil
     @State private var selectionDraft: ClipSelectionDraft?
     private var analyzing: Bool { store.analyzingClip == clip.id }
     private var queuePosition: Int? { store.queuedAnalysisPosition(for: clip.id) }
@@ -72,7 +73,7 @@ struct ClipAnalysisView: View {
                         draftActions(draftSet)
                     } else if let confirmed, let linked = store.videoSetContext(for: current.id)?.linked,
                               confirmed == linked.reps, current.workoutID == store.data.workoutDraft?.id {
-                        Label("已记入本次训练 · " + String(confirmed) + " 次", systemImage: "checkmark.circle.fill")
+                        Label("已记入本次训练 · " + recordLabel(linked), systemImage: "checkmark.circle.fill")
                             .foregroundStyle(Ink.accent).accessibilityIdentifier("clip.draftRecorded")
                     }
                     let coaching = RepCoaching(item: item)
@@ -211,7 +212,10 @@ struct ClipAnalysisView: View {
         .sheet(item: $checking) { snapshot in
             ClipCountEditor(clip: snapshot,
                             suggestion: current == snapshot ? (draftSet == nil ? item.editorSuggestion : draftSet?.suggestion) : nil,
-                            draftSet: current == snapshot ? draftSet : nil)
+                            draftSet: current == snapshot ? draftSet : nil,
+                            previousWeight: current == snapshot ? draftSet.flatMap {
+                                store.previousVideoWeight(for: $0, after: precedingClipID)
+                            } : nil)
         }
         .sheet(item: $pendingSet) { request in
             NavigationStack { VideoSetEditor(context: request.context, count: request.count) }
@@ -219,15 +223,19 @@ struct ClipAnalysisView: View {
     }
 
     @ViewBuilder private func draftActions(_ offer: FitnessStore.DraftVideoSet) -> some View {
+        let previous = store.previousVideoWeight(for: offer, after: precedingClipID)
         if let count = offer.suggestion {
-            Button("确认 \(count) 次，保存这组") {
-                failedDraftSave = !store.saveDraftVideoSet(offer, count: count)
+            let title = previous.map {
+                "沿用上组 \($0.formatted(.number.grouping(.never))) kg，记 \(count) 次"
+            } ?? "确认 \(count) 次，保存这组"
+            Button(title) {
+                failedDraftSave = !store.confirmDraftVideoSet(offer, after: precedingClipID, displayedWeight: previous)
             }
             .buttonStyle(ActionButton())
-            .accessibilityHint(offer.context.exercise + "，保存到本次训练，重量留空")
+            .accessibilityHint(offer.context.exercise + (previous == nil ? "，保存到本次训练，重量留空" : "，按上组重量保存到本次训练"))
             .accessibilityIdentifier("clip.draftSave")
         }
-        Button(offer.suggestion == nil ? "手动核对本段次数" : "改次数或填重量") {
+        Button(offer.suggestion == nil ? "手动核对本段次数" : (previous == nil ? "改次数或填重量" : "改次数或重量")) {
             checking = offer.clip
         }
         .frame(minHeight: 44).accessibilityIdentifier("clip.draftEdit")
@@ -282,8 +290,11 @@ struct ClipCountEditor: View {
     @State private var issue: String?
 
     init(clip: TrainingClip, suggestion: Int?, number: Int? = nil, showsPlayback: Bool = false,
-         draftSet: FitnessStore.DraftVideoSet? = nil) {
+         draftSet: FitnessStore.DraftVideoSet? = nil, previousWeight: Double? = nil) {
         _draftSet = State(initialValue: draftSet)
+        _weight = State(initialValue: previousWeight.map {
+            $0.formatted(.number.locale(Locale(identifier: "en_US")).grouping(.never))
+        } ?? "")
         self.showsPlayback = showsPlayback || number != nil
         self.clip = clip
         self.number = number

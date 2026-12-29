@@ -27,6 +27,8 @@ struct PhoneCaptureView: View {
     }
     @State private var nextSet: PhoneCamera.Reference?
     @State private var receipt: CaptureReceipt?
+    // Exists only while continuing from the preceding phone result.
+    @State private var precedingClipID: UUID?
     @State private var recordingPhotoID: UUID?
     @State private var requestedPhotoID: UUID?
 
@@ -63,15 +65,15 @@ struct PhoneCaptureView: View {
     var body: some View {
         content
             .onDisappear {
-                if receipt?.reviewing != true { nextSet = nil }
+                if receipt?.reviewing != true { nextSet = nil; precedingClipID = nil }
                 voice.disable()
                 camera.muteCoach()
             }
             .onChange(of: phase) { _, next in
-                if next != .active { nextSet = nil; voice.disable(); recordingPhotoID = nil; requestedPhotoID = nil }
+                if next != .active { nextSet = nil; precedingClipID = nil; voice.disable(); recordingPhotoID = nil; requestedPhotoID = nil }
             }
-            .onChange(of: workoutID) { _, _ in nextSet = nil; camera.select(preset, scan: scanning) }
-            .onChange(of: trainingPhoto?.id) { _, _ in voice.disable() }
+            .onChange(of: workoutID) { _, _ in nextSet = nil; precedingClipID = nil; camera.select(preset, scan: scanning) }
+            .onChange(of: trainingPhoto?.id) { _, _ in precedingClipID = nil; voice.disable() }
             .onChange(of: voice.recordingID) { old, new in
                 if old != nil && new == nil { camera.muteCoach() }
             }
@@ -82,8 +84,11 @@ struct PhoneCaptureView: View {
 
     @ViewBuilder private var content: some View {
         if let receipt, receipt.reviewing, let clip = receipt.recording(in: store.clips) {
-            SavedCaptureView(clip: clip, next: { self.receipt?.continueCapturing() }, done: done,
-                             preview: receipt.preview, directPhotoID: receipt.directPhotoID)
+            SavedCaptureView(clip: clip, next: {
+                precedingClipID = clip.confirmedRepetitions == nil ? nil : clip.id
+                self.receipt?.continueCapturing()
+            }, done: done, preview: receipt.preview, directPhotoID: receipt.directPhotoID,
+               precedingClipID: precedingClipID)
                 .id(clip.id)
         } else {
             capture
@@ -151,6 +156,7 @@ struct PhoneCaptureView: View {
         }
         .onChange(of: exercise) { _, _ in
             nextSet = nil
+            precedingClipID = nil
             bodyOnly = false
             voice.disable()
             camera.select(preset, scan: plan.scansForEquipment(exercise))

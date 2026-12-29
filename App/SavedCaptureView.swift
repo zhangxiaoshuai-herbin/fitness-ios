@@ -56,6 +56,7 @@ struct SavedCaptureView: View {
     let done: () -> Void
     var preview: ClipPreviewReader? = nil
     var directPhotoID: UUID? = nil
+    var precedingClipID: UUID? = nil
     @Environment(\.scenePhase) private var phase
     @State private var declined = false
     @State private var direct = false
@@ -153,7 +154,7 @@ struct SavedCaptureView: View {
     var body: some View {
         Group {
             if direct {
-                ClipAnalysisView(clip: clip)
+                ClipAnalysisView(clip: clip, precedingClipID: precedingClipID)
             } else {
                 saved
             }
