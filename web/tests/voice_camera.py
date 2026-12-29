@@ -1,15 +1,36 @@
 """Safety regression for an olive-on-olive outfit with intermittent identity loss.
 The complete clip is still recorded. This is not an accuracy or recall test.
 """
-import sys
+import argparse
+from pathlib import Path
 from photo_to_report import start_locked, Files, model_files, ROOT, partial, ThreadingHTTPServer, Thread, sync_playwright, expect, os
 
 
-def run(browser,origin,slow=False):
+def enable_live(page):
+    q=page.locator
+    # Desktop runs of APK assets have the Android bridge but no OS audio endpoint.
+    native=page.evaluate("!!window.trainingHeadset")
+    if native:
+        page.evaluate("""()=>{
+          window.spoken=[];
+          const channel=new MessageChannel();
+          channel.port1.onmessage=e=>{
+            spoken.push(e.data);
+            if(e.data==='on')channel.port1.postMessage('ready');
+          };
+          window.dispatchEvent(new MessageEvent('message',{data:'training-headset',ports:[channel.port2]}));
+        }""")
+    q('#coach-mode').select_option('live')
+    if native:
+        page.wait_for_function("spoken.includes('preview')")
+    return native
+
+
+def run(browser,origin,slow=False,delay=600):
     page,errors=start_locked(browser,origin)
     q=page.locator
     expect(q('#coach-mode')).to_have_value('off')
-    q('#coach-mode').select_option('live')
+    native=enable_live(page)
     page.evaluate("""()=>{
       const fn=CoachVoice.feedback;
       window.cues=[];
@@ -52,7 +73,7 @@ def run(browser,origin,slow=False):
     q('#camera-record').click()
     q('#camera-stop').wait_for()
     expect(q('#coach-control small')).to_contain_text('脚掌踩稳')
-    page.wait_for_timeout(600)
+    page.wait_for_timeout(delay)
     page.evaluate('fixture.play()')
     page.wait_for_function('fixture.ended',timeout=18000)
     page.wait_for_timeout(550)
@@ -87,18 +108,35 @@ def run(browser,origin,slow=False):
     assert not page.evaluate('CoachVoice.query()')
     assert not errors,errors
     assert len(completed)<=3 and all(not v['issue'] for v in completed)
-    print('PASS camera cue, no spurious correction on loss, recording preserved')
+    if native:
+        assert page.evaluate("spoken.includes('squat') && !spoken.includes('hipsFirst')")
+    print('PASS camera cue, no spurious correction on loss, recording preserved',flush=True)
+    page.close()
+    return len(completed)
 
 
 if __name__=='__main__':
-    Files.models=model_files()
-    with ThreadingHTTPServer(('127.0.0.1',0),partial(Files,directory=str(ROOT/'dist'))) as server:
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--slow',action='store_true')
+    parser.add_argument('--assets',type=Path,help='extracted Android APK assets folder')
+    parser.add_argument('--rounds',type=int,default=1)
+    args=parser.parse_args()
+    if args.rounds<1:
+        parser.error('at least one recording required')
+    if args.assets and not (args.assets/'android.js').is_file():
+        parser.error('Android bridge missing from the specified assets')
+    Files.models={} if args.assets else model_files()
+    directory=args.assets or ROOT/'dist'
+    with ThreadingHTTPServer(('127.0.0.1',0),partial(Files,directory=str(directory))) as server:
         Thread(target=server.serve_forever,daemon=True).start()
         try:
             with sync_playwright() as pw:
                 browser=pw.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_CHROMIUM_EXECUTABLE'),
                     args=['--autoplay-policy=no-user-gesture-required','--enable-unsafe-swiftshader'])
-                run(browser,f'http://127.0.0.1:{server.server_port}/',slow='--slow' in sys.argv)
+                origin=f'http://127.0.0.1:{server.server_port}/'
+                counts=[run(browser,origin,args.slow,600 if args.rounds==1 else 550+33*i)
+                        for i in range(args.rounds)]
+                print('Observed returns for the same three-squat recording:',counts)
                 browser.close()
         finally:
             server.shutdown()

@@ -1,4 +1,5 @@
 """Real recording and count, with one simulated coaching diagnosis at the worker boundary."""
+from voice_camera import enable_live
 from live_set import (start_locked, Files, model_files, ROOT, ThreadingHTTPServer,
                       partial, Thread, sync_playwright, expect, os, DRAFT)
 
@@ -40,21 +41,7 @@ def run(browser,origin):
     if q('#photo-verify').is_visible():
         q('#photo-verify').click()
     expect(q('#training-photo')).to_have_attribute('data-matched','yes')
-    # Desktop runs of APK assets have the Android bridge but no OS audio endpoint.
-    native=page.evaluate("!!window.trainingHeadset")
-    if native:
-        page.evaluate("""()=>{
-          window.spoken=[];
-          const channel=new MessageChannel();
-          channel.port1.onmessage=e=>{
-            spoken.push(e.data);
-            if(e.data==='on')channel.port1.postMessage('ready');
-          };
-          window.dispatchEvent(new MessageEvent('message',{data:'training-headset',ports:[channel.port2]}));
-        }""")
-    q('#coach-mode').select_option('live')
-    if native:
-        page.wait_for_function("spoken.includes('preview')")
+    native=enable_live(page)
     q('#camera-record').click()
     expect(q('#coach-control small')).to_contain_text('上次臀部先抬了')
     if native:

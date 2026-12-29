@@ -30,9 +30,9 @@
 
 # 接手时已有的产品和缺口
 
-[打开网页试用](https://fitness-calendar-training.zhw445611.chatgpt.site/)　[查看 GitHub 仓库](https://github.com/zhangxiaoshuai-herbin/fitness-ios)　[查看本轮安卓测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52513559658)
+[打开网页试用](https://fitness-calendar-training.zhw445611.chatgpt.site/)　[查看 GitHub 仓库](https://github.com/zhangxiaoshuai-herbin/fitness-ios)　[查看本轮安卓测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52516477119)
 
-网页第 102 版已上线，安卓 v120 测试对应提交 1e85794，安装包与 v119 内测版签名一致。已有 v92 或 v93 的用户请保留旧应用，按[内测说明](android/TRIAL.md)另装新版。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
+网页第 103 版已上线，安卓 v121 测试对应提交 a5dd36c，安装包与 v120 内测版签名一致。已有 v92 或 v93 的用户请保留旧应用，按[内测说明](android/TRIAL.md)另装新版。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
 
 ### iPhone · 自由拍摄和机位复用
 
@@ -87,6 +87,20 @@
 - [原生录像检查](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52238063763)通过 17 项。Mac 上用 Vision 读取公开深蹲样片，先从另一时刻的画面提取衣着线索。首次测试在开头没有读到完整的衣着颜色。修正后通过连续核对，得到 3 次完整回位，双人并排样片不直接选人。不是健身房身份识别率测试。
 - [iPhone 训练照](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52238143768)通过 31 项单元测试、3 项界面测试。覆盖两组直接分析、换位要求手选、仅保存不自动入队和解除锁定。模拟器用固定姿态驱动开头的匹配，检查是否进入分析界面。另在修改连续核对前的 `d11db81` 上通过[连拍检查](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52236388867)，32 项单元测试、4 项界面测试。界面测试时长不代表推理速度。
 - [iPhone 免签归档](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52238087337)和包内检查通过，尚无真机签名和 TestFlight 分发。仍需在真实器械、移动三脚架和旁人穿过时复测。
+
+### 安卓 v121 和网页第 103 版 · 深蹲实时跟随
+
+本轮改动只影响安卓和网页的实时提醒。训练照、录像开头选人和整段分析各自独立。相机必须已经连续跟随同一位训练者，看到一次有充分依据的下蹲和起身，才会尝试快速复核。起身阶段的目标采样间隔从 128 毫秒缩短到 98 毫秒，实际间隔受设备速度影响。
+
+两副骨架的躯干和下肢几乎重合、穿着都匹配而且两脚位置连续时，先停提醒，丢弃这张画面。下一帧必须只有一个人，匹配原训练照、位置和脚部轨迹。前后两张清楚画面最多相隔 210 毫秒。中途换训练、横竖屏切换、画面停顿、再次出现两个人或位置不符都不能通过。复核只能继续原来的动作判断，本身不能增加次数。
+
+**已测范围**　同一段公开三次深蹲，改动前用电脑模拟摄像头跑五轮，分别识别 3、3、2、2、2 次。本轮先测网页开发版六轮，每轮三次。再收紧双脚和躯干检查，用最终安卓安装包内页面和模型在桌面浏览器跑五轮，每轮三次。双人并排和交叉样片各三个起点都暂停跟随，未记入回位。耳机端为模拟接口。
+
+**仍会漏计**　单独重复取帧，让旧版和新版处理相同画面，三个不同起点下只看最后一次起身。不同采集轮次曾分别得到旧版 1/3、新版 2/3，旧版 2/3、新版 3/3，两版均为 2/3，以及两版均为 1/3。最后一轮未通过的两次，前后清楚画面分别相隔 233 和 232 毫秒，超出 210 毫秒上限。该测试保持固定取帧间隔，单独核对快速复核逻辑，不含相机主动加快采样的效果。结果不能外推到真实人群。
+
+**复测方法**　已配置本地姿态模型时，在仓库根目录运行 `python web/tests/voice_camera.py --rounds 5`。加 `--assets` 和安卓安装包解压后的 assets 路径可测试包内页面。加 `--slow` 可模拟三次延迟。保留 Git 历史后运行 `python web/tests/compare_camera_return.py` 查看同帧对比，输出单位为毫秒。使用 `python web/tests/voice_motion.py` 复核两人并排和交叉。
+
+**下一次现场验证**　固定机位，先单人，再让另一人从背景经过。分别记录实际次数、漏计、旁人误计、耳机是否及时暂停和完整报告次数。换器械与机型后单独统计。
 
 ### 安卓 v120 和网页第 102 版 · 连拍和下一组提醒
 
