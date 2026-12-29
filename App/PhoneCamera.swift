@@ -53,6 +53,7 @@ final class PhoneCamera: ObservableObject {
     @Published private(set) var fullBody = FullBodyFraming()
     private var freshnessCheck: Task<Void, Never>?
     private var recordingFile: URL?
+    @Published private(set) var captureClock: CaptureClock?
     private var pendingPhoto: (id: UUID, continuation: CheckedContinuation<CGImage, Error>)?
     private var saveTime: UIBackgroundTaskIdentifier = .invalid
 
@@ -276,14 +277,19 @@ final class PhoneCamera: ObservableObject {
             return
         }
         guard let file = prepare() else { return }
+        captureClock = nil
         state = .recording
         recordingFile = file
         resetMeasurements()
         // Keep the owner until the driver returns this exact reservation, even
         // if the preview has disappeared before the file can be closed.
-        driver.record(to: file, coaching: coach()) { [self] reserved in
+        driver.record(to: file, coaching: coach(), began: { [weak self] clock in
+            guard let self, self.state == .recording, self.recordingFile == file else { return }
+            self.captureClock = clock
+        }) { [self] reserved in
             guard recordingFile == reserved else { return }
             recordingFile = nil
+            captureClock = nil
             state = .saving
             Task { @MainActor [self] in
                 await save(reserved)
@@ -309,6 +315,7 @@ final class PhoneCamera: ObservableObject {
         }
         guard state == .recording, let file = recordingFile else { return }
         state = .saving
+        captureClock = nil
         driver.stop(file: file)
     }
 

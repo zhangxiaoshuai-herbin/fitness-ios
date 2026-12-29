@@ -1,5 +1,21 @@
 import Foundation
 
+/// Monotonic time since AVFoundation signalled that this file actually began.
+struct CaptureClock: Equatable {
+    static let limit = 180
+    let startedAt: TimeInterval
+
+    func elapsed(at now: TimeInterval) -> Int {
+        let seconds = now - startedAt
+        guard seconds.isFinite else { return 0 }
+        return Int(min(Double(Self.limit), max(0, seconds)))
+    }
+
+    static func label(_ seconds: Int) -> String {
+        String(format: "%02d:%02d", seconds / 60, seconds % 60)
+    }
+}
+
 // Only the capture queue mutates this ticket. A stop may arrive before the
 // movie delegate reports its first frame, including when leaving the screen.
 struct CameraRecordingGate {

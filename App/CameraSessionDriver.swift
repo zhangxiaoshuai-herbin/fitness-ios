@@ -15,6 +15,7 @@ final class CameraSessionDriver: NSObject, @unchecked Sendable, AVCaptureFileOut
     private var recording = CameraRecordingGate()
     private var completion: (@MainActor @Sendable (URL) -> Void)?
     private var pendingCoach: VoiceRecording?
+    private var pendingStart: (@MainActor @Sendable (CaptureClock) -> Void)?
     private var closing = false
     private var reopen: (@MainActor @Sendable (Bool, Bool) -> Void)?
 
@@ -55,7 +56,7 @@ final class CameraSessionDriver: NSObject, @unchecked Sendable, AVCaptureFileOut
         guard session.canAddOutput(movie) else { return }
         session.addOutput(movie)
         movie.movieFragmentInterval = CMTime(seconds: 1, preferredTimescale: 600)
-        movie.maxRecordedDuration = CMTime(seconds: 180, preferredTimescale: 600)
+        movie.maxRecordedDuration = CMTime(seconds: Double(CaptureClock.limit), preferredTimescale: 600)
         movie.maxRecordedFileSize = 160_000_000
         if let connection = movie.connection(with: .video), connection.isVideoRotationAngleSupported(90) {
             connection.videoRotationAngle = 90
@@ -109,7 +110,9 @@ final class CameraSessionDriver: NSObject, @unchecked Sendable, AVCaptureFileOut
         }
     }
 
-    func record(to file: URL, coaching: VoiceRecording?, finish: @escaping @MainActor @Sendable (URL) -> Void) {
+    func record(to file: URL, coaching: VoiceRecording?,
+                began: @escaping @MainActor @Sendable (CaptureClock) -> Void,
+                finish: @escaping @MainActor @Sendable (URL) -> Void) {
         sampler.pause()
         queue.async { [self] in
             guard recording.begin(file) else {
@@ -125,6 +128,7 @@ final class CameraSessionDriver: NSObject, @unchecked Sendable, AVCaptureFileOut
                 finishRecording(file)
                 return
             }
+            pendingStart = began
             pendingCoach = coaching
             movie.startRecording(to: file, recordingDelegate: self)
         }
@@ -155,9 +159,14 @@ final class CameraSessionDriver: NSObject, @unchecked Sendable, AVCaptureFileOut
 
     func fileOutput(_ output: AVCaptureFileOutput, didStartRecordingTo file: URL,
                     from connections: [AVCaptureConnection]) {
+        let start = CaptureClock(startedAt: ProcessInfo.processInfo.systemUptime)
         queue.async { [self] in
             guard recording.file?.standardizedFileURL == file.standardizedFileURL else { return }
             if recording.didStart(file) { movie.stopRecording(); return }
+            if let began = pendingStart, !closing {
+                pendingStart = nil
+                DispatchQueue.main.async { began(start) }
+            }
             guard let coaching = pendingCoach, !closing else { return }
             pendingCoach = nil
             guard let clock = session.synchronizationClock else {
@@ -179,6 +188,7 @@ final class CameraSessionDriver: NSObject, @unchecked Sendable, AVCaptureFileOut
         dispatchPrecondition(condition: .onQueue(queue))
         guard let original = recording.takeFinished(file), let finish = completion else { return }
         completion = nil
+        pendingStart = nil
         pendingCoach = nil
         sampler.stopCoaching()
         DispatchQueue.main.async { finish(original) }

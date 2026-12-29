@@ -100,6 +100,7 @@ jobs:
             )
           elif [[ "${{ inputs.suite == 'iPhone 连拍' }}" == "true" ]]; then
             scope=(
+              -only-testing:FitnessUITests/TrainingFlowTests/testBodyweightSquatKeepsItsNameAndNeverOpensBarbellAnalysis
               -only-testing:FitnessTests/OutlineFitTests
               -only-testing:FitnessTests/CapturePlanTests
               -only-testing:FitnessTests/CameraLifecycleTests
@@ -204,7 +205,7 @@ jobs:
             exit "$status"
           fi
       - name: 导出动作报告界面
-        if: always() && matrix.scheme == 'Fitness' && (inputs.suite == 'iPhone 逐次慢放' || inputs.suite == 'iPhone 录像记组' || inputs.suite == 'iPhone 动作报告' || inputs.suite == 'iPhone 语音')
+        if: always() && matrix.scheme == 'Fitness' && (inputs.suite == 'iPhone 逐次慢放' || inputs.suite == 'iPhone 录像记组' || inputs.suite == 'iPhone 动作报告' || inputs.suite == 'iPhone 语音' || inputs.suite == 'iPhone 连拍')
         run: |
           if [[ -d iPhone.xcresult ]]; then
             xcrun xcresulttool export attachments --path iPhone.xcresult --output-path ReportScreens

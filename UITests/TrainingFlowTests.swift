@@ -1165,6 +1165,7 @@ final class TrainingFlowTests: XCTestCase {
         source.tap()
         let save = app.buttons["capture.fixture"]
         waitForVisibleAction(save)
+        checkCameraControls(in: app)
         let picker = app.buttons["capture.template"]
         waitForVisibleAction(picker)
         picker.tap()
@@ -1312,6 +1313,8 @@ final class TrainingFlowTests: XCTestCase {
                     waitForVisibleAction(next)
                     next.tap()
                     waitForVisibleAction(save)
+                    checkCameraControls(in: app)
+                    attachPreview("第二组开拍前", in: app)
                     XCTAssertFalse(report.exists)
                     save.tap()
                 }
@@ -1676,6 +1679,21 @@ final class TrainingFlowTests: XCTestCase {
     }
 
     @MainActor
+    private func checkCameraControls(in app: XCUIApplication) {
+        let record = app.buttons["capture.record"]
+        let preview = app.staticTexts["capture.mockPreview"]
+        XCTAssertTrue(record.waitForExistence(timeout: 10))
+        XCTAssertTrue(preview.waitForExistence(timeout: 10))
+        // The simulator has no live alignment samples. Do not enable capture
+        // just to check the position of the record button.
+        XCTAssertFalse(record.isEnabled)
+        XCTAssertTrue(app.frame.contains(record.frame))
+        XCTAssertTrue(app.frame.contains(preview.frame))
+        XCTAssertLessThan(preview.frame.maxY, record.frame.minY)
+        XCTAssertGreaterThanOrEqual(record.frame.height, 44)
+        XCTAssertFalse(app.buttons["capture.stop"].exists)
+    }
+
     private func attachPreview(_ title: String, in app: XCUIApplication) {
         let preview = XCTAttachment(screenshot: app.screenshot())
         preview.name = title

@@ -90,178 +90,49 @@ struct PhoneCaptureView: View {
         }
     }
 
+    private var canRecord: Bool {
+        camera.state == .ready && PhoneFraming.ready(
+            station: station, level: camera.level, outlineReady: camera.outlineReady,
+            confirmed: camera.fullBody.confirmed
+        )
+    }
+
+    private var continueSet: Bool {
+        canRecord && (station == nil ? camera.fullBody.reused : camera.reusedEquipment)
+    }
+
     private var capture: some View {
-        Screen {
-            #if DEBUG && targetEnvironment(simulator)
-            if let movie = CaptureReceipt.testMovie {
-                Button("用当前动作保存样片") {
-                    guard let file = reserve() else { return }
-                    let saveOnly = ProcessInfo.processInfo.environment["FITNESS_UI_TEST_SAVE_ONLY"] == "1"
-                    requestedPhotoID = canRequestAnalysis && !saveOnly ? recordingPhotoID : nil
-                    Task {
-                        await Task.detached {
-                            try? FileManager.default.copyItem(at: movie, to: file)
-                        }.value
-                        await finishRecording(file) { true }
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    settings
+                    finder(available: proxy.size)
+                    if !busy {
+                        instructions
+                            .font(.subheadline)
+                        Text("每段最多 3 分钟，静音录像保存在本机。")
+                            .font(.footnote).foregroundStyle(Ink.muted)
+                        savedClips
                     }
-                }.accessibilityIdentifier("capture.fixture")
-            }
-            #endif
-            Picker("拍摄动作", selection: $exercise) {
-                ForEach(ImportedExercise.allCases) { Text(plan.title(for: $0)).tag($0) }
-            }.pickerStyle(.menu).disabled(busy).accessibilityIdentifier("capture.template")
-            if exercise.cameraStation?.voiceStart != nil {
-                HeadphoneCoachControls(coach: voice, busy: busy, hasPhoto: trainingPhoto != nil)
-            }
-            if let station = exercise.cameraStation {
-                Text(station.guide).font(.subheadline)
-                if plan.name != nil, exercise != plan.suggestion {
-                    Text("这段将按「\(exercise.rawValue)」分析，当前训练计划不变。")
-                        .font(.footnote).foregroundStyle(Ink.warning)
                 }
-            } else if scanning {
-                if let station {
-                    Text("已找到\(station.equipmentName) · \(station.guide)").font(.subheadline)
-                } else if let hint = previewHint {
-                    Text("\(hint.station.equipmentName) · 让器械边缘贴着橙色虚线").font(.subheadline)
-                } else {
-                    Text("对准器械，手机会自动找轮廓。拍全身时，确认手脚都在画面内。").font(.subheadline)
-                }
-                if station != nil || previewHint != nil {
-                    Button("换成全身取景") {
-                        nextSet = nil
-                        bodyOnly = true
-                        camera.select(nil)
-                    }.disabled(busy)
-                }
-                Text("当前只保存录像。要分析动作，从上方选择这组练什么。")
-                    .font(.footnote).foregroundStyle(Ink.muted)
-            } else {
-                Text("让头顶和双脚留在四角虚线内，先试做一次，确认手脚活动时不会出画。")
-                    .font(.subheadline)
-                if bodyOnly && plan.scansForEquipment(exercise) {
-                    Button("恢复自动识别器械") {
-                        nextSet = nil
-                        bodyOnly = false
-                        camera.select(nil, scan: true)
-                    }.disabled(busy)
-                }
-                Text("这里只保存录像，回到训练页手动记组。")
-                    .font(.footnote).foregroundStyle(Ink.muted).accessibilityIdentifier("capture.manualGuide")
+                .frame(maxWidth: 540)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
+                .frame(maxWidth: .infinity)
             }
-            if camera.state == .denied || camera.state == .unavailable {
-                Text(camera.state == .denied ? "需要允许使用相机，才能看到取景画面。" : "没有可用的后置相机，请在 iPhone 上打开。")
-                if camera.state == .denied, let url = URL(string: UIApplication.openSettingsURLString) {
-                    Button("打开系统设置") { openURL(url) }
-                }
-            } else if camera.state == .interrupted {
-                Text("相机暂时被系统占用。恢复后请重新确认取景。")
-            } else if camera.state == .needsRestart {
-                Button("重新打开相机") { Task { await camera.resumeAfterInterruption(manual: true) } }
-                    .buttonStyle(ActionButton())
-            } else {
-                ZStack {
-                    if camera.showsPreview {
-                        CameraPreview(session: camera.session)
-                    } else {
-                        Color.black
-                    }
-                    Canvas { context, size in
-                        var path = Path()
-                        for line in (station ?? previewHint?.station)?.outline ?? PhoneFraming.corners {
-                            for (index, p) in line.enumerated() {
-                                let point = CGPoint(x: p.x * size.width, y: p.y * size.height)
-                                if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
-                            }
-                        }
-                        context.stroke(path, with: .color(.black.opacity(0.7)), style: StrokeStyle(lineWidth: 4, dash: [8,5]))
-                        context.stroke(path, with: .color(previewHint == nil && (station == nil || aligned || busy) ? Ink.accent : .orange), style: StrokeStyle(lineWidth: 2, dash: [8,5]))
-                    }.allowsHitTesting(false)
-                    .opacity(camera.state == .saving ? 0 : 1)
-                    if let hint = previewHint {
-                        VStack {
-                            Label(hint.text, systemImage: "viewfinder")
-                                .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                                .padding(.vertical, 8).padding(.horizontal, 12)
-                                .background(.black.opacity(0.8), in: Capsule())
-                                .accessibilityIdentifier("capture.adjustGuide")
-                            Spacer()
-                        }.padding(12).allowsHitTesting(false)
-                    }
-                    if camera.state == .saving {
-                        ProgressView("正在检查录像").accessibilityIdentifier("capture.verifying")
-                    } else if camera.state == .preparing {
-                        #if DEBUG && targetEnvironment(simulator)
-                        if CaptureReceipt.testMovie != nil { Text("模拟器取景示意") } else { ProgressView() }
-                        #else
-                        ProgressView()
-                        #endif
-                    }
-                }.aspectRatio(9.0/16, contentMode: .fit).background(.black)
-                if busy {
-                    Button(camera.state == .saving ? "正在保存…" : (canRequestAnalysis ? "结束并分析" : "结束并保存录像")) {
-                        requestedPhotoID = canRequestAnalysis ? recordingPhotoID : nil
-                        voice.finish()
-                        camera.stop()
-                    }
-                        .buttonStyle(ActionButton()).disabled(camera.state == .saving)
-                } else {
-                    Label(camera.level ? "手机已摆正" : "请竖放手机，调平左右和前后倾角",
-                          systemImage: camera.level ? "checkmark.circle" : "level")
-                    if let station {
-                        Text(camera.outlineReady ? "\(station.equipmentName)已对齐" : camera.framingHint ?? "轮廓覆盖 \(camera.fitPercent)% · 让\(station == .pushup ? "训练垫" : "器械")边缘贴合虚线")
-                            .font(.subheadline).foregroundStyle(camera.outlineReady ? Ink.accent : Ink.muted)
-                        if aligned && camera.reusedEquipment {
-                            Text("机位没变，已沿用上组取景。").font(.footnote).foregroundStyle(Ink.accent)
-                        } else {
-                            Text("开录前留意手脚是否全程入画。机位不变，下一组自动沿用。")
-                                .font(.footnote).foregroundStyle(Ink.muted)
-                        }
-                    } else if previewHint != nil {
-                        Text("虚线变绿后就能开拍。").font(.subheadline).foregroundStyle(Ink.muted)
-                    } else {
-                        Toggle("已确认整个动作都在画面内", isOn: Binding(
-                            get: { camera.fullBody.confirmed }, set: { camera.confirmFullBody($0) }
-                        )).disabled(!aligned || !camera.fullBody.fresh(ProcessInfo.processInfo.systemUptime))
-                        if camera.fullBody.reused {
-                            Text("机位没变，已沿用上组取景。").font(.footnote).foregroundStyle(Ink.accent)
-                        }
-                    }
-                    Button("开始录像") {
-                        let generation = camera.previewGeneration
-                        camera.message = nil
-                        camera.record(station: station, coach: {
-                            voice.begin(exercise.cameraStation, photo: trainingPhoto, previous: previousIssue)
-                        }) {
-                            let destination = reserve()
-                            if destination != nil {
-                                receipt = nil
-                                nextSet = camera.referenceForNextSet()
-                            }
-                            return destination
-                        } save: { file in
-                            await finishRecording(file) { camera.stopForSelection(from: generation) }
-                        }
-                    }.buttonStyle(ActionButton()).disabled(!PhoneFraming.ready(station: station, level: camera.level, outlineReady: camera.outlineReady, confirmed: camera.fullBody.confirmed) || camera.state != .ready)
-                    Text("每段最多 3 分钟，静音录像保存在本机。")
-                        .font(.footnote).foregroundStyle(Ink.muted)
-                }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if busy || camera.state == .ready || camera.state == .preparing {
+                controls
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+                    .frame(maxWidth: .infinity)
+                    .background(Ink.background)
             }
-            if let message = camera.message { Text(message).foregroundStyle(Ink.muted) }
-            if !busy, !store.pendingPhoneClips(for: workoutID).isEmpty {
-                NavigationLink("查看待保存录像") { ClipLibrary(workoutID: workoutID) }
-            }
-            if !busy, let clip = receipt?.recording(in: store.clips) {
-                NavigationLink {
-                    if clip.recordedExerciseName != nil { ClipAnalysisView(clip: clip) }
-                    else { ClipPlayer(url: store.clipURL(clip)) }
-                } label: {
-                    ChoiceRow(title: "刚拍的这组", subtitle: store.analysisLabel(for: clip),
-                              icon: "figure.strengthtraining.traditional")
-                }.buttonStyle(.plain)
-                ClipWorkoutLink(clip: clip)
-            }
-        }.navigationTitle("三脚架取景")
+        }
+        .background(Ink.background.ignoresSafeArea())
+        .foregroundStyle(Ink.text)
+        .navigationTitle(busy ? exercise.rawValue : "三脚架取景")
+        .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(busy)
         .interactiveDismissDisabled(busy)
         .onAppear {
@@ -296,6 +167,228 @@ struct PhoneCaptureView: View {
         }.onDisappear { camera.close() }
     }
 
+    @ViewBuilder private var settings: some View {
+        #if DEBUG && targetEnvironment(simulator)
+        if let movie = CaptureReceipt.testMovie {
+            Button("用当前动作保存样片") {
+                guard let file = reserve() else { return }
+                let saveOnly = ProcessInfo.processInfo.environment["FITNESS_UI_TEST_SAVE_ONLY"] == "1"
+                requestedPhotoID = canRequestAnalysis && !saveOnly ? recordingPhotoID : nil
+                Task {
+                    await Task.detached {
+                        try? FileManager.default.copyItem(at: movie, to: file)
+                    }.value
+                    await finishRecording(file) { true }
+                }
+            }.accessibilityIdentifier("capture.fixture")
+        }
+        #endif
+        if !busy {
+            Picker("拍摄动作", selection: $exercise) {
+                ForEach(ImportedExercise.allCases) { Text(plan.title(for: $0)).tag($0) }
+            }.pickerStyle(.menu).frame(minHeight: 44).accessibilityIdentifier("capture.template")
+        }
+        if exercise.cameraStation?.voiceStart != nil {
+            HeadphoneCoachControls(coach: voice, busy: busy, hasPhoto: trainingPhoto != nil)
+        }
+    }
+
+    @ViewBuilder private var instructions: some View {
+        if let station = exercise.cameraStation {
+            Text(station.guide)
+            if plan.name != nil, exercise != plan.suggestion {
+                Text("这段将按「\(exercise.rawValue)」分析，当前训练计划不变。")
+                    .font(.footnote).foregroundStyle(Ink.warning)
+            }
+        } else if scanning {
+            if let station {
+                Text("已找到\(station.equipmentName) · \(station.guide)").font(.subheadline)
+            } else if let hint = previewHint {
+                Text("\(hint.station.equipmentName) · 让器械边缘贴着橙色虚线").font(.subheadline)
+            } else {
+                Text("让器械完整入镜，手机会自动寻找轮廓。").font(.subheadline)
+            }
+            if station != nil || previewHint != nil {
+                Button("换成全身取景") {
+                    nextSet = nil
+                    bodyOnly = true
+                    camera.select(nil)
+                }.frame(minHeight: 44)
+            }
+            Text("想看分析，先在上方选动作。")
+                .font(.footnote).foregroundStyle(Ink.muted)
+        } else {
+            Text("让头顶和双脚留在四角虚线内，先试做一次，确认手脚活动时不会出画。")
+                .font(.subheadline)
+            if bodyOnly && plan.scansForEquipment(exercise) {
+                Button("恢复自动识别器械") {
+                    nextSet = nil
+                    bodyOnly = false
+                    camera.select(nil, scan: true)
+                }.frame(minHeight: 44)
+            }
+            Text("这里只保存录像，回到训练页手动记组。")
+                .font(.footnote).foregroundStyle(Ink.muted).accessibilityIdentifier("capture.manualGuide")
+        }
+    }
+
+    @ViewBuilder private var savedClips: some View {
+        if !store.pendingPhoneClips(for: workoutID).isEmpty {
+            NavigationLink("查看待保存录像") { ClipLibrary(workoutID: workoutID) }
+        }
+        if let clip = receipt?.recording(in: store.clips) {
+            NavigationLink {
+                if clip.recordedExerciseName != nil { ClipAnalysisView(clip: clip) }
+                else { ClipPlayer(url: store.clipURL(clip)) }
+            } label: {
+                ChoiceRow(title: "刚拍的这组", subtitle: store.analysisLabel(for: clip),
+                          icon: "figure.strengthtraining.traditional")
+            }.buttonStyle(.plain)
+            ClipWorkoutLink(clip: clip)
+        }
+    }
+
+    @ViewBuilder private func finder(available: CGSize) -> some View {
+        if camera.state == .denied || camera.state == .unavailable {
+            Text(camera.state == .denied ? "需要允许使用相机，才能看到取景画面。" : "没有可用的后置相机，请在 iPhone 上打开。")
+            if camera.state == .denied, let url = URL(string: UIApplication.openSettingsURLString) {
+                Button("打开系统设置") { openURL(url) }
+            }
+        } else if camera.state == .interrupted {
+            Text("相机暂时被系统占用。恢复后请重新确认取景。")
+        } else if camera.state == .needsRestart {
+            Button("重新打开相机") { Task { await camera.resumeAfterInterruption(manual: true) } }
+                .buttonStyle(ActionButton())
+        } else {
+            ZStack {
+                if camera.showsPreview {
+                    CameraPreview(session: camera.session)
+                } else {
+                    Color.black
+                }
+                Canvas { context, size in
+                    var path = Path()
+                    for line in (station ?? previewHint?.station)?.outline ?? PhoneFraming.corners {
+                        for (index, p) in line.enumerated() {
+                            let point = CGPoint(x: p.x * size.width, y: p.y * size.height)
+                            if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                        }
+                    }
+                    context.stroke(path, with: .color(.black.opacity(0.7)), style: StrokeStyle(lineWidth: 4, dash: [8,5]))
+                    context.stroke(path, with: .color(previewHint == nil && (station == nil || aligned || busy) ? Ink.accent : .orange), style: StrokeStyle(lineWidth: 2, dash: [8,5]))
+                }.allowsHitTesting(false)
+                .opacity(camera.state == .saving ? 0 : 1)
+                if let hint = previewHint {
+                    VStack {
+                        Label(hint.text, systemImage: "viewfinder")
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                            .padding(.vertical, 8).padding(.horizontal, 12)
+                            .background(.black.opacity(0.8), in: Capsule())
+                            .accessibilityIdentifier("capture.adjustGuide")
+                        Spacer()
+                    }.padding(12).allowsHitTesting(false)
+                }
+                if camera.state == .saving {
+                    ProgressView("正在检查录像").accessibilityIdentifier("capture.verifying")
+                } else if camera.state == .preparing {
+                    #if DEBUG && targetEnvironment(simulator)
+                    if CaptureReceipt.testMovie != nil { Text("模拟器取景示意").accessibilityIdentifier("capture.mockPreview") } else { ProgressView() }
+                    #else
+                    ProgressView()
+                    #endif
+                }
+            }
+            // Keep the complete 9:16 preview and its normalized guide in the
+            // same rectangle, even when the bottom controls need extra space.
+            .frame(width: finderWidth(available), height: finderWidth(available) * 16 / 9)
+            .background(.black)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func finderWidth(_ available: CGSize) -> CGFloat {
+        let reserve: CGFloat = busy ? (voice.enabled ? 140 : 20) :
+            (voice.enabled ? 250 : (exercise.cameraStation?.voiceStart != nil ? 178 : 124))
+        let height = max(240, available.height - reserve)
+        return max(1, min(540, available.width - 32, height * 9 / 16))
+    }
+
+    @ViewBuilder private var framingStatus: some View {
+        if let message = camera.message {
+            Text(message).foregroundStyle(Ink.warning)
+        }
+        if camera.state == .preparing {
+            Label("正在打开相机", systemImage: "camera")
+        } else if !camera.level {
+            Label("请竖放手机，调平左右和前后倾角", systemImage: "level")
+                .foregroundStyle(Ink.warning)
+        } else if continueSet {
+            Label("机位没变，已沿用上组取景。", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(Ink.accent)
+        } else if let station {
+            if camera.outlineReady {
+                Label("\(station.equipmentName)已对齐，留意手脚别出画。", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(Ink.accent)
+            } else {
+                Label(camera.framingHint ?? "让\(station.equipmentName)边缘贴合虚线 · \(camera.fitPercent)%",
+                      systemImage: "viewfinder")
+                    .foregroundStyle(Ink.warning)
+            }
+        } else if previewHint != nil {
+            Text("虚线变绿后就能开拍。")
+        }
+        if camera.state == .ready && station == nil && previewHint == nil {
+            Toggle("已确认整个动作都在画面内", isOn: Binding(
+                get: { camera.fullBody.confirmed }, set: { camera.confirmFullBody($0) }
+            )).disabled(!aligned || !camera.fullBody.fresh(ProcessInfo.processInfo.systemUptime))
+                .tint(Ink.accent)
+        }
+    }
+
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if busy {
+                if camera.state == .recording {
+                    if let clock = camera.captureClock {
+                        TakeTimer(clock: clock)
+                    } else {
+                        Text("正在启动录像…").font(.subheadline)
+                    }
+                }
+                Button(camera.state == .saving ? "正在保存…" : (canRequestAnalysis ? "结束并分析" : "结束并保存录像")) {
+                    requestedPhotoID = canRequestAnalysis ? recordingPhotoID : nil
+                    voice.finish()
+                    camera.stop()
+                }
+                .buttonStyle(ActionButton()).disabled(camera.state == .saving)
+                .accessibilityIdentifier("capture.stop")
+            } else {
+                framingStatus.font(.subheadline.weight(.medium))
+                Button(continueSet ? "录下一组" : "开始录像") {
+                    let generation = camera.previewGeneration
+                    camera.message = nil
+                    camera.record(station: station, coach: {
+                        voice.begin(exercise.cameraStation, photo: trainingPhoto, previous: previousIssue)
+                    }) {
+                        let destination = reserve()
+                        if destination != nil {
+                            receipt = nil
+                            nextSet = camera.referenceForNextSet()
+                        }
+                        return destination
+                    } save: { file in
+                        await finishRecording(file) { camera.stopForSelection(from: generation) }
+                    }
+                }
+                .buttonStyle(ActionButton(prominent: canRecord))
+                .disabled(!canRecord)
+                .accessibilityIdentifier("capture.record")
+            }
+        }
+        .frame(maxWidth: 540, alignment: .leading)
+    }
+
     private func reserve() -> URL? {
         requestedPhotoID = nil
         recordingPhotoID = nil
@@ -310,7 +403,7 @@ struct PhoneCaptureView: View {
     private func finishRecording(_ file: URL, stopPreview: () -> Bool) async {
         let preview = ClipPreviewReader(url: file, station: exercise.station)
         if let clip = await store.finishPhoneClip(at: file, preview: preview) {
-            camera.message = "已存入本机录像"
+            camera.message = nil
             preview.mark("saved")
             let offer = stopPreview()
             if !offer { nextSet = nil }
@@ -322,6 +415,31 @@ struct PhoneCaptureView: View {
         } else {
             nextSet = nil
             camera.message = "这次没录到可播放的画面，请重新拍摄。"
+        }
+    }
+}
+
+private struct TakeTimer: View {
+    let clock: CaptureClock
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+            let seconds = clock.elapsed(at: ProcessInfo.processInfo.systemUptime)
+            HStack(spacing: 10) {
+                Circle().fill(.red).frame(width: 10, height: 10)
+                Text(CaptureClock.label(seconds))
+                    .font(.system(size: 46, weight: .semibold, design: .rounded))
+                    .foregroundStyle(seconds >= CaptureClock.limit - 15 ? Ink.warning : Ink.text)
+                Text("/ " + CaptureClock.label(CaptureClock.limit))
+                    .font(.headline).foregroundStyle(Ink.muted)
+            }
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("已录制 \(seconds) 秒，最多 \(CaptureClock.limit) 秒")
+            .accessibilityIdentifier("capture.elapsed")
         }
     }
 }
