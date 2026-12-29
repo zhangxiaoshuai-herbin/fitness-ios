@@ -186,6 +186,19 @@ final class LiveRepCoachTests: XCTestCase {
     }
 
     #if os(macOS)
+    // Use the same independent first-second reference for both replays.
+    // An introductory frame may not contain a usable solo training portrait.
+    private func fixtureReference(_ reader: ClipPoseReader) async throws -> TrainingAppearance {
+        for time in [0.0, 0.25, 0.5, 0.75, 1] {
+            let photo = try await reader.frame(time)
+            if photo.people.count == 1, let usable = TrainingAppearance(frame: photo, person: 0) {
+                print("FITNESS_REFERENCE requested=\(time) actual=\(photo.time)")
+                return usable
+            }
+        }
+        return try XCTUnwrap(nil as TrainingAppearance?, "No solo training portrait in first second")
+    }
+
     // Decode each 24 fps source frame once. Every offset and the old
     // fixed-rate sampler see exactly the same Vision results and timestamps.
     func testCameraCadenceAcrossStartingFrames() async throws {
@@ -194,8 +207,7 @@ final class LiveRepCoachTests: XCTestCase {
             let asset = AVURLAsset(url: url)
             let reader = ClipPoseReader(asset: asset, station: GymStation.rack.rawValue)
             let duration = try await asset.load(.duration).seconds
-            let photo = try await reader.frame(0)
-            let ref = try XCTUnwrap(TrainingAppearance(frame: photo, person: 0))
+            let ref = try await fixtureReference(reader)
             var coaches = (0..<6).map { _ in LiveRepCoach(reference: ref, station: .rack) }
             var last = Array(repeating: -1.0, count: 6)
             var counts = Array(repeating: 0, count: 6)
@@ -206,9 +218,11 @@ final class LiveRepCoachTests: XCTestCase {
             let batch = reader.frameBatch()
             let generator = batch.generator
             generator.requestedTimeToleranceAfter = .zero
-            let times = (0..<Int(duration * 24)).map { CMTime(value: Int64($0), timescale: 24) }
+            // Probe the middle of each frame. One fixture has a sub-millisecond
+            // presentation offset, so use frame ordinal only for the initial phase.
             var previous = -1.0
-            for requested in times {
+            for index in 0..<Int((duration * 24).rounded()) {
+                let requested = CMTime(value: Int64(2 * index + 1), timescale: 48)
                 let (image, actual) = try await generator.image(at: requested)
                 let time = actual.seconds
                 guard time > previous else { XCTFail("Nonmonotonic source frame at \(time)"); return }
@@ -216,7 +230,7 @@ final class LiveRepCoachTests: XCTestCase {
                 let pose = try ClipPoseReader.trainingPortrait(image)
                 let frame = PoseFrame(image: image, people: pose.people, time: time)
                 for i in coaches.indices where lost[i] == nil {
-                    guard time >= Double(i % 3) / 24 else { continue }
+                    guard index >= i % 3 else { continue }
                     let normal = time - last[i] >= 0.095
                     guard (i < 3 ? normal : coaches[i].shouldSample(at: time, after: last[i])) else { continue }
                     if !normal { fast[i] += 1 }
@@ -259,15 +273,7 @@ final class LiveRepCoachTests: XCTestCase {
             let asset = AVURLAsset(url: url)
             let reader = ClipPoseReader(asset: asset, station: GymStation.rack.rawValue)
             let duration = try await asset.load(.duration).seconds
-            var reference: TrainingAppearance?
-            for time in [0.0, 0.25, 0.5, 0.75, 1] {
-                let photo = try await reader.frame(time)
-                if photo.people.count == 1, let usable = TrainingAppearance(frame: photo, person: 0) {
-                    reference = usable
-                    break
-                }
-            }
-            let ref = try XCTUnwrap(reference)
+            let ref = try await fixtureReference(reader)
             var coach = LiveRepCoach(reference: ref, station: .rack)
             var returns: [Double] = []
             var matched = false
