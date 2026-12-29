@@ -1,0 +1,43 @@
+name: iPhone 取景与录像状态快测
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ci/ios-framing*', main]
+    paths:
+      - '.github/workflows/framing.yml'
+      - 'App/GymStation.swift'
+      - 'App/OutlineFit.swift'
+      - 'App/CameraEvents.swift'
+      - 'Tests/OutlineFitTests.swift'
+      - 'Tests/CameraRecordingGateTests.swift'
+
+permissions:
+  contents: read
+
+jobs:
+  framing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 用原生 Swift 源码检查取景和录像状态
+        shell: bash
+        run: |
+          set -euo pipefail
+          swift --version
+          pkg="$(mktemp -d "$RUNNER_TEMP/framing.XXXXXX")"
+          mkdir -p "$pkg/Sources/Fitness" "$pkg/Tests/FitnessTests"
+          cp App/{GymStation,OutlineFit,CameraEvents}.swift "$pkg/Sources/Fitness/"
+          cp Tests/{OutlineFitTests,CameraRecordingGateTests}.swift "$pkg/Tests/FitnessTests/"
+          cat > "$pkg/Package.swift" <<'SWIFT'
+          // swift-tools-version: 5.9
+          import PackageDescription
+          let package = Package(name: "Fitness", targets: [
+              .target(name: "Fitness"),
+              .testTarget(name: "FitnessTests", dependencies: ["Fitness"])
+          ])
+          SWIFT
+          swift test --package-path "$pkg"
