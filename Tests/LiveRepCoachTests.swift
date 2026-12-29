@@ -117,6 +117,51 @@ final class LiveRepCoachTests: XCTestCase {
         }
     }
 
+    func testLatestReturnReplacesOrCancelsQueuedAdvice() {
+        for mode in [LiveVoicePolicy.Mode.full, .rest] {
+            var voice = LiveVoicePolicy(station: .pushup, mode: mode)
+            _ = voice.handle(.matched, sampled: 0, now: 0.1)
+            XCTAssertNil(voice.handle(.returned(.hipsLow), sampled: 1, now: 1.1))
+            var corrected = voice
+            XCTAssertNil(corrected.handle(.returned(nil), sampled: 2, now: 2.1))
+            XCTAssertNil(corrected.finish())
+            XCTAssertNil(voice.handle(.returned(.hipsHigh), sampled: 2, now: 2.1))
+            XCTAssertTrue(voice.finish()?.contains("偏高") == true)
+            XCTAssertNil(voice.finish())
+        }
+        var repeated = LiveVoicePolicy(station: .pushup, mode: .full)
+        _ = repeated.handle(.matched, sampled: 0, now: 0)
+        XCTAssertNotNil(repeated.handle(.returned(.hipsHigh), sampled: 5, now: 5))
+        XCTAssertNil(repeated.handle(.returned(.hipsLow), sampled: 6, now: 6))
+        XCTAssertNil(repeated.handle(.returned(.hipsHigh), sampled: 7, now: 7))
+        XCTAssertNil(repeated.finish())
+    }
+
+    func testFasterSamplingRequiresSupportedBilateralSquatRise() throws {
+        let subject = try XCTUnwrap(setup(0).people.first)
+        let angles: [Double] = [175, 140, 104, 92, 90, 110, 125, 146, 170]
+        for scenario in ["both", "one", "singleDip", "pushup", "missing", "gap"] {
+            var segment = LiveCoachSegment(pushup: scenario == "pushup")
+            for (i, angle) in angles.enumerated() {
+                let a = scenario == "singleDip" && [2, 4, 5].contains(i) ? 130 : angle
+                let left = LimbSample(angle: a, score: 0.98)
+                let right: LimbSample? = scenario == "missing" && i >= 6 ? nil :
+                    LimbSample(angle: scenario == "one" ? 172 : a, score: 0.98)
+                let t = Double(i) / 8 + (scenario == "gap" && i >= 6 ? 0.35 : 0)
+                let event = segment.add(subject, width: 400, height: 600, time: t, left: left, right: right)
+                XCTAssertEqual(segment.rising, scenario == "both" && (i == 6 || i == 7), "\(scenario) \(i)")
+                if i < angles.count - 1 { XCTAssertNil(event) }
+            }
+        }
+        let ref = try XCTUnwrap(TrainingAppearance(frame: setup(0), person: 0))
+        var coach = LiveRepCoach(reference: ref, station: .rack)
+        XCTAssertFalse(coach.shouldSample(at: .nan, after: 0))
+        XCTAssertFalse(coach.shouldSample(at: 2.0 / 24, after: 0))
+        XCTAssertTrue(coach.shouldSample(at: 3.0 / 24, after: 0))
+        XCTAssertEqual(coach.lose(), .lost)
+        XCTAssertFalse(coach.shouldSample(at: 1, after: 0))
+    }
+
     func testPreviousIssueAtStartCooldownAndNoLateSpeech() {
         var policy = LiveVoicePolicy(station: .rack, mode: .full, previous: .hipsFirst)
         XCTAssertNil(policy.handle(.returned(.hipsFirst), sampled: 0, now: 0.1))
@@ -141,6 +186,73 @@ final class LiveRepCoachTests: XCTestCase {
     }
 
     #if os(macOS)
+    // Decode each 24 fps source frame once. Every offset and the old
+    // fixed-rate sampler see exactly the same Vision results and timestamps.
+    func testCameraCadenceAcrossStartingFrames() async throws {
+        for name in ["squat-observed", "squat-crossing"] {
+            let url = try XCTUnwrap(Bundle(for: LiveRepCoachTests.self).url(forResource: name, withExtension: "mp4"))
+            let asset = AVURLAsset(url: url)
+            let reader = ClipPoseReader(asset: asset, station: GymStation.rack.rawValue)
+            let duration = try await asset.load(.duration).seconds
+            let photo = try await reader.frame(0)
+            let ref = try XCTUnwrap(TrainingAppearance(frame: photo, person: 0))
+            var coaches = (0..<6).map { _ in LiveRepCoach(reference: ref, station: .rack) }
+            var last = Array(repeating: -1.0, count: 6)
+            var counts = Array(repeating: 0, count: 6)
+            var fast = counts
+            var matched = Array(repeating: false, count: 6)
+            var returns = Array(repeating: [Double](), count: 6)
+            var lost = Array<Double?>(repeating: nil, count: 6)
+            let batch = reader.frameBatch()
+            let generator = batch.generator
+            generator.requestedTimeToleranceAfter = .zero
+            let times = (0..<Int(duration * 24)).map { CMTime(value: Int64($0), timescale: 24) }
+            var previous = -1.0
+            for requested in times {
+                let (image, actual) = try await generator.image(at: requested)
+                let time = actual.seconds
+                guard time > previous else { XCTFail("Nonmonotonic source frame at \(time)"); return }
+                previous = time
+                let pose = try ClipPoseReader.trainingPortrait(image)
+                let frame = PoseFrame(image: image, people: pose.people, time: time)
+                for i in coaches.indices where lost[i] == nil {
+                    guard time >= Double(i % 3) / 24 else { continue }
+                    let normal = time - last[i] >= 0.095
+                    guard (i < 3 ? normal : coaches[i].shouldSample(at: time, after: last[i])) else { continue }
+                    if !normal { fast[i] += 1 }
+                    last[i] = time
+                    counts[i] += 1
+                    guard let event = coaches[i].consume(frame) else { continue }
+                    switch event {
+                    case .matched: matched[i] = true
+                    case .lost: lost[i] = time
+                    case .returned(let issue):
+                        XCTAssertNil(issue, "\(name) \(i) \(time)")
+                        returns[i].append(time)
+                    }
+                }
+            }
+            for i in coaches.indices {
+                let label = "\(name) slot=\(i) samples=\(counts[i]) fast=\(fast[i]) lost=\(lost[i] ?? -1) reps=\(returns[i])"
+                print("FITNESS_CADENCE \(label)")
+                guard i >= 3 else { continue }
+                XCTAssertTrue(matched[i], label)
+                if name == "squat-observed" {
+                    XCTAssertGreaterThan(fast[i], 0, label)
+                    XCTAssertNil(lost[i], label)
+                    XCTAssertEqual(returns[i].count, 3, label)
+                    for (time, expected) in zip(returns[i], [3.25, 6.25, 9.25]) {
+                        XCTAssertEqual(time, expected, accuracy: 0.5, label)
+                    }
+                } else {
+                    XCTAssertTrue((3.625...4.75).contains(lost[i] ?? -1), label)
+                    XCTAssertEqual(returns[i].count, 1, label)
+                    XCTAssertTrue(returns[i].allSatisfy { $0 < 3.625 }, label)
+                }
+            }
+        }
+    }
+
     func testRecordedSquatAndCrossingUseTheTrainingPhoto() async throws {
         for name in ["squat-observed", "squat-crossing"] {
             let url = try XCTUnwrap(Bundle(for: LiveRepCoachTests.self).url(forResource: name, withExtension: "mp4"))

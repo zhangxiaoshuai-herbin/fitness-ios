@@ -294,7 +294,7 @@ private final class AlignmentSampler: NSObject, @unchecked Sendable, AVCaptureVi
     }
 
     private func observe(_ sample: CMSampleBuffer, at time: Double, recording: VoiceRecording) {
-        guard time.isFinite, time >= origin, time - sampled >= 0.095 else { return }
+        guard time >= origin, tracker?.shouldSample(at: time, after: sampled) == true else { return }
         sampled = time
         let acquired = uptime + (time - origin)
         let event: LiveCoachEvent? = autoreleasepool {

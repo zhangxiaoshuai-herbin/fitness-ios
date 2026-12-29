@@ -39,6 +39,13 @@ struct LiveRepCoach {
         segment = LiveCoachSegment(pushup: station == .pushup)
     }
 
+    // At 24 fps a 95 ms minimum takes every third frame. Request every
+    // second frame only during an observed rise. Never synthesize a frame.
+    func shouldSample(at time: Double, after previous: Double) -> Bool {
+        let fast = verified && segment.rising
+        return !stopped && time.isFinite && time - previous >= (fast ? 0.061 : 0.095)
+    }
+
     mutating func lose() -> LiveCoachEvent? {
         guard !stopped else { return nil }
         stopped = true
@@ -105,6 +112,7 @@ struct LiveRepCoach {
 struct LiveCoachSegment {
     let pushup: Bool
     private var motion = BilateralMovementTrack()
+    var rising: Bool { !pushup && motion.risingTogether }
     private var side: SideViewTrack
     private var start: Double?
     private var last: Double?
@@ -190,6 +198,9 @@ struct LiveVoicePolicy {
             return previous.flatMap { words($0, previous: true) } ?? station.voiceStart
         case .returned(let issue):
             guard matched else { return nil }
+            // A later verified return supersedes any unsaid correction,
+            // including one queued during the opening cue's cooldown.
+            pending = nil
             guard let issue else { lastIssue = nil; return nil }
             guard let cue = words(issue, previous: false), lastIssue != issue else { return nil }
             pending = issue
