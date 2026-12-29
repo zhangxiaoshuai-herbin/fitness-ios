@@ -26,6 +26,39 @@ def enable_live(page):
     return native
 
 
+def check_corrected(browser,origin):
+    """Inject decisions only. This checks playback, not recognition accuracy."""
+    page,errors=start_locked(browser,origin)
+    q=page.locator
+    native=enable_live(page)
+    q('#coach-mode').select_option('rest')
+    q('#camera-confirm').check()
+    q('#camera-record').click()
+    q('#camera-stop').wait_for()
+    page.wait_for_timeout(900)
+    expect(q('#training-photo')).to_have_attribute('data-matched','yes')
+    page.evaluate("""()=>{
+      const {token}=CoachVoice.query();
+      CoachVoice.feedback({token,complete:true,issue:'hipsFirst'},true);
+      CoachVoice.feedback({token,complete:true,issue:null},true);
+    }""")
+    q('#camera-stop').click()
+    expect(q('#camera-saved')).to_contain_text('已保存到本次训练')
+    expect(q('#coach-control small')).to_contain_text('完整分析')
+    expect(q('#training-photo')).to_have_attribute('data-matched','yes')
+    q('#coach-mode').select_option('live')
+    q('#camera-record').click()
+    expect(q('#coach-control small')).to_contain_text('脚掌踩稳')
+    if native:
+        page.wait_for_function("spoken.includes('squat')")
+        assert page.evaluate("!spoken.includes('hipsFirst') && !spoken.includes('last_hipsFirst')")
+    q('#camera-stop').click()
+    expect(q('#camera-saved')).to_contain_text('本次已存 2 段')
+    assert not errors,errors
+    page.close()
+    print("PASS corrected return, no stale end or next cue",flush=True)
+
+
 def run(browser,origin,slow=False,delay=600):
     page,errors=start_locked(browser,origin)
     q=page.locator
@@ -120,6 +153,7 @@ if __name__=='__main__':
     parser.add_argument('--slow',action='store_true')
     parser.add_argument('--assets',type=Path,help='extracted Android APK assets folder')
     parser.add_argument('--rounds',type=int,default=1)
+    parser.add_argument('--corrected',action='store_true',help='also check clearing a simulated previous issue')
     args=parser.parse_args()
     if args.rounds<1:
         parser.error('at least one recording required')
@@ -134,6 +168,8 @@ if __name__=='__main__':
                 browser=pw.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_CHROMIUM_EXECUTABLE'),
                     args=['--autoplay-policy=no-user-gesture-required','--enable-unsafe-swiftshader'])
                 origin=f'http://127.0.0.1:{server.server_port}/'
+                if args.corrected:
+                    check_corrected(browser,origin)
                 counts=[run(browser,origin,args.slow,600 if args.rounds==1 else 550+33*i)
                         for i in range(args.rounds)]
                 print('Observed returns for the same three-squat recording:',counts)
