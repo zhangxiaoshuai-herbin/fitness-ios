@@ -46,6 +46,10 @@
 
 调试时可先看[Swift 取景快测](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52454695761)。它运行 iPhone 工程的轮廓识别和录像状态源码，使用模拟边线。真实健身房的器械品牌、反光、遮挡和拍摄距离仍需现场验证。
 
+提交 `5ce4174` 的 [iPhone 模拟器](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52454712748)通过 39 项单元测试和 2 项界面测试。单元测试使用合成轮廓检查五种器械取景、关键边缺失、旧画面、同时出现两种轮廓和全身取景优先。界面测试覆盖徒手深蹲保留动作名与早餐日记，没有使用真实摄像头。[未签名归档及隐私声明检查](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52454715367)通过。独立的 Swift 快测与模拟器有重叠，不累计计数。
+
+此前 `60f42a4` 的[连拍回归](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52453948997)通过 52 项单元测试和 4 项界面测试，覆盖连续两组、换位复核、解除锁定和导入录像。离线试练单另在 320、390、430 三种宽度通过 24 组检查。未在实体 iPhone 上验证取景与计时。
+
 ### iPhone · 拍完一组直接看分析
 
 在进行中的训练里拍照确认本人，用手机三脚架录一组，点「结束并分析」。拍照时只是锁定本次穿着，不会开始分析。停录时需要同一个训练、同一张训练照，保存后只处理刚刚核对过的原片。空镜最多向后找 8 秒。先看到其他人、穿着冲突、同框多人、换位或姿势不完整时，回到选人页。衣服相近时仍可能认错，必须让用户核对次数后再记组。
