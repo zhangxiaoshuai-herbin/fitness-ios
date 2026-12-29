@@ -124,6 +124,11 @@ def verify(path):
         raise ValueError("Bundled PrivacyInfo.xcprivacy differs from the app source")
     if info.get("CFBundleSupportedPlatforms") != ["iPhoneOS"]:
         raise ValueError("Expected an iPhoneOS device build")
+    if info.get("UIDeviceFamily") != [1]:
+        raise ValueError("Expected only the iPhone device family in the built app")
+    if info.get("UISupportedInterfaceOrientations") != ["UIInterfaceOrientationPortrait"]:
+        raise ValueError("The tripod guides require portrait orientation on iPhone")
+    print("Checked iPhone-only device family and portrait camera layout")
     descriptions = plistlib.loads((source / "Info.plist").read_bytes())
     for key in ("NSCameraUsageDescription", "NSMotionUsageDescription", "NSLocalNetworkUsageDescription"):
         if not descriptions.get(key) or info.get(key) != descriptions[key]:

@@ -35,7 +35,7 @@ class ResourceTests(unittest.TestCase):
             CFBundleIdentifier=self.variables["FITNESS_BUNDLE_ID"],
             CFBundleExecutable="Fitness", CFBundleName="Fitness",
             CFBundleVersion=self.variables["FITNESS_BUILD_NUMBER"],
-            CFBundleShortVersionString="0.1.0", CFBundleSupportedPlatforms=["iPhoneOS"],
+            CFBundleShortVersionString="0.1.0", CFBundleSupportedPlatforms=["iPhoneOS"], UIDeviceFamily=[1],
             FitnessPrivacyPolicyURL=self.variables["FITNESS_PRIVACY_POLICY_URL"],
             FitnessSupportURL=self.variables["FITNESS_SUPPORT_URL"],
         )
@@ -65,6 +65,22 @@ class ResourceTests(unittest.TestCase):
                         read_bundle(path)
                 else:
                     self.assertEqual(read_bundle(path), [self.info, self.manifest])
+
+    def test_app_and_ipa_require_iphone_portrait_target(self):
+        for key, wrong, reason in (
+            ("UIDeviceFamily", [1, 2], "iPhone device family"),
+            ("UIDeviceFamily", [2], "iPhone device family"),
+            ("UIDeviceFamily", [], "iPhone device family"),
+            ("UISupportedInterfaceOrientations",
+             ["UIInterfaceOrientationPortrait", "UIInterfaceOrientationLandscapeLeft"], "portrait orientation"),
+        ):
+            changed = {**self.info, key: wrong}
+            (self.app / "Info.plist").write_bytes(plistlib.dumps(changed))
+            self.export()
+            for path in (self.app, self.ipa):
+                with self.subTest(path=path.suffix, key=key, value=wrong):
+                    with self.assertRaisesRegex(ValueError, reason):
+                        verify(path)
 
     def test_signed_export_metadata_and_links(self):
         self.export()

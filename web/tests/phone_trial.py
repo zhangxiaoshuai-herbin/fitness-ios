@@ -1054,6 +1054,8 @@ def check_consecutive_and_voice(browser, width):
         ("自由拍摄识别器械","识别成了其他器械"),
         ("多种器械同时入画","多种器械时擅自选定"),
         ("全身取景后器械入画","确认全身后被换成器械"),
+        ("偏移方向提示","方向提示相反"),
+        ("开拍按钮和录像计时","第二组计时没有归零"),
     ]:
         choose("cameraCase",case)
         choose("cameraResult","符合预期")
@@ -1061,6 +1063,12 @@ def check_consecutive_and_voice(browser, width):
         if case=="自由拍摄识别器械":
             expect(q("#cameraResult option[data-guide=crowdedGuideCase]")).to_be_disabled()
             q("#guideWait").fill("7.87")
+        if case=="偏移方向提示":
+            expect(q("#cameraHint")).to_contain_text("偏移时不能开录")
+            expect(q("#cameraResult option[data-guide=recordCase]").first).to_be_disabled()
+        if case=="开拍按钮和录像计时":
+            expect(q("#cameraHint")).to_contain_text("00:00")
+            expect(q("#cameraResult option[data-guide=offsetCase]").first).to_be_disabled()
         choose("cameraResult",problem)
         expect(q("#guideWait")).to_be_disabled()
         expect(q("#guideWait")).to_have_value("")
@@ -1087,6 +1095,8 @@ def check_consecutive_and_voice(browser, width):
     expect(q("#result")).to_contain_text("中位数 0.63 秒")
     expect(q("#result")).to_contain_text("中位数 1.47 秒")
     expect(q("#result")).not_to_contain_text("7.87")
+    for case in ("偏移方向提示","开拍按钮和录像计时"):
+        expect(q("#result")).to_contain_text(case+" · 符合预期 0 次 · 异常 1 次 · 未验证 0 次")
     expect(q("#result")).to_contain_text("自由拍摄识别器械 · 符合预期 1 次 · 异常 1 次 · 未验证 0 次")
     choose("model", "iPhone 17")
     q("#os").fill("26.1")
@@ -1135,6 +1145,16 @@ def check_mobile_confirmation(browser,width):
     q("#os").fill("15")
     q("#build").fill("115")
     q("#cameraCheck summary").click()
+    choose("cameraCase","自由拍摄识别器械")
+    expect(q("#cameraHint")).to_contain_text("从自由拍摄进入")
+    expect(q("#cameraHint")).not_to_contain_text("iPhone")
+    choose("cameraCase","原机位连拍")
+    expect(q("#cameraHint")).to_contain_text("录下一组")
+    choose("cameraCase","开拍按钮和录像计时")
+    choose("cameraResult","录像时计时不走")
+    expect(q("#guideWait")).to_be_disabled()
+    choose("cameraCase","换位后确认本人")
+    expect(q("#cameraResult")).to_have_value("")
     for result in ["符合预期","需要再次点确认","一直停在黄框","误锁旁人","没能验证"]:
         choose("cameraCase","换位后确认本人")
         expect(q("#cameraHint")).to_contain_text("框里是我")
