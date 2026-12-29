@@ -1405,6 +1405,17 @@ const FitnessWorkout = (() => {
     return {videoClipID,returnMarksMs,reviewRangeMs,motionReview:ClipCount.savedReview(entry)};
   }
 
+  // Read the linked row again at record time. Correcting, removing or
+  // replacing a set must also remove its old advice from the next take.
+  function reviewedSet(owner,name,id){
+    if(!id || !acceptsRecording(owner))return;
+    const entries=current().entries;
+    const matches=entries.filter(e=>e.videoClipID===id);
+    if(matches.length!==1 || Number(matches[0].sets)!==1 || matches[0].name!==name)return;
+    const latest=entries.slice().reverse().find(e=>e.name===name && Number(e.sets)>0);
+    if(matches[0]===latest)return latest;
+  }
+
   async function reviewTake(clip,live,onSaved) {
     const source=current(),snapshot=draftSnapshot;
     if(!source || !live() || source.id!==clip.owner || !clip.id || clip.source ||
@@ -1615,5 +1626,5 @@ const FitnessWorkout = (() => {
     }
   });
 
-  return {start,addMovement,view,mount,mountClips,reviewTake,resumeSummary,result,showResult,acceptsRecording,unit:unitFor,maxAmount,names:()=>catalog().map(e=>e.name),isActive:()=>!!current(),id:()=>current()?.id,name:()=>current()?.name};
+  return {start,addMovement,view,mount,mountClips,reviewTake,reviewedSet,resumeSummary,result,showResult,acceptsRecording,unit:unitFor,maxAmount,names:()=>catalog().map(e=>e.name),isActive:()=>!!current(),id:()=>current()?.id,name:()=>current()?.name};
 })();

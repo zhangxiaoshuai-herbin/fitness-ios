@@ -497,7 +497,7 @@ const TrainingPhoto = (() => {
         // Only this specific lock may authorize skipping the person picker.
         // Unlock, retake and workout changes discard the set, including proof
         // already attached to a saved clip. Closing the preview keeps it.
-        if(owner)retained={owner,cue,verified:new WeakSet()};
+        if(owner)retained={owner,cue,lock:Symbol(),verified:new WeakSet()};
         track();
       }else if(mode==='idle' || mode==='tracking'){
         retained=null;prepare();
@@ -552,6 +552,7 @@ const TrainingPhoto = (() => {
   window.addEventListener('pagehide',release);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)close();});
   return {sync,close,release,checkWorkout,beginRecording,takeHint,
+    lockFor:id=>id && retained?.owner===id ? retained.lock : null,
     verifiedOpening:hint=>retained?.verified.has(hint)===true,
     hasReference:id=>!!id && retained?.owner===id,busy:()=>!!session?.busy()};
 })();

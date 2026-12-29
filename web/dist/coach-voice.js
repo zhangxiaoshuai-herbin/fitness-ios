@@ -39,7 +39,7 @@ globalThis.CoachVoice=(()=>{
     if(previous?.owner!==owner)previous=null;
     root.hidden=false;
     const note=root.querySelector('small'), native=window.trainingHeadset;
-    let active=false,recording=false,speaking=false,token,issue,observed=false,lastCue=-Infinity,announced,paused=false;
+    let active=false,recording=false,speaking=false,token,issue,lock,observed=false,lastCue=-Infinity,announced,paused=false;
     const sayText=text=>{if(note.textContent!==text)note.textContent=text;};
     const base=()=>native?'连接耳机后开启试听。拍照锁定后可获得动作提醒。':'拍照锁定后显示动作提醒。耳机播报仅限安卓试用版。';
     function halt(){
@@ -78,10 +78,21 @@ globalThis.CoachVoice=(()=>{
     };
     sayText(base());
     ui={
-      start(recorder,who,movement){
+      start(recorder,who,movement,context={}){
+        const last=previous;
+        previous=null;
         if(!active || owner!==who || movement!==name)return;
+        lock=context.lock;
         recording=true;token=++serial;issue=null;observed=false;announced=null;paused=false;
-        const prior=previous?.owner===owner && previous.name===name?previous.issue:reminder(name,logs);
+        // The adopted movie wins, including a corrected count or no issue.
+        // Never fall through to an older cue when that review is invalid.
+        let prior;
+        if(context.reviewed){
+          if(lock!=null && context.entry && context.entry.reviewRangeMs==null)
+            prior=reminder(name,[{entries:[context.entry]}]);
+        }else if(last?.owner===owner && last.name===name){
+          if(lock!=null && last.lock===lock)prior=last.issue;
+        }else prior=reminder(name,logs);
         if(document.querySelector('#training-photo')?.dataset.matched==='yes'){
           if(mode.value==='live')say(prior?'last_'+prior:names.get(name));
           else sayText('组间提醒已开，练完这组再看反馈。');
@@ -112,7 +123,7 @@ globalThis.CoachVoice=(()=>{
         if(!recording)return;
         recording=false;token=null;
         if(interrupted || !observed){halt();previous=null;return;}
-        previous={name,owner,issue};
+        previous={name,owner,issue,lock};
         if(issue && announced!==issue)say(issue);
         else if(!issue)sayText('这组已结束，完整分析请看训练报告。');
       },

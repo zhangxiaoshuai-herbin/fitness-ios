@@ -14,16 +14,16 @@ function setup(web=false){
   let now=0,receive;
   const window=web?{}:{trainingHeadset:{listen:fn=>{receive=fn;},send:id=>out.push(id)}};
   const box=vm.createContext({document,window,performance:{now:()=>now}});
-  for(const file of ['clip-count','coach-voice'])
+  for(const file of ['rep-compare','clip-count','coach-voice'])
     vm.runInContext(fs.readFileSync(path.join(__dirname,'../dist/'+file+'.js'),'utf8'),box);
-  const app=box.CoachVoice;
-  function open(option='live',owner='a',name='徒手深蹲'){
+  const app=box.CoachVoice, originalLock=Symbol();
+  function open(option='live',owner='a',name='徒手深蹲',context={lock:originalLock}){
     app.mount(name,owner,[]);
     assert.equal(mode.value,'off');
     if(root.hidden)return;
     mode.value=option;mode.onchange();
     if(receive)receive('ready');
-    app.start({},owner,name);
+    app.start({},owner,name,context);
   }
   const rep=(issue='hipsFirst',token=app.query()?.token)=>{
     now+=5000; app.feedback({token,complete:true,issue},true);
@@ -87,4 +87,37 @@ test('a confirmed recovery clears the pause text without repeating the last spok
     app.end(false);
     assert.deepEqual(out,sent);
   }
+});
+
+test('a saved whole-set review supersedes unreliable live cues and never restores a corrected issue',()=>{
+  const {app,open,out,rep}=setup();
+  const lock=Symbol(), name='俯卧撑';
+  const review={movement:name,range:null,cycles:[
+    {start:500,bottom:920,end:1500,angle:83,at:1200,issue:'hipsLow'}
+  ]};
+  const entry={name,videoClipID:'one',sets:'1',amount:'1',returnMarksMs:[1500],motionReview:review};
+  const next=context=>open('live','a',name,{lock,...context});
+  next();rep('hipsHigh');app.feedback(null,false);app.end(false);
+  next({reviewed:true,entry});
+  assert.equal(out.at(-1),'last_hipsLow');
+  for(const edited of [null,{...entry,amount:'4'},{...entry,motionReview:null},
+        {...entry,motionReview:{...review,partial:true}},
+        {...entry,motionReview:{...review,range:[0,1800]},reviewRangeMs:[0,1800]},
+        {...entry,motionReview:{...review,cycles:[{...review.cycles[0],issue:null}]}}]){
+    rep('hipsHigh');app.end(false);
+    next({reviewed:true,entry:edited});
+    assert.equal(out.at(-1),'push');
+  }
+});
+
+test('a fresh training photo cannot inherit the earlier live correction',()=>{
+  const {app,open,out,rep}=setup();
+  const next=lock=>open('live','same workout','徒手深蹲',{lock});
+  const first=Symbol();
+  next(first);rep();app.end(false);
+  next(first);assert.equal(out.at(-1),'last_hipsFirst');
+  rep();app.end(false);
+  next(Symbol());assert.equal(out.at(-1),'squat');
+  next(null);rep();app.end(false);
+  next(null);assert.equal(out.at(-1),'squat');
 });

@@ -208,6 +208,9 @@ test('only the photo used for this recording can authorize direct analysis',asyn
     worker.port.onmessage({data:{first:person().box,second:person(.503).box}});
     const hint=ui.takeHint(current,'one');
     assert.equal(ui.verifiedOpening(hint),true);
+    const lock=ui.lockFor('one');
+    assert.equal(typeof lock,'symbol');
+    assert.equal(ui.lockFor('another'),null);
     sync(false);
     if(scenario==='close')ui.close();
     if(scenario==='release')ui.release();
@@ -215,6 +218,7 @@ test('only the photo used for this recording can authorize direct analysis',asyn
     if(scenario==='unlock in camera')other.onclick();
     if(scenario==='retake')action.onclick();
     assert.equal(ui.verifiedOpening(hint),scenario==='close',scenario);
+    assert.equal(ui.lockFor('one'),scenario==='close'?lock:null,scenario);
     assert.equal(hint.owner,'one');
   }
 });

@@ -413,6 +413,7 @@ const FitnessCamera = (() => {
                 owner()===savedOwner && usable();
               if(current() && !dialog.open){
                 FitnessWorkout.reviewTake(local,current,amount=>{
+                  local.reviewedMovement=label;
                   local.message='已记入本次训练 · '+label+' '+amount+' 次。';
                   if(current())controls();
                 }).then(video=>{
@@ -461,7 +462,10 @@ const FitnessCamera = (() => {
       TrainingPhoto.beginRecording?.(active,recordingOwner);
       clearPreviewLimit();
       recorder=active;hint='';interruption='';
-      CoachVoice.start(active,recordingOwner,label);
+      const reviewed=!!recordingOwner && lastVideo?.owner===recordingOwner && lastVideo.reviewedMovement===label;
+      const entry=reviewed && lastVideo.verified ?
+        FitnessWorkout.reviewedSet(recordingOwner,label,lastVideo.id) : null;
+      CoachVoice.start(active,recordingOwner,label,{lock:TrainingPhoto.lockFor(recordingOwner),reviewed,entry});
       limit=setTimeout(()=>{
         if(recorder===active && active.state==='recording'){
           finishRecording('本段已录满 3 分钟。');
