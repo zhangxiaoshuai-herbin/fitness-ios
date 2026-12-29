@@ -21,10 +21,8 @@ globalThis.CoachVoice=(()=>{
       if(!Array.isArray(log?.entries))continue;
       const e=log.entries.slice().reverse().find(row=>row?.name===name);
       if(!e)continue;
-      const r=e.motionReview,range=e.reviewRangeMs??null;
-      if(!r || !Array.isArray(e.returnMarksMs) || !e.videoClipID)return;
-      const marks=e.returnMarksMs.filter(t=>!range || (t>=range[0] && t<=range[1]));
-      if(!ClipCount.valid(r,name,marks,e.amount,range))return;
+      const r=ClipCount.savedReview(e);
+      if(!r || !e.videoClipID)return;
       const f=ClipCount.feedback(r), c=r.cycles[f.i];
       return c?.at===f.at && issues.includes(c.issue) && f.at!==c.bottom ? c.issue : undefined;
     }

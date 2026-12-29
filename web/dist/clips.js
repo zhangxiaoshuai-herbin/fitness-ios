@@ -382,7 +382,8 @@ const FitnessClips=(()=>{
       if(requested && request.continueReview)directReview=()=>play.click();
       if(linked)group.append(element('small','已计入 · '+linked.name+' '+linked.amount+' 次','clip-linked'));
       else if(review)group.append(element('small','回看后可核对次数并记组','muted'));
-      if(review && ClipCount.supports(linked?.name||row.label) && !linked?.motionReview){
+      const hasReview=!!ClipCount.savedReview(linked);
+      if(review && ClipCount.supports(linked?.name||row.label) && !hasReview){
         const analyze=element('button','分析动作','button quiet compact');
         const run=verified=>{
           play.click();
@@ -397,13 +398,13 @@ const FitnessClips=(()=>{
           directReview=()=>run(!request.continueReview && request.verified===true);
         }
       }
-      if(linked?.motionReview){
+      if(hasReview){
         const moment=ClipCount.summary(group,linked,play,url,row.blob);
         if(moment && index && row.owner===owner && review.unique(row.id))
           moments.push({...moment,number:i+1});
       }
       const timing=intervalPanel(linked,url);
-      if(timing && linked?.motionReview && !timing.classList.contains('timing-warning')){
+      if(timing && hasReview && !timing.classList.contains('timing-warning')){
         const more=element('details',null,'coach-details');
         more.append(element('summary','查看回位间隔'),timing);group.append(more);
       }else if(timing)group.append(timing);

@@ -28,7 +28,7 @@ def check(browser, origin, movement, issue, text, width):
     q("#workout-video-only").click()
     p.get_by_role("button", name="分析动作", exact=True).wait_for()
     # Provide a controlled worker response to test the actual player, save and reload.
-    p.evaluate("""issue=>{
+    worker="""issue=>{
       window.Worker=class {
         terminate(){}
         postMessage({type,image}){
@@ -42,7 +42,8 @@ def check(browser, origin, movement, issue, text, width):
           queueMicrotask(()=>this.onmessage({data}));
         }
       }
-    }""", issue)
+    }"""
+    p.evaluate(worker, issue)
     p.get_by_role("button", name="分析动作", exact=True).click()
     q("#count-confirm").click()
     expect(q(".coach-found")).to_contain_text(text, timeout=16000)
@@ -89,6 +90,47 @@ def check(browser, origin, movement, issue, text, width):
     def prior_cue():
         return p.evaluate("name=>CoachVoice.reminder(name, JSON.parse(localStorage.getItem(storageKey)).logs)",movement)
     assert prior_cue()==issue
+    if movement=="徒手深蹲":
+        def saved():
+            return p.evaluate("JSON.parse(localStorage.getItem(storageKey)).logs[0].entries[0]")
+        def correct(amount):
+            edit=q("[data-correct-result-set]").first
+            edit.evaluate("el=>el.closest('details').open=true")
+            edit.click()
+            q("dialog [name=amount]").fill(str(amount))
+            q("dialog [name=kg]").fill("12.5")
+            p.get_by_role("button",name="保存更正",exact=True).click()
+            expect(q("dialog[open]")).to_have_count(0)
+            expect(q(".clip-linked")).to_contain_text(str(amount)+" 次")
+        original=saved()
+        correct(2)
+        assert saved()["motionReview"]==original["motionReview"] and prior_cue()==issue
+        correct(4)
+        assert prior_cue() is None
+        expect(q(".motion-summary")).to_have_count(0)
+        correct(2)
+        p.reload()
+        expect(q(".clip-linked")).to_contain_text("2 次")
+        assert prior_cue() is None, "Changing the count back revived the previous cue"
+        assert not saved().get("motionReview")
+        assert saved()["kg"]==12.5 and saved()["videoClipID"]==original["videoClipID"]
+        assert saved()["returnMarksMs"]==original["returnMarksMs"]
+        expect(q(".motion-summary")).to_have_count(0)
+        expect(p.get_by_role("button",name="分析动作",exact=True)).to_be_visible()
+        p.evaluate(worker, issue)
+        p.get_by_role("button",name="分析动作",exact=True).click()
+        q("#count-confirm").click()
+        expect(q("#count-apply")).to_contain_text("替换",timeout=18000)
+        q("#count-apply").click()
+        assert prior_cue() is None and not saved().get("motionReview")
+        p.get_by_role("button",name="更新已关联的一组",exact=True).click()
+        expect(q(".motion-summary")).to_be_visible()
+        assert saved()["kg"]==12.5 and saved()["videoClipID"]==original["videoClipID"]
+        assert prior_cue()==issue
+        assert not errors, errors
+        print("PASS set correction invalidates stale analysis, keeps weight and video")
+        p.close()
+        return
     assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
     jump()
     q("dialog [name=reps]").fill("4")

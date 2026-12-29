@@ -179,11 +179,16 @@ const ClipCount=(()=>{
     host.append(element('p','coach-found',info.what),tip,jump);
     return info;
   }
-  function summary(group,entry,play,url,blob){
+  function savedReview(entry){
+    if(!entry?.motionReview || !Array.isArray(entry.returnMarksMs))return;
     const r=entry.motionReview,range=entry.reviewRangeMs??null;
-    if(!Array.isArray(entry.returnMarksMs))return;
+    if(range!==null && !Array.isArray(range))return;
     const times=entry.returnMarksMs.filter(ms=>!range || (ms>=range[0] && ms<=range[1]));
-    if(!valid(r,entry.name,times,entry.amount,range))return;
+    if(valid(r,entry.name,times,Number(entry.amount),range))return r;
+  }
+  function summary(group,entry,play,url,blob){
+    const r=savedReview(entry);
+    if(!r)return;
     const panel=element('section','motion-summary');
     panel.append(element('b','','动作回顾 · '+entry.amount+' 次'));
     const seek=(ms,showTip=false)=>{
@@ -208,11 +213,11 @@ const ClipCount=(()=>{
       panel.append(compare);
     }
     group.append(panel);
-    if(info.issue && !range && entry.sets===1 && entry.unit==='次')
+    if(info.issue && !r.range && entry.sets===1 && entry.unit==='次')
       return {name:entry.name,info,panel,replay:()=>seek(info.at,true)};
   }
 
-  function mount({video,form,bar,range,clock,row,hasMarks,apply}){
+  function mount({video,form,bar,range,clock,row,hasMarks,canReplace=()=>false,apply}){
     const panel=element('section','clip-count'),note=element('p','count-note');
     note.setAttribute('role','status');
     const movement=form.elements.movement;
@@ -417,16 +422,17 @@ const ClipCount=(()=>{
         area.append(button('count-pending',label+' '+clock(data.pendingBottom),()=>seek(data.pendingBottom)));
       }
       if(!trusted)return;
-      if(hasMarks()){area.append(element('small','','已有手动标记，已保留原记录。'));return;}
+      const replacing=hasMarks() && canReplace() && !review.range;
+      if(hasMarks()&&!replacing){area.append(element('small','','已有回位标记，已保留原记录。'));return;}
       const {target,reps,kg}=form.elements;
       const quick=()=>!review.range && row.subjectHint && !row.imported && row.label===movement.value &&
         !movement.disabled && target.options.length===1 && target.value==='new' &&
         !reps.value && !kg.value && !hasMarks() && !form.querySelector('[type=submit]').disabled;
       const simple=quick();
-      const adopt=button('count-apply',simple?'改次数或填重量':'采用 '+n+' 次',()=>save(false));
+      const adopt=button('count-apply',simple?'改次数或填重量':(replacing?'替换旧标记，采用 ':'采用 ')+n+' 次',()=>save(false));
       function save(now){
         if(now && !quick()){reset('这组已有改动，请核对后保存。');return;}
-        if(movement.value!==job.name || !apply(review)){
+        if(movement.value!==job.name || !apply(review,replacing)){
           adopt.disabled=true;note.textContent='已保留原标记，请手动核对。';return;
         }
         reset('核对动作和组别后保存。');
@@ -677,5 +683,5 @@ const ClipCount=(()=>{
     }
     return {reset};
   }
-  return {supports,valid,mount,startReview,summary,feedback,reminder,highlight,focusFor,check:name=>checks.get(name)};
+  return {supports,valid,savedReview,mount,startReview,summary,feedback,reminder,highlight,focusFor,check:name=>checks.get(name)};
 })();

@@ -1066,7 +1066,7 @@ const FitnessWorkout = (() => {
       (row.prior?'<p class="muted">上次（'+escape(row.prior.date)+'） · '+escape(doseLabel(row.prior.dose,row.unit))+'</p>':'')+
       (row.prior&&row.actual?'<p class="comparison">'+escape(compareDose(row))+'</p>':'')+
       (example || (log.id && data.logs.includes(log))?resultSets(row,example):'')+
-      (row.actual&&!example&&ClipCount.check(row.name)&&!entries.some(e=>e.name===row.name&&e.motionReview)?
+      (row.actual&&!example&&ClipCount.check(row.name)&&!entries.some(e=>e.name===row.name&&ClipCount.savedReview(e))?
         '<details class="coach-details"><summary>下次练这个动作怎么自查</summary><p>'+escape(ClipCount.check(row.name))+'</p></details>':'')+
       (row.actual&&!example?button('动作历史','history-from-report','quiet compact','data-history-name="'+escape(row.name)+
         '" data-history-unit="'+escape(row.unit)+'" aria-label="查看'+escape(row.name)+'动作历史"'):'')+'</div>').join('');
@@ -1135,9 +1135,11 @@ const FitnessWorkout = (() => {
       const value=form.elements.kg?.value;
       const kg=reps && value!==''?Number(value):null;
       if(kg!==null && (!Number.isFinite(kg)||kg<0||kg>1000))return;
+      const corrected={...entry,sets:1,amount,kg};
+      if(Number(entry.amount)!==amount || !ClipCount.savedReview(entry))delete corrected.motionReview;
       const groups=[
         ...(offset>0?[{...entry,sets:offset}]:[]),
-        {...entry,sets:1,amount,kg},
+        corrected,
         ...(number-offset>1?[{...entry,sets:number-offset-1}]:[])
       ];
       submit(groups,notice);
@@ -1324,7 +1326,7 @@ const FitnessWorkout = (() => {
       const seconds=Math.floor(ms/1000);
       return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')+'.'+String(Math.floor(ms%1000/10)).padStart(2,'0');
     }
-    let assist,analysis=old?.motionReview??null;
+    let assist,analysis=ClipCount.savedReview(old)??null;
     const range=reviewWindow(video,bar,old,clock,()=>{draw();assist?.reset();});
     const included=()=>marks.filter(range.inside);
     function ready(){add.disabled=video.readyState<2 || video.seeking || !!video.error || marks.length>=999;}
@@ -1371,9 +1373,15 @@ const FitnessWorkout = (() => {
       form.elements.reps.dispatchEvent(new Event('input'));
       hint.textContent='已填入 '+count+' 次。核对动作和组别后保存。';
     };
-    assist=ClipCount.mount({video,form,bar,range,clock,row,hasMarks:()=>included().length>0,
-      apply:review=>{
-        if(included().length || marks.length+review.cycles.length>999)return false;
+    const canReplace=()=>old?.videoClipID===row.id && !!row.id && !analysis &&
+      !old.reviewRangeMs && !range.read() && form.elements.movement.value===old.name &&
+      marks.length>0 && JSON.stringify(marks)===JSON.stringify(old.returnMarksMs);
+    assist=ClipCount.mount({video,form,bar,range,clock,row,hasMarks:()=>included().length>0,canReplace,
+      apply:(review,replace)=>{
+        if(replace){
+          if(!canReplace() || review.range || review.cycles.length>999)return false;
+          marks.length=0;
+        }else if(included().length || marks.length+review.cycles.length>999)return false;
         analysis=review;
         marks.push(...review.cycles.map(c=>c.end));draw();use.click();
         hint.textContent='点时间回看。删标记不会改动已填次数。';
@@ -1393,8 +1401,8 @@ const FitnessWorkout = (() => {
   // contain many sets, but a link must always describe exactly one set.
   function captureFields(entry) {
     if(!entry.videoClipID || Number(entry.sets)!==1)return {};
-    const {videoClipID,returnMarksMs,reviewRangeMs,motionReview}=entry;
-    return {videoClipID,returnMarksMs,reviewRangeMs,motionReview};
+    const {videoClipID,returnMarksMs,reviewRangeMs}=entry;
+    return {videoClipID,returnMarksMs,reviewRangeMs,motionReview:ClipCount.savedReview(entry)};
   }
 
   async function reviewTake(clip,live,onSaved) {

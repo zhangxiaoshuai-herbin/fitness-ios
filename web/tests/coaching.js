@@ -5,6 +5,18 @@ const {readFileSync}=require('node:fs');
 const {runInNewContext}=require('node:vm');
 const read=name=>readFileSync(require.resolve('../dist/'+name+'.js'),'utf8');
 const coach=runInNewContext(read('rep-compare')+'\n'+read('clip-count')+';ClipCount');
+test('only replay advice for the same complete set, time window and return marks',()=>{
+  const name='徒手深蹲',range=[500,4000];
+  const review={movement:name,range,cycles:[{start:700,bottom:2200,end:3500,angle:95}]};
+  const entry={name,amount:'1',motionReview:review,returnMarksMs:[20,3500,4500],reviewRangeMs:range};
+  assert.equal(coach.savedReview({...entry,kg:12.5}),review);
+  assert.equal(coach.savedReview(null),undefined);
+  for(const change of [{name:'杠铃背蹲'},{amount:2},{returnMarksMs:[3400]},{reviewRangeMs:null},
+    {reviewRangeMs:[500,4200]},{motionReview:{...review,partial:true}},
+    {motionReview:{...review,stopReason:'lost'}}]){
+    assert.equal(coach.savedReview({...entry,...change}),undefined);
+  }
+});
 const moment=(number,name,issue)=>({number,name,info:{issue}});
 test('highlight the first and last clip, prefer the latest issue for each movement',()=>{
   const a=moment(1,'杠铃背蹲','hipsFirst'),b=moment(3,'杠铃背蹲','hipsFirst');
