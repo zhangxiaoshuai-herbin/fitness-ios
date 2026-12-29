@@ -11,7 +11,7 @@ iOS 使用 SwiftUI，最低 iOS 17。Android 使用内置网页资源和本机�
 - [Android 试用说明和源码](android/)包含 APK 安装、拍照确认、录像分析与数据留存说明。v94 起使用独立的[安卓内测版](android/TRIAL.md)，已有 v92 或 v93 的用户请保留旧应用。
 - [原生 iOS 源码](App/)使用仓库根目录的 [project.yml](project.yml) 生成 Xcode 工程，测试工作流见 [codemagic.yaml](codemagic.yaml)。
 
-网页版沿用上面的体验地址。当前体验站为第 105 版，包含自动取景更新，两端都刷新后，扫码连接时应能看到「每次扫码拍一组」和 90 秒的取景时限。若没有这些提示，先不要使用共享工位，改用手机三脚架。体验站与原生 App 分别发布，原生版本见 [App 提交记录](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commits/main/App)。
+网页版沿用上面的体验地址。当前体验站为第 106 版，可[直接试用自动取景](https://fitness-calendar-training.zhw445611.chatgpt.site/#camera)。两端都刷新后，扫码连接时应能看到「每次扫码拍一组」和 90 秒的取景时限。若没有这些提示，先不要使用共享工位，改用手机三脚架。体验站与原生 App 分别发布，原生版本见 [App 提交记录](https://github.com/zhangxiaoshuai-herbin/fitness-ios/commits/main/App)。
 
 本机预览可在 `web/dist` 运行 `python -m http.server 8080 --bind 127.0.0.1`，打开 [本机预览](http://127.0.0.1:8080/)。相机要获得浏览器许可，登录、扫码连接和社区发布需要托管服务。
 
@@ -185,7 +185,7 @@ iOS 使用 SwiftUI，最低 iOS 17。Android 使用内置网页资源和本机�
 
 该判断只在本次打开的训练页生效。开录时多人入镜、位置不一致、改过选段或复核依据不足时，仍需自己确认。导入、刷新、手动打开及多段录像不自动选人。开头匹配不代表整段可靠，跟踪出现歧义时会中断计数。测试见 [拍照到报告](web/tests/photo_to_report.py)和[开录边界](web/tests/training_continuity.js)。
 
-### v109 · 自动识别器械和复用机位
+### 自动识别器械和复用机位
 
 网页和安卓版的[拍摄页](https://fitness-calendar-training.zhw445611.chatgpt.site/#camera)可自动辨认下列六种轮廓。计划和专用工位已指定动作时，画面还要匹配该动作。橙色提示需要调整的部位，虚线变绿后点「开始录像」。无需点选角点。连续录制时，应用先核对当前镜头、画幅、轮廓和固定边角，匹配就沿用机位。换设备、移动三脚架、画面被遮挡或中断后自动复核。共享工位仍执行一次扫码一组的断开规则。
 
