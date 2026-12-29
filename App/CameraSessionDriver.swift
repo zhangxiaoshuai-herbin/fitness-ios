@@ -74,13 +74,13 @@ final class CameraSessionDriver: NSObject, @unchecked Sendable, AVCaptureFileOut
     }
 
     func select(_ station: GymStation?,
-                report: @escaping @MainActor @Sendable (_ ready: Bool, _ percent: Int, _ adjustment: String?, _ sampledAt: Double) -> Void) {
-        guard let station else { sampler.pause(clearGuide: true); return }
-        sampler.select(station, report: report)
+                report: @escaping @MainActor @Sendable (EquipmentFrame, Double) -> Void) {
+        guard let station, let clock = session.synchronizationClock else { sampler.pause(); return }
+        sampler.select(station, after: CMClockGetTime(clock), clock: clock, report: report)
     }
 
     func selectFullBody(report: @escaping @MainActor @Sendable (TripodEdges?, Double) -> Void) {
-        guard let clock = session.synchronizationClock else { sampler.pause(clearGuide: true); return }
+        guard let clock = session.synchronizationClock else { sampler.pause(); return }
         sampler.selectFullBody(after: CMClockGetTime(clock), clock: clock, report: report)
     }
 
@@ -200,8 +200,9 @@ private final class AlignmentSampler: NSObject, @unchecked Sendable, AVCaptureVi
     private var previousSample = -1.0
     private var fullBody: (after: CMTime, clock: CMClock,
                            report: @MainActor @Sendable (TripodEdges?, Double) -> Void)?
-    private var hold = EquipmentHold()
-    private var report: (@MainActor @Sendable (Bool, Int, String?, Double) -> Void)?
+    private var equipmentTime = EquipmentFrameTime(after: .infinity)
+    private var equipmentClock: CMClock?
+    private var report: (@MainActor @Sendable (EquipmentFrame, Double) -> Void)?
     private lazy var photoContext = CIContext(options: [.cacheIntermediates: false])
     private var photo: (id: UUID, after: CMTime, finish: @MainActor @Sendable (CGImage?) -> Void)?
 
@@ -241,16 +242,18 @@ private final class AlignmentSampler: NSObject, @unchecked Sendable, AVCaptureVi
     func selectFullBody(after: CMTime, clock: CMClock,
                         report: @escaping @MainActor @Sendable (TripodEdges?, Double) -> Void) {
         queue.async { [self] in
-            hold = EquipmentHold()
+            equipmentClock = nil
             self.report = nil
             fullBody = (after, clock, report)
             previousSample = -1
         }
     }
 
-    func select(_ station: GymStation, report: @escaping @MainActor @Sendable (Bool, Int, String?, Double) -> Void) {
+    func select(_ station: GymStation, after: CMTime, clock: CMClock,
+                report: @escaping @MainActor @Sendable (EquipmentFrame, Double) -> Void) {
         queue.async { [self] in
-            if self.station != station { hold = EquipmentHold() }
+            equipmentTime = EquipmentFrameTime(after: after.seconds)
+            equipmentClock = clock
             fullBody = nil
             self.station = station
             self.report = report
@@ -283,9 +286,9 @@ private final class AlignmentSampler: NSObject, @unchecked Sendable, AVCaptureVi
         queue.async { [self] in voice = nil; tracker = nil }
     }
 
-    func pause(clearGuide: Bool = false) {
+    func pause() {
         queue.async { [self] in
-            if clearGuide { hold = EquipmentHold() }
+            equipmentClock = nil
             fullBody = nil; report = nil; voice = nil; tracker = nil
         }
     }
@@ -322,8 +325,17 @@ private final class AlignmentSampler: NSObject, @unchecked Sendable, AVCaptureVi
         guard report != nil || fullBody != nil, time.isFinite, time - previousSample >= 0.25 || time < previousSample,
               let buffer = CMSampleBufferGetImageBuffer(sampleBuffer),
               CVPixelBufferGetPlaneCount(buffer) >= 1 else { return }
-        let resumed = previousSample < 0
-        if !resumed && (time - previousSample > 0.65 || time < previousSample) { hold = EquipmentHold() }
+        // A delayed frame left behind the review screen cannot consume the
+        // first sample slot or unlock the next recording.
+        let acquired: Double
+        if let equipmentClock {
+            guard let fresh = equipmentTime.captureTime(frame: time,
+                clock: CMClockGetTime(equipmentClock).seconds, uptime: sampledAt) else { return }
+            acquired = fresh
+        } else {
+            guard fullBody != nil else { return }
+            acquired = sampledAt
+        }
         previousSample = time
         guard CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return }
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
@@ -343,17 +355,18 @@ private final class AlignmentSampler: NSObject, @unchecked Sendable, AVCaptureVi
         }
         guard let report else { return }
         let match = EquipmentMatch.detect(expected: station, luma: luma, width: width, height: height, stride: stride)
-        let ready = hold.check(match, for: station, width: width, height: height, now: sampledAt, resumed: resumed)
-        let percent = Int((match.expected.coverage * 100).rounded())
         let adjustment: String?
         if match.ambiguous {
             adjustment = "画面里有多种轮廓，请只对准要用的器械。"
         } else if let other = match.station, other != station {
             adjustment = "画面更像\(other.equipmentName)，请对准\(station.equipmentName)。"
+        } else if let edge = match.missingEdge, match.expected.coverage >= 0.55 {
+            adjustment = "\(edge)没对上。移开遮挡，让它贴着虚线。"
         } else {
             adjustment = match.expected.adjustment(lines: station.outline, luma: luma,
                 width: width, height: height, stride: stride)
         }
-        DispatchQueue.main.async { report(ready, percent, adjustment, sampledAt) }
+        let frame = EquipmentFrame(match: match, width: width, height: height, adjustment: adjustment)
+        DispatchQueue.main.async { report(frame, acquired) }
     }
 }

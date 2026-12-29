@@ -29,6 +29,19 @@ enum GymStation: String, CaseIterable, Identifiable {
         }
     }
 
+    // Segment numbers follow the same order as the on-screen outline.
+    // Short trim may disappear, but the fixed reference rails must be visible.
+    var requiredEdges: [(index: Int, name: String)] {
+        switch self {
+        case .airSquat: return []
+        case .rack: return [(0,"左立柱"), (1,"上横梁"), (2,"右立柱")]
+        case .bench: return [(0,"凳面上沿"), (4,"左侧支脚"), (5,"右侧支脚")]
+        case .cable: return [(0,"配重塔立柱"), (1,"顶梁"), (5,"坐垫上沿")]
+        case .legPress: return [(0,"底架"), (1,"固定斜轨"), (2,"靠背边缘")]
+        case .pushup: return [(1,"训练垫远边"), (3,"训练垫近边")]
+        }
+    }
+
     var outline: [[CGPoint]] {
         func line(_ points: [(Double, Double)]) -> [CGPoint] { points.map { CGPoint(x: $0.0, y: $0.1) } }
         switch self {

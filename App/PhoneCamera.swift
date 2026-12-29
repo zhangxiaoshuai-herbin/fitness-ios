@@ -22,7 +22,24 @@ final class PhoneCamera: ObservableObject {
     private var tilt = CameraSampleWindow()
     private var displayedStation: GymStation?
     private var usesFullBody = false
-    private var nextSet: FullBodyFraming.Reference?
+    // A reference belongs to one uninterrupted capture view. It is passed
+    // through the saved-clip screen explicitly, never retained by the driver.
+    struct Reference {
+        let body: FullBodyFraming.Reference?
+        let equipment: EquipmentHold?
+    }
+    private var nextSet: Reference?
+    private var equipment = EquipmentHold()
+    @Published private(set) var reusedEquipment = false
+
+    func referenceForNextSet() -> Reference? {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard state == .ready, level, tilt.fresh(at: now), outline.fresh(at: now) else { return nil }
+        if usesFullBody { return Reference(body: fullBody.reference(now: now), equipment: nil) }
+        guard outlineReady else { return nil }
+        return Reference(body: nil, equipment: equipment)
+    }
+
     @Published private(set) var fullBody = FullBodyFraming()
     private var freshnessCheck: Task<Void, Never>?
     private var recordingFile: URL?
@@ -58,10 +75,10 @@ final class PhoneCamera: ObservableObject {
         }
     }
 
-    func select(_ station: GymStation?, repeating reference: FullBodyFraming.Reference? = nil) {
+    func select(_ station: GymStation?, repeating reference: Reference? = nil) {
         displayedStation = station
         usesFullBody = station == nil
-        nextSet = usesFullBody ? reference : nil
+        nextSet = reference
         startFraming()
     }
 
@@ -74,12 +91,15 @@ final class PhoneCamera: ObservableObject {
 
     private func startFraming() {
         let station = displayedStation
+        equipment = EquipmentHold()
+        reusedEquipment = false
         outlineReady = false
         framingHint = nil
         fitPercent = 0
         let request = outline.reset()
         guard state == .ready, lifecycle.intent == .running else { return }
-        fullBody = FullBodyFraming(repeating: nextSet)
+        fullBody = FullBodyFraming(repeating: nextSet?.body)
+        equipment = nextSet?.equipment ?? EquipmentHold()
         nextSet = nil
         if usesFullBody {
             driver.selectFullBody { [weak self] edges, time in
@@ -89,9 +109,16 @@ final class PhoneCamera: ObservableObject {
             }
             return
         }
-        driver.select(station) { [weak self] ready, percent, hint, sampledAt in
-            guard let self, self.state == .ready,
-                  self.outline.accept(request, sampledAt: sampledAt, now: ProcessInfo.processInfo.systemUptime) else { return }
+        driver.select(station) { [weak self] frame, sampledAt in
+            guard let self, let station, self.state == .ready else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            let first = self.outline.sampledAt == nil
+            guard now - sampledAt < 0.45, self.outline.accept(request, sampledAt: sampledAt, now: now) else { return }
+            let ready = self.equipment.check(frame.match, for: station, width: frame.width,
+                                             height: frame.height, now: sampledAt, resumed: first)
+            let percent = Int((frame.match.expected.coverage * 100).rounded())
+            let hint = frame.adjustment
+            if self.reusedEquipment != self.equipment.reused { self.reusedEquipment = self.equipment.reused }
             if self.framingHint != hint { self.framingHint = hint }
             if self.fitPercent != percent { self.fitPercent = percent }
             if self.outlineReady != ready { self.outlineReady = ready }
@@ -154,6 +181,8 @@ final class PhoneCamera: ObservableObject {
         motion.stopDeviceMotionUpdates()
         tilt.reset()
         outline.reset()
+        equipment = EquipmentHold()
+        reusedEquipment = false
         fullBody = FullBodyFraming()
         level = false
         outlineReady = false

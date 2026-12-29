@@ -100,6 +100,8 @@ jobs:
             )
           elif [[ "${{ inputs.suite == 'iPhone 连拍' }}" == "true" ]]; then
             scope=(
+              -only-testing:FitnessTests/OutlineFitTests
+              -only-testing:FitnessTests/CapturePlanTests
               -only-testing:FitnessTests/CameraLifecycleTests
               -only-testing:FitnessTests/CameraRecordingGateTests
               -only-testing:FitnessTests/SavedCaptureTests

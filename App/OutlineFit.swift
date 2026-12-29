@@ -64,7 +64,10 @@ struct OutlineFit {
             for (a,b) in zip(line, line.dropFirst()) {
                 let dx = (b.x-a.x)*w, dy = (b.y-a.y)*h
                 let length = hypot(dx,dy)
-                guard length >= thickness*5 else { continue }
+                guard length >= thickness*5 else {
+                    offsets.append(99) // Keep subsequent guide segment indices stable.
+                    continue
+                }
                 let tx = dx/length, ty = dy/length, nx = -ty, ny = tx
                 var best = 0, bestOffset = 0
                 for offset in -5...5 {
@@ -95,6 +98,13 @@ struct EquipmentMatch {
     let station: GymStation?
     let expected: OutlineFit
     let ambiguous: Bool
+    let missingEdge: String?
+
+    static func missingEdge(for guide: GymStation, in fit: OutlineFit) -> String? {
+        guide.requiredEdges.first { edge in
+            !fit.offsets.indices.contains(edge.index) || fit.offsets[edge.index] == 99
+        }?.name
+    }
 
     static func detect(expected: GymStation, luma: UnsafeBufferPointer<UInt8>,
                        width: Int, height: Int, stride: Int) -> Self {
@@ -103,10 +113,11 @@ struct EquipmentMatch {
         for guide in GymStation.allCases where guide != .airSquat {
             let fit = OutlineFit.measure(lines: guide.outline, luma: luma, width: width, height: height, stride: stride)
             if guide == expected { target = fit }
-            if fit.accepted { candidates.append(guide) }
+            if fit.accepted && missingEdge(for: guide, in: fit) == nil { candidates.append(guide) }
         }
         return Self(station: candidates.count == 1 ? candidates.first : nil,
-                    expected: target, ambiguous: candidates.count > 1)
+                    expected: target, ambiguous: candidates.count > 1,
+                    missingEdge: missingEdge(for: expected, in: target))
     }
 }
 
@@ -117,26 +128,53 @@ struct EquipmentHold {
     private var width = 0, height = 0, frames = 0
     private var offsets: [Int] = []
     private var last = -1.0
+    private(set) var reused = false
     mutating func check(_ match: EquipmentMatch, for guide: GymStation, width w: Int,
                         height h: Int, now: Double, resumed: Bool = false) -> Bool {
-        guard now.isFinite, match.station == guide, match.expected.accepted else {
+        guard now.isFinite, match.station == guide, !match.ambiguous, match.missingEdge == nil, match.expected.accepted else {
             self = Self()
             return false
         }
         let current = match.expected.offsets
-        let continuous = station == guide && width == w && height == h && now >= last &&
+        let continuous = station == guide && width == w && height == h && now > last &&
             now - last <= (resumed && frames == 3 ? 300 : 0.65) &&
             offsets.count == current.count && !current.isEmpty &&
             zip(offsets, current).allSatisfy { abs($0.0 - $0.1) <= 2 }
         if !continuous || (resumed && frames < 3) {
+            reused = false
             station = guide
             width = w
             height = h
             offsets = current
             frames = 0
         }
+        if resumed && continuous && frames == 3 { reused = true }
         frames = min(frames + 1, 3)
         last = now
         return frames == 3
+    }
+}
+
+// The analysis queue sends only measurements. The camera owner applies them
+// after checking the preview generation, acquisition time and selected guide.
+struct EquipmentFrame {
+    let match: EquipmentMatch
+    let width: Int
+    let height: Int
+    let adjustment: String?
+}
+
+struct EquipmentFrameTime {
+    let after: Double
+    private var previous: Double?
+
+    init(after: Double) { self.after = after }
+
+    mutating func captureTime(frame: Double, clock: Double, uptime: Double) -> Double? {
+        let age = clock - frame
+        guard after.isFinite, frame.isFinite, uptime.isFinite, frame > after,
+              age >= 0, age < 0.45, previous.map({ frame > $0 }) ?? true else { return nil }
+        previous = frame
+        return uptime - age
     }
 }

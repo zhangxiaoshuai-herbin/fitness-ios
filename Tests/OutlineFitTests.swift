@@ -44,6 +44,60 @@ final class OutlineFitTests: XCTestCase {
         }
     }
 
+    func testCannotReuseAQueuedImageFromBehindTheReport() {
+        var time = EquipmentFrameTime(after: 45)
+        XCTAssertNil(time.captureTime(frame: 44.98, clock: 45.1, uptime: 130))
+        XCTAssertNil(time.captureTime(frame: 45, clock: 45.1, uptime: 130))
+        XCTAssertNil(time.captureTime(frame: 45.1, clock: 45.8, uptime: 130))
+        XCTAssertNil(time.captureTime(frame: 46, clock: 45.9, uptime: 130))
+        XCTAssertNil(time.captureTime(frame: .nan, clock: 46, uptime: 130))
+        XCTAssertEqual(time.captureTime(frame: 46, clock: 46.25, uptime: 130), 129.75)
+        XCTAssertNil(time.captureTime(frame: 46, clock: 46.29, uptime: 130.04))
+        XCTAssertNil(time.captureTime(frame: 45.99, clock: 46.3, uptime: 130.05))
+    }
+
+    func testEveryRequiredRailMustSurviveTheFirstAndRepeatChecks() {
+        for guide in GymStation.allCases where guide != .airSquat {
+            let segments: [[CGPoint]] = guide.outline.flatMap { line in
+                zip(line, line.dropFirst()).map { [$0.0, $0.1] }
+            }
+            func detect(_ lines: [[CGPoint]]) -> EquipmentMatch {
+                silhouette(lines).withUnsafeBufferPointer {
+                    EquipmentMatch.detect(expected: guide, luma: $0, width: width, height: height, stride: rowBytes)
+                }
+            }
+            let complete = detect(segments)
+            var hold = EquipmentHold()
+            func sample(_ result: EquipmentMatch, _ time: Double, _ resumed: Bool = false) -> Bool {
+                hold.check(result, for: guide, width: width, height: height, now: time, resumed: resumed)
+            }
+            XCTAssertEqual(complete.station, guide)
+            XCTAssertFalse(sample(complete, 1))
+            XCTAssertFalse(sample(complete, 1.3))
+            XCTAssertTrue(sample(complete, 1.6))
+            XCTAssertFalse(hold.reused)
+            XCTAssertTrue(sample(complete, 45, true))
+            XCTAssertTrue(hold.reused)
+            var time = 45.0
+            for edge in guide.requiredEdges {
+                var blocked = segments
+                blocked.remove(at: edge.index)
+                let partial = detect(blocked)
+                XCTAssertEqual(partial.missingEdge, edge.name, guide.rawValue)
+                XCTAssertNotEqual(partial.station, guide, edge.name)
+                if guide == .rack { XCTAssertTrue(partial.expected.accepted, "Total coverage alone would pass") }
+                time += 20
+                XCTAssertFalse(sample(partial, time, true))
+                XCTAssertFalse(hold.reused)
+                XCTAssertFalse(sample(complete, time + 0.3))
+                XCTAssertFalse(sample(complete, time + 0.6))
+                XCTAssertTrue(sample(complete, time + 0.9))
+            }
+            XCTAssertFalse(hold.check(complete, for: guide, width: width + 1, height: height,
+                                      now: time + 2, resumed: true))
+        }
+    }
+
     func testRepeatSetReusesOnlyAfterFreshMatchingPreview() {
         var hold = EquipmentHold()
         let rack = recognize(silhouette(GymStation.rack.outline))

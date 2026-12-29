@@ -16,7 +16,7 @@ struct PhoneCaptureView: View {
     private var aligned: Bool {
         PhoneFraming.ready(station: station, level: camera.level, outlineReady: camera.outlineReady, confirmed: true)
     }
-    @State private var nextSet: FullBodyFraming.Reference?
+    @State private var nextSet: PhoneCamera.Reference?
     @State private var receipt: CaptureReceipt?
     @State private var recordingPhotoID: UUID?
     @State private var requestedPhotoID: UUID?
@@ -168,8 +168,12 @@ struct PhoneCaptureView: View {
                     if let station {
                         Text(camera.outlineReady ? "\(station.equipmentName)已对齐" : camera.framingHint ?? "轮廓覆盖 \(camera.fitPercent)% · 让\(station == .pushup ? "训练垫" : "器械")边缘贴合虚线")
                             .font(.subheadline).foregroundStyle(camera.outlineReady ? Ink.accent : Ink.muted)
-                        Text("开录前留意手脚是否全程入画。机位不变，下一组自动沿用。")
-                            .font(.footnote).foregroundStyle(Ink.muted)
+                        if aligned && camera.reusedEquipment {
+                            Text("机位没变，已沿用上组取景。").font(.footnote).foregroundStyle(Ink.accent)
+                        } else {
+                            Text("开录前留意手脚是否全程入画。机位不变，下一组自动沿用。")
+                                .font(.footnote).foregroundStyle(Ink.muted)
+                        }
                     } else {
                         Toggle("已确认整个动作都在画面内", isOn: Binding(
                             get: { camera.fullBody.confirmed }, set: { camera.confirmFullBody($0) }
@@ -187,7 +191,7 @@ struct PhoneCaptureView: View {
                             let destination = reserve()
                             if destination != nil {
                                 receipt = nil
-                                nextSet = camera.fullBody.reference(now: ProcessInfo.processInfo.systemUptime)
+                                nextSet = camera.referenceForNextSet()
                             }
                             return destination
                         } save: { file in
