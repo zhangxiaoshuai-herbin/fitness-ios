@@ -1266,6 +1266,12 @@ final class TrainingFlowTests: XCTestCase {
         if !laneChange { attachPreview("确认训练照", in: app) }
         confirm.tap()
         let unlock = app.buttons["photo.unlock"]
+        let issue = app.staticTexts["photo.issue"]
+        if !unlock.waitForExistence(timeout: 20) {
+            attachPreview("训练照未能锁定", in: app)
+            XCTFail(issue.exists ? issue.label : "训练照确认后没有出现解除锁定按钮")
+            return
+        }
         waitForVisibleAction(unlock)
         if !laneChange { attachPreview("训练前锁定本人", in: app) }
         let phone = app.buttons["capture.source.手机三脚架"]

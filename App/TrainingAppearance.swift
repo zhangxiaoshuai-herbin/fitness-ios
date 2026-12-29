@@ -185,7 +185,10 @@ struct TrainingAppearance: Equatable, Sendable {
         var lower: [Color] = []
         for (hip, knee) in sides {
             if let h = Self.point(hip, on: person), let k = Self.point(knee, on: person) {
-                lower += pixels.strip(pixels.location(h), pixels.location(k), start: 0.14, end: 0.41, minimum: 12)
+                // A loose shirt may cover the waistband, especially when Vision
+                // puts the hip above the seam. Stay on the upper half of the
+                // thigh and keep the same coverage, contrast and ambiguity checks.
+                lower += pixels.strip(pixels.location(h), pixels.location(k), start: 0.25, end: 0.50, minimum: 12)
             }
         }
         return Color.median(lower)

@@ -24,7 +24,7 @@ final class TrainingAppearanceTests: XCTestCase {
     }
 
     private func scene(_ outfits: [(CGFloat, RGB, RGB)], lying: Bool = false,
-                       knees: Bool = true, head: RGB = (75, 85, 95)) throws -> PoseFrame {
+                       knees: Bool = true, head: RGB = (75, 85, 95), longShirt: Bool = false) throws -> PoseFrame {
         let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
         let context = try XCTUnwrap(CGContext(data: nil, width: 320, height: 320, bitsPerComponent: 8,
                                                bytesPerRow: 0, space: space,
@@ -41,12 +41,22 @@ final class TrainingAppearanceTests: XCTestCase {
             paint(head, 0.8, 0.15)
             paint(shirt, 0.48, 0.32)
             paint(shorts, 0.23, 0.25)
+            if longShirt { paint(shirt, 0.413, 0.067) }
             let points = [CGPoint(x: x - 0.05, y: 0.76), CGPoint(x: x + 0.05, y: 0.76),
                           CGPoint(x: x - 0.04, y: 0.48), CGPoint(x: x + 0.04, y: 0.48),
                           CGPoint(x: x - 0.04, y: 0.25), CGPoint(x: x + 0.04, y: 0.25)]
             people.append(person(points.map { $0.applying(rotation) }, knees: knees))
         }
         return PoseFrame(image: try XCTUnwrap(context.makeImage()), people: people, time: 0)
+    }
+
+    func testShirtOverWaistDoesNotHideShortsOrPromoteAnIdenticalOutfit() throws {
+        let photo = try scene([(0.5, blue, black)], longShirt: true)
+        let reference = try XCTUnwrap(TrainingAppearance(frame: photo, person: 0))
+        XCTAssertEqual(reference.match(in: try scene([(0.5, blue, black)])), 0)
+        XCTAssertNil(reference.match(in: try scene([(0.5, blue, red)], longShirt: true)))
+        XCTAssertNil(reference.match(in: try scene([(0.25, blue, black), (0.75, blue, black)], longShirt: true)))
+        XCTAssertNil(TrainingAppearance(frame: try scene([(0.5, blue, blue)], longShirt: true), person: 0))
     }
 
     func testPhotoCueIgnoresHeadAndFollowsClothingAcrossPositionAndRotation() throws {
@@ -287,6 +297,18 @@ final class TrainingAppearanceTests: XCTestCase {
     }
 
     #if os(macOS)
+    func testFirstVisionFrameMatchesTheStandingLifterWithoutSkippingTheOpening() async throws {
+        let movie = try self.movie("squat-observed")
+        let reader = ClipPoseReader(asset: movie, station: GymStation.rack.rawValue)
+        let first = try await reader.frame(0)
+        let reference = try XCTUnwrap(TrainingAppearance(frame: first, person: 0))
+        let preview = ClipPreviewReader(url: movie.url, station: GymStation.rack.rawValue)
+        let result = try await preview.directOpening(for: reference)
+        let selected = try XCTUnwrap(result)
+        XCTAssertEqual(selected.requestedTime, 0)
+        XCTAssertEqual(selected.frameTime, first.time, accuracy: 0.002)
+    }
+
     func testDirectOpeningUsesRealMovieAndDeclinesTwoLanes() async throws {
         let station = GymStation.rack.rawValue
         let asset = try movie("squat-observed")
