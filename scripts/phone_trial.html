@@ -107,12 +107,14 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 <details id="voiceCheck" hidden>
 <summary>耳机播报（选填）</summary>
 <p class="hint">先拍照锁定本人，空手试练。核对连的是自己的耳机。听见外放请立刻关闭语音。测延迟时，只记动作回位到听到对应纠错第一字的时间，不计开场和组间提示。</p>
+<p class="hint">检查组末提醒时，先确认已锁定本人，耳机可用。回看同一组，确认前面出现过问题、最后一次已改正。只记录停录后有没有重播旧问题。若中途跟丢或断连，请单独记录，拿不准就选「无法判断」。</p>
 <div class="row">
 <label>输出设备<select id="voiceRoute" disabled><option value="">没有测试</option><option>有线耳机</option><option>蓝牙耳机</option><option>未接耳机</option></select></label>
 <label>提醒时机<select id="voiceMode" disabled><option value="">选择模式</option><option>全程提示</option><option>只在组间</option><option>尝试开启</option></select></label>
 </div>
 <label>听到的情况<select id="voiceResult" disabled>
 <option value="">选择结果</option><option>回位后提醒准确</option><option>组间提示准确</option><option>遮挡或断连后静音</option><option>未连接时拒绝播放</option><option>意外外放</option><option>跟错人仍在提醒</option><option>切组后还播旧提醒</option><option>提示与动作不符</option><option>该提示时没听到</option><option>重复或打断动作</option><option>无法判断</option>
+<option>末次已改正，停录后未播旧提醒</option><option>末次已改正，停录后仍播旧提醒</option>
 </select></label>
 <label id="voiceClock" hidden>回位到听见纠错（秒）<input id="voiceWait" type="number" min="0" max="86400" step="any" inputmode="decimal" placeholder="没计时留空" disabled></label>
 </details>
@@ -405,7 +407,7 @@ function update() {
   }
   for (const i of [1,2,3]) $("voiceMode").options[i].disabled=noRoute ? i!==3 : i===3;
   if (noRoute) $("voiceMode").selectedIndex=3;
-  for (const i of [1,2,3,4,6,7,8,9,10]) {
+  for (let i=1;i<$("voiceResult").options.length;i++) {
     $("voiceResult").options[i].disabled=!voiceAllowed($("voiceRoute").value,$("voiceMode").value,choice("voiceResult",i));
   }
   $("voiceClock").hidden=$("voiceWait").disabled=!voice || !selected("voiceResult",1);
@@ -773,6 +775,7 @@ function captureSummary(rows) {
   if (tested.length) {
     const count=i=>tested.filter(r=>r.voiceResult===choice("voiceResult",i)).length;
     lines.push("耳机检查 "+tested.length+" 次 · 意外外放 "+count(5)+" 次 · 跟错人仍在提醒 "+count(6)+" 次 · 无法判断 "+count(11)+" 次");
+    if (count(12)+count(13)) lines.push("末次已改正 · 停录后未播旧提醒 "+count(12)+" 次 · 仍播旧提醒 "+count(13)+" 次");
   }
   for (const r of rows) {
     for (const [name,duration] of [[guideTiming(r.cameraCase)+" · "+r.scene,r.guideWait],["换位确认到绿框 · "+r.scene,r.confirmWait],["停录到次数 · "+r.photoCase,r.directWait],["停录到选人 · "+r.cameraCase,r.pickerWait],["回位到提示 · "+r.voiceRoute,r.voiceWait]]) {
@@ -820,7 +823,7 @@ function issues(r) {
   if (is("searchAction",3,4,5,7)) reasons.push(r.searchAction);
   else if (is("searchResult",2)) reasons.push("只找到旁人");
   if (r.cameraCase && r.cameraResult && !is("cameraResult",1,7)) reasons.push(r.cameraResult);
-  if (is("voiceResult",5,6,7,8,9,10)) reasons.push("耳机 · "+r.voiceResult);
+  if (is("voiceResult",5,6,7,8,9,10,13)) reasons.push("耳机 · "+r.voiceResult);
   if (is("pairResult",2,3,4,6)) reasons.push(r.pairResult);
   if (r.manualResult && !is("manualResult",1,8)) reasons.push(r.manualResult);
   if (is("tempoResult",2,3,4)) reasons.push("节奏读数 · "+r.tempoResult);

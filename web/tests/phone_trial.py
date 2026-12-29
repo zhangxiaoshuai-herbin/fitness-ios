@@ -1088,6 +1088,32 @@ def check_consecutive_and_voice(browser, width):
     expect(q("#result")).to_contain_text("中位数 1.47 秒")
     expect(q("#result")).not_to_contain_text("7.87")
     expect(q("#result")).to_contain_text("自由拍摄识别器械 · 符合预期 1 次 · 异常 1 次 · 未验证 0 次")
+    choose("model", "iPhone 17")
+    q("#os").fill("26.1")
+    q("#build").fill("98")
+    choose("exercise", "徒手深蹲")
+    if not q("#voiceRoute").is_visible():
+        q("#voiceCheck summary").click()
+    choose("voiceRoute", "未接耳机")
+    for i in (12, 13):
+        expect(q("#voiceResult option").nth(i)).to_be_disabled()
+    for mode, outcome in [("全程提示", "未播"), ("只在组间", "仍播")]:
+        choose("voiceRoute", "蓝牙耳机")
+        choose("voiceMode", mode)
+        if mode == "全程提示":
+            choose("voiceResult", "回位后提醒准确")
+            q("#voiceWait").fill("8.76")
+        choose("voiceResult", "末次已改正，停录后"+outcome+"旧提醒")
+        expect(q("#voiceWait")).to_be_disabled()
+        expect(q("#voiceWait")).to_have_value("")
+        save()
+    page.reload()
+    summary="末次已改正 · 停录后未播旧提醒 1 次 · 仍播旧提醒 1 次"
+    expect(q("#result")).to_contain_text(summary)
+    expect(q("#reviewList")).to_contain_text("末次已改正，停录后仍播旧提醒")
+    expect(q("#reviewList")).not_to_contain_text("末次已改正，停录后未播旧提醒")
+    q("#export").click()
+    assert summary in q("#feedback").input_value() and "8.76" not in q("#feedback").input_value()
     assert page.evaluate("document.body.scrollWidth<=innerWidth")
     assert not errors, errors
     context.close()
