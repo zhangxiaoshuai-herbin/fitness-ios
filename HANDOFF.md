@@ -408,7 +408,9 @@ v90 安卓首次验收还出现过连续两组中的第 1 组在 3.36 秒停止�
 
 **深蹲起身和组间提醒**　实时检查沿用 95 毫秒最小间隔。曾试过在双侧膝部同时起身时缩短到 61 毫秒，[两段录像的三个起始位置](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52535739259)均未触发额外取样，已撤回加速逻辑。每次确认完整回位后，按这一次的结果更新待播的提示。若问题没有重现，取消还没说出的旧提示。未完成的一次无法证明已经改正。保留已保存的整组报告。
 
-[模拟器验证](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52521110595)通过了 38 项单元测试和 3 项界面测试。[iPhone 免签归档](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52518795568)通过。现场用[试练单](scripts/phone_trial.html)分别记录末次已改正后，有没有在停录时听到旧提示。无耳机输出时不计为通过。
+[原生录像验证](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52538189298)在提交 `465ad2c` 通过 33 项检查。按原始时间顺序解码两段每秒 24 帧的视频，分别从第 1、2、3 帧开始，与原采样方式逐帧比对。三种起点均取到 80 张单人样片画面，确认 3 次回位。合成遮挡样片每种起点均在 1 次回位后停止跟踪，停止时刻在 4.125 至 4.209 秒之间。样片的训练照取自开头一秒内可用的单人画面。这里的时间是视频进度，不能用作手机处理耗时或耳机播放延迟。
+
+[模拟器验证](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52538244172)通过了 38 项单元测试和 3 项界面测试。[iPhone 免签归档](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52538284952)通过。现场用[试练单](scripts/phone_trial.html)分别记录末次已改正后，有没有在停录时听到旧提示。无耳机输出时不计为通过。
 
 1. 进入三脚架取景页，默认关。训练照仅提供本次穿着线索，不验证人脸。深蹲看双膝，俯卧撑看双肘。单人连续两帧在起始姿势匹配训练照后，才允许开场提醒。
 2. 只读取同一场训练、同一动作、最近一次拍照后录制的上一段。上一段需要有完整报告、可靠的侧面证据且用户确认次数与分析一致。有争议就只说新动作要点。
