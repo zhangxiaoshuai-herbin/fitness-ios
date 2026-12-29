@@ -11,13 +11,14 @@ struct OutlineFit {
     // A better fit at an offset is a hint, never a capture approval. Only
     // the original unshifted guide can satisfy the alignment gate.
     func adjustment(lines: [[CGPoint]], luma: UnsafeBufferPointer<UInt8>,
-                    width: Int, height: Int, stride: Int) -> String? {
+                    width: Int, height: Int, stride: Int, discovering guide: GymStation? = nil) -> String? {
         guard !accepted, !lines.isEmpty, width >= 48, height >= 48 else { return nil }
         let shifts: [(Double, Double, Double, String)] = [
             (-1, 0, 0, "镜头向左转一点"), (1, 0, 0, "镜头向右转一点"),
             (0, -1, 0, "升高三脚架，保持手机竖直"), (0, 1, 0, "降低三脚架，保持手机竖直"),
             (0, 0, -2, "把三脚架往前移一点"), (0, 0, 2, "把三脚架往后移一点")
         ]
+        let required = guide?.requiredEdges.map { $0.index } ?? []
         var best = coverage, runnerUp = coverage
         var hint: String?
         for (x, y, zoom, text) in shifts {
@@ -31,8 +32,9 @@ struct OutlineFit {
                         return CGPoint(x: px + dx, y: py + dy)
                     }
                 }
-                let fit = Self.measure(lines: moved, luma: luma, width: width, height: height, stride: stride)
-                if fit.accepted { score = max(score, fit.coverage) }
+                let fit = Self.measure(lines: moved, luma: luma, width: width, height: height,
+                                       stride: stride, required: required)
+                if fit.accepted && (guide == nil || fit.coverage >= 0.80) { score = max(score, fit.coverage) }
             }
             if score > best {
                 runnerUp = best
@@ -46,7 +48,7 @@ struct OutlineFit {
     // Test for a continuous edge parallel to each guide, with a small allowance
     // for its thickness. Isolated high-contrast pixels do not qualify a line.
     static func measure(lines: [[CGPoint]], luma: UnsafeBufferPointer<UInt8>,
-                        width: Int, height: Int, stride: Int) -> OutlineFit {
+                        width: Int, height: Int, stride: Int, required: [Int] = []) -> OutlineFit {
         guard width >= 48, height >= 48, stride >= width, luma.count >= height * stride else {
             return OutlineFit(matched: 0, total: 0, coverage: 0)
         }
@@ -65,6 +67,7 @@ struct OutlineFit {
                 let dx = (b.x-a.x)*w, dy = (b.y-a.y)*h
                 let length = hypot(dx,dy)
                 guard length >= thickness*5 else {
+                    if required.contains(offsets.count) { return OutlineFit(matched: 0, total: 0, coverage: 0) }
                     offsets.append(99) // Keep subsequent guide segment indices stable.
                     continue
                 }
@@ -85,6 +88,11 @@ struct OutlineFit {
                         bestOffset = offset
                     }
                 }
+                // Only speculative guides may exit early. A selected guide
+                // needs the complete measurement to explain missing edges.
+                if best < 11 && required.contains(offsets.count) {
+                    return OutlineFit(matched: 0, total: 0, coverage: 0)
+                }
                 offsets.append(best >= 11 ? bestOffset : 99)
                 scores.append(Double(best)/20)
             }
@@ -94,11 +102,18 @@ struct OutlineFit {
     }
 }
 
+// This overlay can never authorize capture or seed the next set.
+struct EquipmentHint: Equatable {
+    let station: GymStation
+    let text: String
+}
+
 struct EquipmentMatch {
     let station: GymStation?
     let expected: OutlineFit
     let ambiguous: Bool
     let missingEdge: String?
+    var hint: EquipmentHint? = nil
 
     static func missingEdge(for guide: GymStation, in fit: OutlineFit) -> String? {
         guide.requiredEdges.first { edge in
@@ -110,17 +125,56 @@ struct EquipmentMatch {
                        width: Int, height: Int, stride: Int) -> Self {
         var target = OutlineFit(matched: 0, total: 0, coverage: 0)
         var candidates: [GymStation] = []
+        var unaligned: [(GymStation, OutlineFit)] = []
         for guide in GymStation.allCases where guide != .airSquat {
             let fit = OutlineFit.measure(lines: guide.outline, luma: luma, width: width, height: height, stride: stride)
             if guide == expected { target = fit }
             if fit.accepted && missingEdge(for: guide, in: fit) == nil {
                 if expected == nil { target = fit }
                 candidates.append(guide)
+            } else if expected == nil && !fit.accepted {
+                unaligned.append((guide, fit))
+            }
+        }
+        var hint: EquipmentHint?
+        if candidates.isEmpty {
+            for (guide, fit) in unaligned {
+                if let text = fit.adjustment(lines: guide.outline, luma: luma, width: width,
+                                             height: height, stride: stride, discovering: guide) {
+                    // Never let enumeration order choose between two displaced machines.
+                    if hint != nil { hint = nil; break }
+                    hint = EquipmentHint(station: guide, text: text)
+                }
             }
         }
         return Self(station: candidates.count == 1 ? candidates.first : nil,
                     expected: target, ambiguous: candidates.count > 1,
-                    missingEdge: expected.flatMap { missingEdge(for: $0, in: target) })
+                    missingEdge: expected.flatMap { missingEdge(for: $0, in: target) }, hint: hint)
+    }
+}
+
+// Require two fresh, consistent frames before giving a direction. Drop an
+// obsolete direction immediately, including when the machine comes into place.
+struct EquipmentHintHold {
+    private var prior: EquipmentHint?
+    private var width = 0, height = 0
+    private var sampled = -1.0
+
+    mutating func update(_ frame: EquipmentFrame?, at time: Double, now: Double,
+                         confirmedBody: Bool) -> EquipmentHint? {
+        guard !confirmedBody, time.isFinite, now >= time, now - time < 0.45,
+              let frame, !frame.match.ambiguous, frame.match.station == nil,
+              let current = frame.match.hint else {
+            self = Self()
+            return nil
+        }
+        let stable = prior == current && width == frame.width && height == frame.height &&
+            time > sampled && time - sampled <= 0.65
+        prior = current
+        width = frame.width
+        height = frame.height
+        sampled = time
+        return stable ? current : nil
     }
 }
 

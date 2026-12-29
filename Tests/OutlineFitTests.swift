@@ -68,6 +68,77 @@ final class OutlineFitTests: XCTestCase {
         }
     }
 
+    private func scan(_ lines: [[CGPoint]]) -> EquipmentFrame {
+        let match = silhouette(lines).withUnsafeBufferPointer {
+            EquipmentMatch.detect(expected: nil, luma: $0, width: width, height: height, stride: rowBytes)
+        }
+        return EquipmentFrame(match: match, width: width, height: height, adjustment: nil)
+    }
+
+    private func moved(_ guide: GymStation, x: Double = 0, y: Double = 0, scale: Double = 1) -> [[CGPoint]] {
+        guide.outline.map { line in line.map { point in
+            CGPoint(x: (point.x - 0.5) * scale + 0.5 + x, y: (point.y - 0.5) * scale + 0.5 + y)
+        } }
+    }
+
+    func testDisplacedEquipmentOffersADirectionWithoutApprovingCapture() {
+        for station in GymStation.allCases where station != .airSquat {
+            for sign in [-1.0, 1.0] {
+                let vertical = station == .pushup
+                let lines = vertical ? moved(station, y: sign * 0.08) : moved(station, x: sign * 0.08)
+                let frame = scan(lines)
+                let label = "\(station) \(sign)"
+                let instruction = vertical ? (sign > 0 ? "降低" : "升高") : (sign > 0 ? "向右" : "向左")
+                XCTAssertEqual(frame.match.hint?.station, station, label)
+                XCTAssertTrue(frame.match.hint?.text.contains(instruction) == true, label)
+                XCTAssertNil(frame.match.station, label)
+                var gate = EquipmentHold()
+                for n in 0..<5 {
+                    XCTAssertNil(gate.discover(frame, at: Double(n) * 0.25, confirmedBody: false), label)
+                }
+                let aligned = scan(station.outline)
+                XCTAssertNil(aligned.match.hint)
+                XCTAssertNil(gate.discover(aligned, at: 1.25, confirmedBody: false))
+                XCTAssertNil(gate.discover(aligned, at: 1.5, confirmedBody: false))
+                XCTAssertEqual(gate.discover(aligned, at: 1.75, confirmedBody: false), station)
+            }
+        }
+        XCTAssertTrue(scan(moved(.rack, scale: 0.84)).match.hint?.text.contains("往前") == true)
+        XCTAssertTrue(scan(moved(.rack, scale: 1.16)).match.hint?.text.contains("往后") == true)
+    }
+
+    func testNoDirectionForBlankCompetingOrMissingRails() {
+        XCTAssertNil(scan([]).match.hint)
+        XCTAssertNil(scan(GymStation.rack.outline + GymStation.bench.outline).match.hint)
+        XCTAssertNil(scan(moved(.rack, x: -0.08) + moved(.bench, x: 0.08)).match.hint)
+        var hidden = moved(.rack, x: 0.08)
+        hidden[0].removeLast()
+        XCTAssertNil(scan(hidden).match.hint)
+    }
+
+    func testHintNeedsConsistentNewPixelsAndYieldsToFullBodyAndAlignment() {
+        var hold = EquipmentHintHold()
+        let rack = scan(moved(.rack, x: 0.08))
+        let reverse = scan(moved(.rack, x: -0.08))
+        func observe(_ frame: EquipmentFrame?, _ time: Double, delay: Double = 0, confirmed: Bool = false) -> EquipmentHint? {
+            hold.update(frame, at: time, now: time + delay, confirmedBody: confirmed)
+        }
+        XCTAssertNil(observe(rack, 0))
+        XCTAssertNil(observe(reverse, 0.25))
+        XCTAssertNil(observe(rack, 0.5))
+        XCTAssertNotNil(observe(rack, 0.75))
+        XCTAssertNil(observe(rack, 1, confirmed: true))
+        XCTAssertNil(observe(rack, 1.25))
+        XCTAssertNil(observe(rack, 1.5, delay: 0.5))
+        XCTAssertNil(observe(rack, 2))
+        XCTAssertNil(observe(rack, 3))
+        XCTAssertNotNil(observe(rack, 3.25))
+        XCTAssertNil(observe(scan(GymStation.rack.outline), 3.5))
+        XCTAssertNil(observe(rack, 3.75))
+        XCTAssertNil(observe(nil, 4))
+        XCTAssertNil(observe(rack, 4.25))
+    }
+
     func testCannotReuseAQueuedImageFromBehindTheReport() {
         var time = EquipmentFrameTime(after: 45)
         XCTAssertNil(time.captureTime(frame: 44.98, clock: 45.1, uptime: 130))
