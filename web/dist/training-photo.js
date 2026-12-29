@@ -369,8 +369,8 @@ const TrainingPhoto = (() => {
           recheck();
         }else{
           followed=true;anchor=null;
-          status(owner && !recording?'已跟随。开录时的框会随原片保存在本机，回看请核对。旁人也会入镜。':
-            '正在跟随绿框里的人。原片也会拍到旁人。');
+          status(owner && !recording?'绿框随原片保存，旁人也会入镜。':
+            '原片也会拍到旁人。');
         }
       }else{
         status(recording?'已暂停跟随，录像继续。先练完这组。':
@@ -525,7 +525,7 @@ const TrainingPhoto = (() => {
       if(recording)return;
       reset();
     };
-    status(owner?'倒计时 5 秒，本次训练拍一次就够。只在本机比对穿着，不存照片。':'倒计时 5 秒。仅本机比对穿着，关闭相机后清除。');
+    status(owner?'倒计时 5 秒，本次训练拍一次。仅本机比对，不存照片。':'5 秒倒计时。只在本机比对，关相机即清除。');
     buttons();
     function review(value){
       if(value===reviewing || mode!=='tracking' || recording)return;

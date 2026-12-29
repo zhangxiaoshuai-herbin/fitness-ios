@@ -196,9 +196,20 @@ def check_free(page, origin):
 
 
 def check_auto_tripod(page, origin):
+    def in_frame(control):
+        expect(control).to_be_visible()
+        assert control.evaluate("""button => {
+            const view = document.querySelector('#camera-viewport').getBoundingClientRect();
+            const action = button.getBoundingClientRect();
+            return view.top >= 0 && action.bottom <= innerHeight &&
+                action.left >= 0 && action.right <= innerWidth;
+        }"""), 'The viewfinder and main action should fit without scrolling'
+
     page.goto(origin + '#camera')
     equipment = page.locator('#camera-equipment')
     expect(equipment).to_have_value('auto')
+    in_frame(page.locator('#camera-start'))
+    expect(page.locator('#camera-record')).to_be_hidden()
     page.locator('#camera-start').click()
     page.wait_for_function("document.querySelector('#live').readyState >= 2")
     viewport = page.locator('#camera-viewport')
@@ -216,12 +227,28 @@ def check_auto_tripod(page, origin):
     expect(record).to_be_enabled(timeout=10000)
     expect(equipment).to_have_value('auto')
     expect(page.locator('.ref-marker,#point-layer,#camera-reset,#camera-undo')).to_have_count(0)
+    in_frame(record)
+    expect(page.locator('#guide-title')).to_contain_text('深蹲架')
+    expect(page.locator('#guide-text')).to_be_hidden()
+    page.locator('#guide-title').click()
+    expect(page.locator('#guide-text')).to_be_visible()
+    page.locator('#guide-title').click()
+    page.locator('#view').evaluate('el => el.scrollTop = 0')
     record.click()
+    duration = page.locator('#camera-duration')
+    expect(duration).to_be_visible()
+    expect(page.locator('#capture-label')).to_have_text('录像中')
+    in_frame(page.locator('#camera-stop'))
     wait_past_hold(page)
+    page.wait_for_function("Number(document.querySelector('#camera-duration').dataset.elapsed) >= 1")
+    expect(duration.locator('time')).not_to_have_text('00:00')
     page.locator('#camera-stop').click()
+    expect(duration).to_be_hidden()
     expect(page.locator('#camera-saved')).to_contain_text('已保存', timeout=10000)
     expect(status).to_contain_text('已沿用上组取景')
     expect(record).to_be_enabled()
+    expect(record).to_have_text('录下一组')
+    in_frame(record)
     wait_past_hold(page)
     expect(status).to_contain_text('已沿用上组取景')
     mode(page, 'shift')
@@ -387,7 +414,7 @@ def check_direct_guide(page, origin):
 
 
 def check(browser, origin):
-    for scenario, width in [(check_android_encoder, 402), (check_catalog, 402), (check_direct_guide, 402), (check_auto_tripod, 402), (check_rack, 402), (check_free, 402), (check_free, 320), (check_personal_movement, 402)]:
+    for scenario, width in [(check_android_encoder, 402), (check_catalog, 402), (check_direct_guide, 402), (check_auto_tripod, 402), (check_auto_tripod, 320), (check_rack, 402), (check_free, 402), (check_free, 320), (check_personal_movement, 402)]:
         context = browser.new_context(viewport={'width': width, 'height': 874 if width == 402 else 640},
                                       timezone_id='Asia/Shanghai')
         try:

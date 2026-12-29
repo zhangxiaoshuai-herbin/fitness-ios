@@ -645,3 +645,90 @@ dialog:has(.quick-review) video{max-height:24vh!important}
 #coach-control label{display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:650}
 #coach-control select{min-height:40px;max-width:60%;font:inherit;color:var(--lime)}
 #coach-control small{display:block;font-size:.85rem;line-height:1.5;color:#d7dccf;margin-top:5px}
+
+/* Keep the finder, current instruction and shutter together. */
+.camera-grid {display:block;min-width:0}
+.camera-bar {display:flex;align-items:center;gap:6px;min-height:60px;padding-block:6px}
+.camera-bar h1 {font-size:1.25rem;line-height:1.25;letter-spacing:-.03em;margin:0;min-width:0;overflow-wrap:anywhere}
+#camera-back {display:grid;place-items:center;width:44px;min-height:44px;margin-left:-10px;flex:none;color:var(--ink);font-size:0;line-height:0;grid-template-rows:1fr}
+#camera-back span {width:13px;height:13px;border:solid currentColor;border-width:0 0 2px 2px;transform:rotate(45deg);grid-area:1/1}
+.camera-bar label {position:relative;margin-left:auto;flex:none;max-width:48%;min-width:0}
+.camera-bar .select {min-height:44px;appearance:none;border:0;border-radius:14px;background:var(--panel);font-size:.88rem;padding:0 30px 0 12px;font-weight:550}
+.camera-bar label:has(:enabled)::after {content:"";position:absolute;right:13px;top:43%;width:6px;height:6px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);pointer-events:none}
+.camera-bar .select:disabled {opacity:1;background:none;color:var(--muted);padding:0;text-align:right;text-align-last:right}
+.camera-deck .capture-frame {border-radius:18px;background-color:#20231f;background-image:linear-gradient(#b3bda111 1px,transparent 1px),linear-gradient(90deg,#b3bda111 1px,transparent 1px),radial-gradient(ellipse,#353b32,transparent 73%);box-shadow:none}
+.camera-idle {position:absolute;inset:0;margin:auto;height:47%;width:auto;color:var(--lime)}
+.has-camera .camera-idle,.camera-deck:not(.has-camera) #live {display:none}
+.camera-deck .angle-tag,.camera-deck .capture-label {color:var(--ink);font-weight:600;font-size:.81rem;line-height:1.4;border-radius:10px;padding:4px 8px;background:#101210e6}
+.camera-deck .capture-frame.aligned .capture-label {color:var(--lime)}
+.camera-deck .is-recording .capture-label {font-variant-numeric:tabular-nums;white-space:pre}
+.camera-deck .is-recording .capture-label::before {display:inline-block;content:"";width:8px;height:8px;border-radius:50%;background:#ff6752;margin-right:6px;vertical-align:1px}
+.camera-deck .is-recording .angle-tag {display:none}
+#camera-duration {margin:clamp(12px,3.5dvh,40px) 0 18px;font-variant-numeric:tabular-nums}
+.take-clock {display:flex;align-items:baseline;justify-content:center;gap:10px;color:var(--muted);font-size:1.06rem}
+.take-clock time {font-weight:650;font-size:clamp(2.3rem,7dvh,4.5rem);color:var(--ink);line-height:1.1;letter-spacing:-.04em}
+.take-track {margin-top:14px;height:7px;background:linear-gradient(to right,var(--lime) var(--elapsed),#464942 var(--elapsed));mask-image:repeating-linear-gradient(90deg,#000 0 calc(100%/36 - 3px),transparent calc(100%/36 - 3px) calc(100%/36))}
+.nearly-done .take-clock time {color:#ffac8f}
+.is-filming .frame-feedback p {text-align:center}
+.is-filming #training-photo {border:0;padding:0}
+.is-filming #training-photo #photo-hint {text-align:center}
+.is-filming #training-photo .photo-controls:has(button:not([hidden])) {display:flex}
+.is-filming #training-photo .photo-controls {display:none}
+.is-filming .camera-actions .button {min-height:58px}
+@media(max-height:670px) {
+  #camera-duration {margin:8px 0}
+  .take-track {margin-top:6px}
+  .camera-deck.is-filming .frame-feedback {margin:8px 0}
+}
+.camera-deck .frame-feedback {margin:12px 0;gap:9px;align-items:baseline}
+.camera-deck .frame-feedback p {line-height:1.4;font-size:.94rem;min-height:auto}
+.camera-deck.has-camera:not(.is-filming) .frame-feedback::before {content:"";width:8px;height:8px;border-radius:50%;background:#ffb462;flex-shrink:0;transform:translateY(-1px)}
+.camera-deck:has(.aligned) .frame-feedback::before {background:var(--lime)!important}
+.camera-deck #capture-progress {height:3px;margin:-3px 0 10px;border-radius:6px;overflow:hidden}
+.camera-deck:not(.has-camera) #capture-progress,.is-filming #capture-progress,
+.is-filming .framing-confirm,.is-choosing .framing-confirm,.is-choosing #coach-control,
+.is-choosing .frame-feedback,.is-choosing #capture-progress,.is-filming + .camera-notes {display:none}
+.camera-deck .framing-confirm {min-height:44px;margin:-3px 0 4px}
+.camera-deck #training-photo {margin:6px 0 0;padding:0 0 8px}
+.camera-deck #training-photo:is([data-mode=idle],[data-mode=tracking]:not([data-matched=check])):not([hidden]) {display:flex;align-items:center;gap:10px}
+.camera-deck #photo-hint {font-size:.875rem;line-height:1.4;margin:0;overflow-wrap:anywhere;text-wrap:pretty}
+.camera-deck .photo-controls {flex-shrink:0}
+.camera-deck .photo-controls button {font-size:.91rem;font-weight:600;padding-inline:10px}
+.camera-deck #training-photo[data-mode=idle] #photo-action {padding-inline:12px}
+.camera-deck:not(.offer-lock) #training-photo[data-mode=idle] #photo-action {background:#2b2e28;color:var(--ink)}
+.camera-deck #training-photo[data-mode=tracking] .photo-controls {order:1;gap:2px}
+.camera-deck #training-photo[data-mode=tracking] #photo-hint {flex:1;color:var(--muted)}
+.camera-deck #training-photo[data-matched=check] #photo-hint {color:#ffce85}
+.camera-deck #training-photo[data-mode=confirm] .photo-controls {margin-bottom:6px}
+.camera-deck #training-photo[data-mode=confirm] #photo-action {flex:1}
+.camera-deck #coach-control:not([hidden]) {background:transparent;margin:0;padding:0 0 8px}
+.camera-deck #coach-control label {min-height:44px;font-weight:500;font-size:.92rem}
+.camera-deck #coach-control select {min-height:44px;padding:0 4px 0 10px;border:none;background:var(--panel);border-radius:12px}
+.camera-deck #coach-control.hide-mode label,.camera-deck #coach-control.hide-mode:has(small[hidden]) {display:none}
+.camera-deck #coach-control small {font-size:.91rem;margin:3px 0}
+.camera-actions {display:flex;align-items:stretch;margin-top:6px;gap:10px;flex-wrap:nowrap}
+.camera-actions .button {min-height:52px;border-radius:16px;padding:8px 13px;flex:none}
+.camera-actions .primary {display:flex;flex:1;gap:9px;align-items:center;justify-content:center;font-size:1.05rem;letter-spacing:.01em}
+.camera-actions #camera-record::before,.camera-actions :is(#camera-analyze,#camera-stop.primary)::before {content:"";width:13px;height:13px;border-radius:50%;background:currentColor;flex:none}
+.camera-actions :is(#camera-analyze,#camera-stop.primary)::before {border-radius:3px}
+.camera-actions .quiet {background:var(--panel);border-color:transparent;color:#d9d8ce}
+.camera-deck.offer-lock:not(.is-filming) .camera-actions #camera-record {background:var(--panel2);color:var(--ink)}
+.camera-deck.is-choosing .camera-actions {justify-content:center}
+.camera-deck.is-choosing .camera-actions .quiet {background:none;color:var(--muted)}
+.camera-deck #camera-saved {font-size:.9rem;line-height:1.5;margin:10px 0 0}
+.camera-deck #camera-download {color:var(--lime);padding-inline:0;border:none;font-size:.9rem;margin:0}
+.camera-notes {margin-top:16px;color:var(--muted);font-size:.92rem}
+.camera-notes details {border-top:1px solid var(--line)}
+.camera-notes summary {cursor:pointer;list-style:none;font-weight:500;min-height:48px;display:flex;align-items:center;justify-content:space-between;padding:10px 2px}
+.camera-notes summary::-webkit-details-marker {display:none}
+.camera-notes summary::after {content:"";width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin-right:6px}
+.camera-notes [open] summary {color:var(--ink)}
+.camera-notes [open] summary::after {transform:rotate(225deg)}
+.camera-notes details[open] {padding-bottom:12px}
+.camera-notes p {line-height:1.6;margin:0 0 9px}
+@media(max-width:355px) {
+  .camera-bar h1 {font-size:1.1rem}
+  .camera-actions .button {min-height:48px;padding-inline:10px;font-size:.9rem}
+  .camera-deck .photo-controls button {padding-inline:6px}
+  .camera-deck #training-photo[data-mode=idle] #photo-action {padding-inline:8px}
+}

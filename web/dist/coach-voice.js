@@ -40,7 +40,10 @@ globalThis.CoachVoice=(()=>{
     root.hidden=false;
     const note=root.querySelector('small'), native=window.trainingHeadset;
     let active=false,recording=false,speaking=false,token,issue,lock,observed=false,lastCue=-Infinity,announced,paused=false;
-    const sayText=text=>{if(note.textContent!==text)note.textContent=text;};
+    const sayText=text=>{
+      if(note.textContent!==text)note.textContent=text;
+      note.hidden=text===base();
+    };
     const base=()=>native?'连接耳机后开启试听。拍照锁定后可获得动作提醒。':'拍照锁定后显示动作提醒。耳机播报仅限安卓试用版。';
     function halt(){
       if(speaking)native?.send('quiet');

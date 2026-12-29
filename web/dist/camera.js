@@ -11,7 +11,7 @@ const FitnessCamera = (() => {
   let previewTimer, previewEnd=0, failedInput=null;
   // One explicit stop action may open only this recorder's saved movie.
   const analyzeOnStop=new WeakSet();
-  let reviewing=null;
+  let reviewing=null,startedAt=0;
   const stationPreviewMs=90000;
   const finishStation='工位已断开。';
   function clearPreviewLimit(){
@@ -60,33 +60,44 @@ const FitnessCamera = (() => {
     const general=template===free;
     const options = guides.map(item => '<option value="'+item.id+'" '+(item===template?'selected':'')+'>'+item.name+'</option>').join('');
     const fromWorkout=!!owner();
-    return '<a id="camera-back" class="focus-back" href="'+(fromWorkout?'#workout':'#train')+'"><span aria-hidden="true">‹</span> '+
-      (fromWorkout?'返回本次训练':'返回训练')+'</a>'+head('拍摄这组',general?(exercise?escape(exercise.name)+' · ':'')+(exercise?.name==='徒手深蹲'&&fromWorkout?'锁定本人后，录完就能看这组建议':'仅录像，手动记组'):'对准器械，虚线变绿就能开拍。')+
-      '<div class="camera-grid"><section class="panel"><div class="panel-head"><h2>取景参照</h2><label><select aria-label="取景参照" id="camera-equipment" class="select">'+options+'</select></label></div>'+
+    const title=exercise?.name||(state?.fitnessStationLink?'工位拍摄':'自由拍摄');
+    return '<div class="camera-grid"><section class="camera-deck" aria-label="拍摄这组">'+
+      '<header class="camera-bar"><a id="camera-back" href="'+(fromWorkout?'#workout':'#train')+'"><span aria-hidden="true">‹</span>'+
+      (fromWorkout?'返回本次训练':'返回训练')+'</a><h1>'+escape(title)+'</h1>'+
+      '<label><select aria-label="取景参照" id="camera-equipment" class="select">'+options+'</select></label></header>'+
       '<div class="capture-frame" id="camera-viewport" role="group" aria-label="'+(general?'全身取景区，请确认四角内有足够的动作空间':'自动识别器械，虚线变绿后可以录像')+'">'+
+      (template===automatic?'<svg class="camera-idle" aria-hidden="true" viewBox="0 0 126 120" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">'+
+        '<path d="M7 34V16H25 M101 16H119V34 M7 77V95H24 M102 95H119V77" stroke-width="2.5" stroke-dasharray="7 5" />'+
+        '<rect x="47" y="9" width="32" height="52" rx="6" transform="rotate(6 63 35)" fill="#222522"/>'+
+        '<circle cx="58" cy="19" r="3" fill="currentColor"/><path d="M55 50l12 1M55 67h16M63 69v37M59 69l-21 39M67 69l22 37"/>'+
+        '<path d="M90 29l10-4M88 20l5-9" stroke="#f7f4e8"/></svg>':'')+
       '<video id="live" autoplay muted playsinline></video><div class="machine-outline">'+renderOutline(template.id)+'</div>'+
       '<span class="angle-tag">'+template.view+'</span><span class="capture-label" id="capture-label">虚线示意</span><div id="photo-overlay"></div></div>'+
       '<div id="training-photo" hidden><div class="photo-controls"><button id="photo-action" type="button">拍照锁定本人</button><button id="photo-verify" type="button" hidden>框里是我</button><button type="button" id="photo-secondary" hidden>取消</button></div><p id="photo-hint" role="status"></p></div>'+
+      '<div id="camera-duration" hidden><div class="take-clock"><time>00:00</time><span> / 03:00</span></div><div class="take-track" aria-hidden="true"></div></div>'+
       '<div class="frame-feedback"><p class="capture-status" id="camera-status" role="status"></p></div><progress id="capture-progress" max="1" value="0" aria-label="机位稳定度"></progress>'+
       (state?.fitnessStationLink?'<p class="muted" id="station-remaining"></p>':'')+
       (general?'<label class="framing-confirm"><input type="checkbox" id="camera-confirm" disabled>已试做，确认动作全程在画面内</label>':'')+
       '<div id="coach-control" hidden><label><span>'+(window.trainingHeadset?'耳机语音':'动作提醒')+'</span><select id="coach-mode" class="select" aria-label="训练提醒方式"><option value="off">关闭</option><option value="live">全程提示</option><option value="rest">只在组间</option></select></label><small></small></div>'+
       '<div id="camera-workout-choice" class="section-gap" hidden><label><input id="camera-attach" type="checkbox"> <span></span></label></div>'+
-      '<div class="actions">'+button('打开摄像头','start-camera','primary','id="camera-start"')+
+      '<div class="actions camera-actions">'+button('打开摄像头','start-camera','primary','id="camera-start"')+
       button('开始录像','record','primary','id="camera-record" hidden disabled')+
       '<button type="button" class="button primary" id="camera-analyze" hidden>结束并分析</button>'+
       button('结束录像','stop-record','primary','id="camera-stop" hidden')+'</div><p class="muted section-gap" id="camera-saved" role="status" hidden></p><a id="camera-download" class="button quiet section-gap" hidden>下载本地录像</a></section>'+
-      '<aside class="panel vspace"><span class="label">'+template.name+'</span><h2>'+template.view+'</h2><p>'+template.instruction+'</p>'+
-      (general?'<p class="muted">这里检查画面两侧的背景是否稳定。请自己确认人和器材都在画面里。调整三脚架后要重新确认。</p>':
-        '<p class="muted">机位不变，下一组直接拍。移动手机后会自动重新对齐，请留意手脚是否全程入画。</p>')+
-      (exercise&&!general?'<h3>'+escape(exercise.name)+'的动作取景</h3><p class="muted">'+escape(exercise.frame)+'，动作全程留在画面内。</p>':'')+
+      '<aside class="camera-notes"><details class="camera-guide"><summary id="guide-title">怎么摆手机</summary>'+
+      '<p id="guide-text">'+template.instruction+'</p>'+
+      (general?'<p>让画面两侧留有固定参照。保持机位不动，下一组就能沿用取景。</p>':
+        '<p>手脚全程入画。移开遮挡或挪动手机后，等虚线重新变绿。</p>')+
+      (exercise&&!general?'<p>'+escape(exercise.name)+' · '+escape(exercise.frame)+'，动作全程留在画面内。</p>':'')+
+      '<p>每段最多 3 分钟，静音录像保存在本机。</p></details>'+
       '<details class="photo-guide"><summary>怎样让镜头跟着我？</summary>'+
+      '<p>需要动作分析时，从本次训练的动作进入拍摄。锁定本人后，支持分析的动作会显示「结束并分析」。网页提供文字提醒，安卓内测版可连接耳机。</p>'+
       '<p>打开摄像头，点「拍照锁定本人」。站到训练位置，让肩膀和膝盖都入镜。倒计时 5 秒后拍一张，确认绿框里是你。</p>'+
       '<p>上衣和裤子颜色分明时更容易辨认。换衣服后请重拍。黄框出现时，确认是你再继续。录像仍会拍到旁人，请先征得同意。</p>'+
       '<p>照片只在手机或电脑上处理，不保存原图。同一场训练可沿用穿着信息，解除或结束训练后清除。单独拍摄时，关掉相机即清除。</p>'+
       '<p>关联训练后，开录第一秒仍能跟上你时，会把绿框位置和时间随这段录像保存在本机。拍完立即分析时，会先核对开录位置。对不上时请自己确认。删除录像时一起清除。</p>'+
       '<a href="training-photo-notices.txt" rel="noopener" target="_blank">识别组件和许可</a></details>'+
-      '<p class="muted">使用健身房工位时，请用系统相机扫描设备上的二维码。</p>'+FitnessStation.entrance()+'</aside></div>';
+      '<details class="camera-station"><summary>使用健身房工位</summary><p>用手机系统相机扫描器械旁的二维码。准备把这台设备当摄像头时，再设置工位。</p>'+FitnessStation.entrance()+'</details></aside></div>';
   }
 
   function reset(message='') {
@@ -105,8 +116,22 @@ const FitnessCamera = (() => {
       viewport.dataset.guide=guide.id;
       viewport.querySelector('.machine-outline').innerHTML=renderOutline(guide.id);
       viewport.querySelector('.angle-tag').textContent=guide.view;
+      el('guide-title').textContent=guide===automatic?'三脚架怎么摆？':guide===free?'怎么拍全身？':guide.name+'怎么拍？';
+      el('guide-text').textContent=guide.instruction;
     }
     viewport.classList.toggle('auto-guide',template!==free);
+  }
+
+  function updateClock() {
+    const seconds=Math.max(0,Math.min(180,Math.floor((performance.now()-startedAt)/1000)));
+    const pad=n=>String(n).padStart(2,'0');
+    const text=pad(Math.floor(seconds/60))+':'+pad(seconds%60);
+    const duration=el('camera-duration'), clock=duration.querySelector('time');
+    if(clock.textContent===text && duration.dataset.elapsed===String(seconds))return;
+    clock.textContent=text;
+    duration.dataset.elapsed=String(seconds);
+    duration.classList.toggle('nearly-done',seconds>=165);
+    duration.style.setProperty('--elapsed',(seconds*100/180)+'%');
   }
 
   function controls() {
@@ -133,7 +158,10 @@ const FitnessCamera = (() => {
     attach.disabled=recording||pending||lost;
     if(!choice.hidden)choice.querySelector('span').textContent='附到本次训练 · '+FitnessWorkout.name();
     el('camera-back').href=linked?'#workout':'#train';
-    el('camera-back').lastChild.textContent=linked?' 返回本次训练':' 返回训练';
+    if(el('camera-back').dataset.target!==String(!!linked)){
+      el('camera-back').setAttribute('aria-label',linked?'返回本次训练':'返回训练');
+      el('camera-back').dataset.target=String(!!linked);
+    }
     const needsScan=history.state?.fitnessStationLink && !FitnessStation.invited() && !FitnessStation.connected();
     start.textContent = needsScan?'请重新扫码':FitnessStation.invited()?'确认连接工位':FitnessStation.connected()?'结束工位连接':stream?'关闭摄像头':'打开摄像头';
     start.className='button '+(stream?'quiet':'primary');
@@ -155,29 +183,47 @@ const FitnessCamera = (() => {
       attach.disabled=true;
     }
     capture.disabled = !!reviewing || TrainingPhoto.busy() || !usable() || !verdict.ready || !confirmed() || lost || recording || !window.MediaRecorder;
-    capture.hidden = !stream || recording;
+    const choosing=TrainingPhoto.busy();
+    capture.hidden = !stream || recording || choosing;
+    const deck=el('camera-viewport').closest('.camera-deck');
+    deck.classList.toggle('is-filming',recording);
+    deck.classList.toggle('has-camera',!!stream);
+    deck.classList.toggle('is-choosing',choosing);
+    const canAnalyze=!!linked && !history.state?.fitnessStationLink && ClipCount.supports(exercise?.name);
+    const needsPhoto=canAnalyze && !TrainingPhoto.hasReference(linked);
+    deck.classList.toggle('offer-lock',needsPhoto);
+    const coach=el('coach-control'), mode=el('coach-mode');
+    const inactive=recording && mode.value==='off';
+    coach.classList.toggle('hide-mode',inactive);
+    mode.disabled=inactive;
     const analyze=el('camera-analyze'), stop=el('camera-stop');
-    const direct=recording && !lost && linked && !history.state?.fitnessStationLink &&
-      ClipCount.supports(exercise?.name) && TrainingPhoto.hasReference(linked);
+    const direct=recording && !lost && canAnalyze && !needsPhoto;
     analyze.hidden=!direct;
     stop.hidden=!recording;
     stop.textContent=direct?'仅结束录像':'结束录像';
     stop.className='button '+(direct?'quiet':'primary');
-    el('capture-label').textContent = recording?'● 录像中':!stream?'虚线示意':template===free?'实时取景':
-      verdict.ready?'已对齐':verdict.code==='holding'?'保持稳定':'自动识别中';
+    el('camera-duration').hidden=!recording;
+    if(recording){
+      el('capture-label').textContent='录像中';
+      updateClock();
+    }
+    else el('capture-label').textContent=!stream?'取景示意':template===free?'实时取景':
+      verdict.ready?'已对齐':verdict.code==='holding'?'保持稳定':verdict.suggestion?'请调整':'自动识别中';
     el('camera-viewport').classList.toggle('aligned', verdict.ready && !recording);
     el('camera-viewport').classList.toggle('is-recording', recording);
     el('capture-progress').value = verdict.progress || 0;
-    let message = template===free?'打开摄像头，先看看四角虚线内能否装下整个动作。':'打开摄像头，对准器械。';
+    let message = template===free?'试做一次，确认从头到脚都能拍到。':
+      template===automatic?'把整台器械放进画面，虚线变绿就能拍。':'把'+template.name+'对准虚线，变绿就能拍。';
     if (FitnessStation.invited()) message = '已扫描工位。确认连接后，设备才会传送画面。';
     if (needsScan) message = '请用系统相机扫描工位屏幕上的新二维码。';
-    if (!pending && !stream && !needsScan && !FitnessStation.invited()) message += ' 打开后可拍照锁定本人。';
+    if (!pending && !stream && !needsScan && !FitnessStation.invited() && canAnalyze)
+      message += needsPhoto?' 拍照锁定后，录完能直接看分析。':' 本次训练已拍过照，会自动找你。';
     if (pending) message = '正在连接摄像头…';
     if (stream) message = verdict.message || (template===free?'正在检查画面…':'正在识别器械…');
     if (stream && !window.MediaRecorder) message = '此浏览器可校准取景，录像需要支持 MediaRecorder 的浏览器。';
     if (stream && template===free && verdict.ready) message=confirmed()?'取景已确认，可以开拍。':'画面已稳，试做一次后确认完整入镜。';
     if (hint) message = hint;
-    if (TrainingPhoto.busy()) message='拍照和录像分开，确认后再检查取景。';
+    if (choosing) message='';
     // A detached recording belongs in the local library. Its download must
     // never reappear in the next workout, standalone preview or station turn.
     const relevant = lastVideo && (!lost || !lastVideo.owner) &&
@@ -185,7 +231,7 @@ const FitnessCamera = (() => {
       lastVideo.source === (history.state?.fitnessStationLink ?? null);
     // Keep the save receipt visible without hiding live framing instructions.
     const receipt = el('camera-saved');
-    capture.textContent=relevant && lastVideo.id && lastVideo.owner?'录下一组':'开始录像';
+    capture.textContent=relevant && lastVideo.id?'录下一组':needsPhoto?'仅录像':'开始录像';
     const separate = relevant && !recording && (!!stream || lost) && !!lastVideo.message;
     const failed=stream && failedInput===stream && !recording;
     receipt.hidden = !separate && !failed;
@@ -194,7 +240,7 @@ const FitnessCamera = (() => {
     if (relevant && !recording && !stream && lastVideo.message && !hint) message = lastVideo.message;
     if (recording) {
       const cue=exercise?.name==='高位下拉'?'上放回位':exercise?.name==='俯卧撑'?'撑起':exercise?.name?.includes('深蹲')?'站稳':'回到起始位置';
-      message='正在录像。最后一次'+cue+'后，等 1 秒再结束录像。';
+      message='最后一次'+cue+'后，等 1 秒再结束录像。';
     }
     if (lost) message='原训练已结束或已切换，也可能暂时无法读取。取景已停止。'+
       (hint && !stream && !recording ? hint : '请返回训练页重新进入拍摄。');
@@ -219,7 +265,8 @@ const FitnessCamera = (() => {
   function evaluate() {
     if (!openPage() || !(stream || pending)) return;
     if (lostWorkout()) { checkWorkout(); return; }
-    if (!stream || recorder || reviewing) return;
+    if (recorder) { updateClock();return; }
+    if (!stream || reviewing) return;
     if (!usable()) {
       reset('摄像画面中断，恢复后自动检查机位。');
     } else {
@@ -458,6 +505,7 @@ const FitnessCamera = (() => {
         if (openPage()) { controls(); }
       };
       active.start(1000);
+      startedAt=performance.now();
       failedInput=null;
       TrainingPhoto.beginRecording?.(active,recordingOwner);
       clearPreviewLimit();
