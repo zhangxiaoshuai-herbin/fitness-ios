@@ -408,7 +408,9 @@ struct ClipSelectionPanel: View {
             guard !Task.isCancelled, search == target, request == target.request, last == target.last,
                   window.end == target.end, !editingEnd else { return }
             search = nil
-            warning = "暂时找不到合适的画面。可以拖动时间条自己选。"
+            warning = ClipAnalysisFailure.isPoseUnavailable(error)
+                ? ClipAnalysisFailure.poseUnavailable(nil).message
+                : "暂时找不到合适的画面。可以拖动时间条自己选。"
         }
     }
 
@@ -472,7 +474,9 @@ struct ClipSelectionPanel: View {
             lookedAhead = true
         } catch {
             guard !Task.isCancelled, pending == request else { return }
-            if still != nil {
+            if ClipAnalysisFailure.isPoseUnavailable(error) {
+                warning = ClipAnalysisFailure.poseUnavailable(nil).message
+            } else if still != nil {
                 warning = "画面已读到，暂时无法识别人物。可以换一帧，或回看整段手动核对。"
             } else if duration == 0 {
                 warning = "无法读取这段录像的时长，请检查原片是否完整。"

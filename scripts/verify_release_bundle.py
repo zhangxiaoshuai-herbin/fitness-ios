@@ -38,6 +38,8 @@ def check_resources(files, read):
     test_media = {file.name for file in (SOURCE.parent / "Tests" / "Fixtures").iterdir()
                   if file.suffix.lower() in (".mov", ".mp4")}
     for name in files:
+        if Path(name).name == "squat-vision.json":
+            raise ValueError("Simulator pose observations in app bundle")
         if Path(name).name in test_media:
             raise ValueError(f"Test recording in app bundle: {name}")
 

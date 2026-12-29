@@ -3,6 +3,43 @@ import XCTest
 
 final class ClipAnalysisJobTests: XCTestCase {
     @MainActor
+    func testUnavailablePoseModelKeepsMovieAndSelectionWithoutCounting() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let state = folder.appending(path: "state.json")
+        let store = FitnessStore(stateURL: state)
+        let movie = folder.appending(path: "movie.mov")
+        let original = Data([3, 1, 4, 1, 5])
+        try original.write(to: movie)
+        XCTAssertTrue(store.saveClip(file: movie, station: GymStation.rack.rawValue, workoutID: nil))
+        let clip = try XCTUnwrap(store.clips.first)
+        let target = ClipAnalysisSelection(requestedTime: 0, frameTime: 0,
+                                          torso: TorsoLocation(center: CGPoint(x: 0.6, y: 0.4), span: 0.2),
+                                          queuedAt: Date(timeIntervalSince1970: 45))
+        XCTAssertTrue(store.enqueueAnalysis(for: clip.id, selection: target))
+        store.suspendPendingAnalyses()
+        let failed = try XCTUnwrap(store.startAnalysis(for: clip.id) { _ in
+            throw NSError(domain: "com.apple.Vision", code: 9,
+                          userInfo: [NSLocalizedDescriptionKey: "sensitive-model-path"])
+        })
+        await failed.value
+        let reopened = FitnessStore(stateURL: state)
+        let saved = try XCTUnwrap(reopened.clips.first)
+        XCTAssertEqual(try Data(contentsOf: reopened.clipURL(saved)), original)
+        XCTAssertEqual(saved.analysisFailure, .poseUnavailable(target))
+        XCTAssertNil(saved.review)
+        XCTAssertNil(saved.confirmedRepetitions)
+        XCTAssertTrue(reopened.analysisLabel(for: saved).contains("人体识别"))
+        XCTAssertFalse(try String(contentsOf: state, encoding: .utf8).contains("sensitive-model-path"))
+        XCTAssertFalse(ClipAnalysisFailure.isPoseUnavailable(NSError(domain: "other", code: 9)))
+        XCTAssertFalse(ClipAnalysisFailure.isPoseUnavailable(NSError(domain: "com.apple.Vision", code: 1)))
+        XCTAssertTrue(reopened.retryAnalysis(for: saved.id))
+        XCTAssertEqual(reopened.clips.first?.pendingAnalysis?.torso, target.torso)
+        reopened.suspendPendingAnalyses()
+    }
+
+    @MainActor
     func testFailedAnalysisSurvivesRelaunchAndOnlyRetriesTheSelectedPerson() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

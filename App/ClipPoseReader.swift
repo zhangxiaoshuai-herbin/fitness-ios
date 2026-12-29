@@ -55,27 +55,6 @@ struct PoseFrame {
     var association: PoseAssociation { PoseAssociation(torsos: people.map(\.torso), boxes: people.map(\.box)) }
 }
 
-#if DEBUG && targetEnvironment(simulator)
-// The simulator has no camera and sometimes no Vision runtime. These points
-// annotate the first still of squat-observed.mp4, in 720 x 406 source pixels.
-// Only the detector is substituted. The live appearance check still reads RGB.
-enum TrainingPhotoFixture {
-    static func frame(image: CGImage, time: Double) -> PoseFrame {
-        func joint(_ x: CGFloat, _ y: CGFloat) -> PosePerson.Joint {
-            .init(location: CGPoint(x: x / 720, y: 1 - y / 406), confidence: 0.96)
-        }
-        let subject = PosePerson(joints: [
-            .leftShoulder: joint(410, 98), .rightShoulder: joint(451, 97),
-            .leftHip: joint(414, 202), .rightHip: joint(444, 201),
-            .leftKnee: joint(409, 289), .rightKnee: joint(457, 281),
-            .leftAnkle: joint(407, 374), .rightAnkle: joint(459, 358)
-        ], torso: TorsoLocation(center: CGPoint(x: 0.595, y: 0.63), span: 0.26),
-        box: CGRect(x: 0.52, y: 0.46, width: 0.15, height: 0.34))
-        return PoseFrame(image: image, people: [subject], time: time)
-    }
-}
-#endif
-
 enum PoseSide { case left, right }
 private enum PoseSelectionError: Error { case overlappingPeople }
 struct ClipSelectionLost: Error {}
@@ -125,6 +104,9 @@ final class AnalysisActivity {
 
 struct ClipPoseReader {
     let generator: AVAssetImageGenerator
+    #if DEBUG && targetEnvironment(simulator)
+    private let simulatorSample: SimulatorPoseSample?
+    #endif
     let batchSize: Int
     let streamFrames: Bool
     var activity: AnalysisActivity?
@@ -159,6 +141,10 @@ struct ClipPoseReader {
 
     init(asset: AVAsset, station: String, batchSize: Int? = nil, streamFrames: Bool = true) {
         generator = Self.imageGenerator(for: asset)
+        #if DEBUG && targetEnvironment(simulator)
+        simulatorSample = station == GymStation.rack.rawValue
+            ? SimulatorPoseSample.forUITest(movie: (asset as? AVURLAsset)?.url) : nil
+        #endif
         self.streamFrames = streamFrames
         // One second at 8 Hz. The ordered buffer is shared by the fixed crop and
         // full-frame trackers. The leg press has its own rotated pose checks.
@@ -209,26 +195,19 @@ struct ClipPoseReader {
     func detectPose(image: CGImage, time: Double) throws -> PoseFrame {
         try Task.checkCancellation()
         #if DEBUG && targetEnvironment(simulator)
-        // The simulator may have no Vision runtime. Replay the first two
-        // observations from the bench fixture only in the isolated UI test.
-        // RecordedMotionTests exercises the actual Vision requests on macOS.
         let env = ProcessInfo.processInfo.environment
-        if usesKnee, !usesLegPress, time < 0.30, env["FITNESS_UI_TEST_PHOTO"] == "1",
-           env["FITNESS_UI_TEST_CAPTURE_SAVE"] == "1",
-           let token = env["FITNESS_UI_TEST_ID"], let id = UUID(uuidString: token),
-           let url = (generator.asset as? AVURLAsset)?.url,
-           Array(url.deletingLastPathComponent().pathComponents.suffix(3)) == ["FitnessUITests", id.uuidString, "Clips"] {
-            let result = TrainingPhotoFixture.frame(image: image, time: time)
-            if time >= 0.18, env["FITNESS_UI_TEST_LANE_CHANGE"] == "1", let person = result.people.first {
-                // Inject only the tracker's displaced torso on the second sample.
-                // Keep the appearance patches identical so colour alone would pass.
+        if let simulatorSample {
+            let rows = try simulatorSample.observations(at: time, width: image.width, height: image.height)
+            var people = rows.compactMap(Self.person).sorted { $0.torso.center.x < $1.torso.center.x }
+            if time >= 0.18, time < 0.30, env["FITNESS_UI_TEST_LANE_CHANGE"] == "1",
+               people.count == 1, let person = people.first {
+                // Adversarial test only: move the torso, leave the clothing unchanged.
                 var center = person.torso.center
                 center.x -= 0.08
-                let moved = PosePerson(joints: person.joints, torso: .init(center: center, span: person.torso.span),
+                people[0] = PosePerson(joints: person.joints, torso: .init(center: center, span: person.torso.span),
                                        box: person.box.offsetBy(dx: -0.08, dy: 0))
-                return PoseFrame(image: image, people: [moved], time: time)
             }
-            return result
+            return PoseFrame(image: image, people: people, time: time)
         }
         if usesBench, env["FITNESS_UI_TEST_LOCATE"] == "1",
            let token = env["FITNESS_UI_TEST_ID"], let id = UUID(uuidString: token),
@@ -289,20 +268,24 @@ struct ClipPoseReader {
                 guard let location = input.sourceLocation(of: point.location) else { return nil }
                 return PosePerson.Joint(location: location, confidence: point.confidence)
             }
-            let core: [VNHumanBodyPoseObservation.JointName] = [.leftShoulder, .rightShoulder, .leftHip, .rightHip]
-            let anchors = core.compactMap { joints[$0] }.filter { $0.confidence >= 0.35 }
-            guard anchors.count >= 2 else { return nil }
-            let xs = anchors.map { $0.location.x }, ys = anchors.map { $0.location.y }
-            let left = xs.min()!, bottom = ys.min()!
-            let width = xs.max()! - left, height = ys.max()! - bottom
-            let size = max(width, height)
-            guard size > 0.045 else { return nil }
-            let center = CGPoint(x: left + width/2, y: bottom + height/2)
-            let box = CGRect(x: left, y: bottom, width: width, height: height)
-                .insetBy(dx: -max(0.015, size*0.15), dy: -max(0.015, size*0.15))
-                .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
-            return PosePerson(joints: joints, torso: TorsoLocation(center: center, span: size), box: box)
+            return Self.person(joints)
         }
+    }
+
+    private static func person(_ joints: [VNHumanBodyPoseObservation.JointName: PosePerson.Joint]) -> PosePerson? {
+        let core: [VNHumanBodyPoseObservation.JointName] = [.leftShoulder, .rightShoulder, .leftHip, .rightHip]
+        let anchors = core.compactMap { joints[$0] }.filter { $0.confidence >= 0.35 }
+        guard anchors.count >= 2 else { return nil }
+        let xs = anchors.map { $0.location.x }, ys = anchors.map { $0.location.y }
+        let left = xs.min()!, bottom = ys.min()!
+        let width = xs.max()! - left, height = ys.max()! - bottom
+        let size = max(width, height)
+        guard size > 0.045 else { return nil }
+        let center = CGPoint(x: left + width/2, y: bottom + height/2)
+        let box = CGRect(x: left, y: bottom, width: width, height: height)
+            .insetBy(dx: -max(0.015, size*0.15), dy: -max(0.015, size*0.15))
+            .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+        return PosePerson(joints: joints, torso: TorsoLocation(center: center, span: size), box: box)
     }
 
     private func hasInclinedTorso(_ person: PosePerson, in image: CGImage) -> Bool {

@@ -1,9 +1,50 @@
 import AVFoundation
+import Vision
 import XCTest
 @testable import Fitness
 
 #if DEBUG && targetEnvironment(simulator)
+// These hand-labelled joints isolate lock lifetime and colour sampling tests.
+// The two-set UI test uses frame-by-frame macOS Vision observations instead.
+private enum TrainingPhotoFixture {
+    static func frame(image: CGImage, time: Double) -> PoseFrame {
+        func joint(_ x: CGFloat, _ y: CGFloat) -> PosePerson.Joint {
+            .init(location: CGPoint(x: x / 720, y: 1 - y / 406), confidence: 0.96)
+        }
+        let subject = PosePerson(joints: [
+            .leftShoulder: joint(410, 98), .rightShoulder: joint(451, 97),
+            .leftHip: joint(414, 202), .rightHip: joint(444, 201),
+            .leftKnee: joint(409, 289), .rightKnee: joint(457, 281),
+            .leftAnkle: joint(407, 374), .rightAnkle: joint(459, 358)
+        ], torso: TorsoLocation(center: CGPoint(x: 0.595, y: 0.63), span: 0.26),
+        box: CGRect(x: 0.52, y: 0.46, width: 0.15, height: 0.34))
+        return PoseFrame(image: image, people: [subject], time: time)
+    }
+}
+
 final class TrainingPhotoLockTests: XCTestCase {
+    func testSampleObservationsRequireTestSessionAndExactMovieFrame() throws {
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "squat-observed", withExtension: "mp4"))
+        // A normal process, even one with this exact movie, must not use the replay.
+        XCTAssertNil(SimulatorPoseSample.forUITest(movie: url))
+        let sidecar = try XCTUnwrap(Bundle.main.url(forResource: "squat-vision", withExtension: "json"))
+        let data = try Data(contentsOf: sidecar)
+        let sample = try JSONDecoder().decode(SimulatorPoseSample.self, from: data)
+        XCTAssertEqual(sample.sha256, SimulatorPoseSample.movieHash)
+        XCTAssertEqual(sample.frames.count, 239)
+        for index in sample.frames.indices {
+            let time = sample.frames[0].time + Double(index) / 24
+            let bodies = try sample.observations(at: time, width: 720, height: 406)
+            XCTAssertEqual(bodies.count, sample.frames[index].bodies.count)
+        }
+        XCTAssertThrowsError(try sample.observations(at: 0.225, width: 720, height: 406))
+        XCTAssertThrowsError(try sample.observations(at: 0, width: 406, height: 720))
+        XCTAssertThrowsError(try sample.observations(at: 10, width: 720, height: 406))
+        let malformed = SimulatorPoseSample(sha256: sample.sha256, revision: sample.revision,
+                                            frames: [.init(time: 0, bodies: [[[0, 1]]])])
+        XCTAssertThrowsError(try malformed.observations(at: 0, width: 720, height: 406))
+    }
+
     private func sample() async throws -> (TrainingAppearance, ClipPreviewReader, PoseFrame) {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "squat-observed", withExtension: "mp4"))
         let reader = ClipPreviewReader(url: url, station: GymStation.rack.rawValue)

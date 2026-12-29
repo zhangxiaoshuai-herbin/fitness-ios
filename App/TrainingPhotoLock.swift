@@ -219,7 +219,9 @@ private struct TrainingPhotoCamera: View {
                 let reader = ClipPreviewReader(url: movie, station: GymStation.rack.rawValue)
                 let sample = try await reader.decode(at: 0)
                 guard !Task.isCancelled, token == request, phase == .active else { return }
-                present(TrainingPhotoFixture.frame(image: sample.image, time: sample.time))
+                let frame = try await reader.identify(sample)
+                guard !Task.isCancelled, token == request, phase == .active else { return }
+                present(frame)
                 return
             }
             #endif
@@ -237,7 +239,9 @@ private struct TrainingPhotoCamera: View {
             present(frame)
         } catch {
             guard !Task.isCancelled, token == request else { return }
-            issue = "没拍清楚，请重新拍一张。也可以退出后手动点选。"
+            issue = ClipAnalysisFailure.isPoseUnavailable(error)
+                ? "系统暂时无法启动人体识别。可以先录像，稍后再分析。"
+                : "没拍清楚，请重新拍一张。也可以退出后手动点选。"
         }
     }
 

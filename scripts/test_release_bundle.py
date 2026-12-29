@@ -66,6 +66,10 @@ class ResourceTests(unittest.TestCase):
                 else:
                     self.assertEqual(read_bundle(path), [self.info, self.manifest])
 
+    def test_simulator_vision_observations_are_excluded(self):
+        (self.app / "squat-vision.json").write_bytes(b"{}")
+        self.check_both("Simulator pose observations")
+
     def test_app_and_ipa_require_iphone_portrait_target(self):
         for key, wrong, reason in (
             ("UIDeviceFamily", [1, 2], "iPhone device family"),

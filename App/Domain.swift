@@ -213,15 +213,26 @@ struct TrainingClip: Codable, Equatable, Identifiable {
 enum ClipAnalysisFailure: Codable, Equatable {
     case choosePerson
     case processing(ClipAnalysisSelection?)
+    case poseUnavailable(ClipAnalysisSelection?)
+
+    // Keep the error category and selected range only. Vision diagnostics
+    // may contain device paths and should neither be persisted nor shown.
+    static func isPoseUnavailable(_ error: Error) -> Bool {
+        let issue = error as NSError
+        return issue.domain == "com.apple.Vision" && issue.code == 9
+    }
 
     var retrySelection: ClipAnalysisSelection? {
-        if case let .processing(selection) = self { return selection }
-        return nil
+        switch self {
+        case .processing(let selection), .poseUnavailable(let selection): selection
+        case .choosePerson: nil
+        }
     }
 
     var message: String {
         switch self {
         case .choosePerson: "无法确认上次选中的训练者，请重新点选本人。"
+        case .poseUnavailable: "系统暂时无法启动人体识别。录像已保留，可以先手动核对次数，稍后再试。"
         case .processing(nil): "这段录像分析中断，请重新选择起点。"
         case .processing: "这段录像分析中断，可从上次选定的画面重试。"
         }

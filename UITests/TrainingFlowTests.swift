@@ -1307,6 +1307,19 @@ final class TrainingFlowTests: XCTestCase {
                 XCTAssertFalse(matched.exists)
                 XCTAssertFalse(app.buttons["capture.review"].exists)
                 XCTAssertFalse(app.buttons["videoSet.open"].exists)
+                // Landing on this page also happens when Vision fails. Require
+                // a new completed result and a confirmation action for each set.
+                let count = app.staticTexts["clip.countingHeadline"]
+                guard count.waitForExistence(timeout: 70) else {
+                    attachPreview("未生成完整报告第" + String(round) + "组", in: app)
+                    XCTFail("第 " + String(round) + " 组没有生成分析结果")
+                    return
+                }
+                XCTAssertEqual(count.label, "所选片段识别到 3 次完整往返")
+                let confirmSet = app.buttons["clip.draftSave"]
+                XCTAssertTrue(confirmSet.waitForExistence(timeout: 15))
+                XCTAssertEqual(confirmSet.label, "确认 3 次，保存这组")
+                XCTAssertFalse(app.staticTexts["clip.draftRecorded"].exists)
                 attachPreview("停止即分析第" + String(round) + "组", in: app)
                 if round == 1 {
                     let next = app.buttons["capture.next"]

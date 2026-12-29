@@ -120,6 +120,7 @@ jobs:
           elif [[ "${{ inputs.suite == 'iPhone 连拍' }}" == "true" ]]; then
             scope=(
               -only-testing:FitnessUITests/TrainingFlowTests/testBodyweightSquatKeepsItsNameAndNeverOpensBarbellAnalysis
+              -only-testing:FitnessTests/ClipAnalysisJobTests/testUnavailablePoseModelKeepsMovieAndSelectionWithoutCounting
               -only-testing:FitnessTests/OutlineFitTests
               -only-testing:FitnessTests/CapturePlanTests
               -only-testing:FitnessTests/CameraLifecycleTests

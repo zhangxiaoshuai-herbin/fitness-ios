@@ -18,6 +18,16 @@ struct ClipAnalysisView: View {
         }
     }
 
+    private func analysisTime(_ seconds: Double) -> some View {
+        var label = "本机分析用时 " + seconds.formatted(.number.precision(.fractionLength(1))) + " 秒"
+        #if DEBUG && targetEnvironment(simulator)
+        if CaptureReceipt.testMovie != nil, ProcessInfo.processInfo.environment["FITNESS_UI_TEST_PHOTO"] == "1" {
+            label = "模拟器测试 · 使用 Mac 识别的样片关节点"
+        }
+        #endif
+        return Text(label).font(.footnote).foregroundStyle(Ink.muted)
+    }
+
     private func analysisScreen(_ item: WorkoutVideoReport.Item) -> some View {
         let current = item.clip
         let confirmed = current.confirmedRepetitions
@@ -29,6 +39,7 @@ struct ClipAnalysisView: View {
                 Panel {
                     let replay = item.replay
                     Text(current.countingHeadline ?? review.headline).font(.title2.bold())
+                        .accessibilityIdentifier("clip.countingHeadline")
                     Text("片段 \(stamp(review.start))–\(stamp(review.end)) · 关节可见 \(review.visibleSamples)/\(review.samples) 帧")
                         .font(.footnote).foregroundStyle(Ink.muted)
                     trackingStatus(review)
@@ -55,8 +66,7 @@ struct ClipAnalysisView: View {
                             .font(.footnote).foregroundStyle(Ink.warning)
                     }
                     if let seconds = review.processingSeconds {
-                        Text("本机分析用时 " + seconds.formatted(.number.precision(.fractionLength(1))) + " 秒")
-                            .font(.footnote).foregroundStyle(Ink.muted)
+                        analysisTime(seconds)
                     }
                     if let draftSet {
                         draftActions(draftSet)

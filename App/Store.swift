@@ -662,8 +662,14 @@ final class FitnessStore: ObservableObject {
             } catch {
                 if !Task.isCancelled, analysisToken == token {
                     if let index = clips.firstIndex(where: { $0.id == id }) {
-                        let failure: ClipAnalysisFailure = error is ClipSelectionLost
-                            ? .choosePerson : .processing(clips[index].pendingAnalysis)
+                        let failure: ClipAnalysisFailure
+                        if error is ClipSelectionLost {
+                            failure = .choosePerson
+                        } else if ClipAnalysisFailure.isPoseUnavailable(error) {
+                            failure = .poseUnavailable(clips[index].pendingAnalysis)
+                        } else {
+                            failure = .processing(clips[index].pendingAnalysis)
+                        }
                         if !mutate({
                             $0.clips?[index].analysisFailure = failure
                             $0.clips?[index].pendingAnalysis = nil
