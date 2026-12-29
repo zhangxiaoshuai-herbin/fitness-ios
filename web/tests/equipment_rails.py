@@ -54,6 +54,23 @@ SIMULATE = """scenes=>{
     start();draw('aligned');
     const auto=Array.from({length:9},()=>read(null)).at(-1);
     check(auto.ready&&auto.equipment===id,'automatic selection',auto);
+    // No manual choice even after the report dialog covered the camera.
+    check(gate.resume(),'resume auto');
+    now+=30000;
+    const second=read(null);
+    check(second.ready && second.reused && second.equipment===id,'same automatic guide',second);
+    check(gate.resume(c,now),'resume after review');
+    const stale=gate.sampleMachine(c,null,now+80);
+    check(!stale.ready,'must wait for a fresh frame after review',stale);
+    const fresh=read(null);
+    check(fresh.ready && fresh.reused && fresh.equipment===id,'keep unchanged camera',fresh);
+    gate.resume();now+=30000;draw('aligned',34);
+    const moved=read(null);
+    check(!moved.ready && !moved.reused,'auto tripod moved',moved);
+    draw('aligned');
+    check(!read(null).ready,'do not reuse old auto match');
+    const recovered=Array.from({length:9},()=>read(null)).at(-1);
+    check(recovered.ready && recovered.equipment===id,'auto recovery',recovered);
     const wrong=read(FitnessEquipment.templates.find(t=>t!==guide));
     check(!wrong.ready && wrong.code==='other','wrong movement',wrong);
     for(const sign of [-1,1]){

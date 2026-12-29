@@ -6,6 +6,38 @@ DRAFT="JSON.parse(localStorage.getItem('fitness-workout-draft-v1'))"
 REPORT="JSON.parse(localStorage.getItem(storageKey))?.logs?.[0]"
 
 
+def correct_draft(browser,origin,snapshot):
+    # Use an isolated copy so this cannot modify the two-set recording test.
+    page=browser.new_page(viewport={"width":402,"height":874},is_mobile=True)
+    page.goto(origin)
+    page.evaluate("draft=>localStorage.setItem('fitness-workout-draft-v1',JSON.stringify(draft))",snapshot)
+    page.goto(origin+"#workout")
+    page.reload()
+    q=page.locator
+    expect(q("#recorded-summary")).to_contain_text("已记 2 组")
+    original=[e for e in snapshot["entries"] if e.get("videoClipID")]
+    for amount in ("5","3"):
+        q(".edit-active-set").click()
+        q("[data-correct-active]").first.click()
+        q("#correct-result-set [name=amount]").fill(amount)
+        q("#correct-result-set [type=submit]").click()
+        expect(q("dialog[open]")).to_have_count(0)
+        first,second=page.evaluate(DRAFT+".entries.filter(e=>e.videoClipID)")
+        assert first['amount']==amount and not first.get('motionReview')
+        assert first['returnMarksMs']==original[0]['returnMarksMs']
+        assert second['motionReview']==original[1]['motionReview']
+        page.reload()
+    q(".workout-actions button[type=submit]:visible").click()
+    page.wait_for_function("()=>Boolean("+REPORT+")")
+    log=page.evaluate(REPORT)
+    first,second=log["entries"]
+    assert log["sets"]==2 and log["total"]==6 and not first.get("motionReview")
+    assert first["videoClipID"]==original[0]["videoClipID"]
+    assert second["motionReview"]==original[1]["motionReview"] and second["kg"]==12.5
+    page.close()
+    print("PASS active-set correction, reload, finish and untouched second set")
+
+
 def run(browser,origin):
     page,errors=start_locked(browser,origin)
     q=page.locator
@@ -54,6 +86,7 @@ def run(browser,origin):
     expect(q('#recorded-summary')).to_contain_text('已记 2 组')
     page.reload()
     expect(q('#recorded-summary')).to_contain_text('已记 2 组')
+    correct_draft(browser,origin,page.evaluate(DRAFT))
     expect(q('#batch-set')).not_to_be_visible()
     q('#record-set').click()
     expect(q('#recorded-summary')).to_contain_text('已记 3 组')

@@ -30,9 +30,9 @@
 
 # 接手时已有的产品和缺口
 
-[打开网页试用](https://fitness-calendar-training.zhw445611.chatgpt.site/)　[查看 GitHub 仓库](https://github.com/zhangxiaoshuai-herbin/fitness-ios)　[查看本轮安卓测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52450360191)
+[打开网页试用](https://fitness-calendar-training.zhw445611.chatgpt.site/)　[查看 GitHub 仓库](https://github.com/zhangxiaoshuai-herbin/fitness-ios)　[查看本轮安卓测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52452496007)
 
-网页第 100 版已上线，安卓 v118 测试对应提交 7c6f0c2，安装包与 v117 内测版签名一致。已有 v92 或 v93 的用户请保留旧应用，按[内测说明](android/TRIAL.md)另装新版。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
+网页第 101 版已上线，安卓 v119 测试对应提交 4fee7fa，安装包与 v118 内测版签名一致。已有 v92 或 v93 的用户请保留旧应用，按[内测说明](android/TRIAL.md)另装新版。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
 
 ### iPhone · 拍完一组直接看分析
 
@@ -71,6 +71,12 @@
 - [原生录像检查](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52238063763)通过 17 项。Mac 上用 Vision 读取公开深蹲样片，先从另一时刻的画面提取衣着线索。首次测试在开头没有读到完整的衣着颜色。修正后通过连续核对，得到 3 次完整回位，双人并排样片不直接选人。不是健身房身份识别率测试。
 - [iPhone 训练照](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52238143768)通过 31 项单元测试、3 项界面测试。覆盖两组直接分析、换位要求手选、仅保存不自动入队和解除锁定。模拟器用固定姿态驱动开头的匹配，检查是否进入分析界面。另在修改连续核对前的 `d11db81` 上通过[连拍检查](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52236388867)，32 项单元测试、4 项界面测试。界面测试时长不代表推理速度。
 - [iPhone 免签归档](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52238087337)和包内检查通过，尚无真机签名和 TestFlight 分发。仍需在真实器械、移动三脚架和旁人穿过时复测。
+
+### 安卓 v119 和网页第 101 版 · 更正一组后怎么验证
+
+从「逐组记录」把 2 次改成 4 次，再改回 2 次，重开报告。旧结论应一直隐藏，耳机也不应复述。只改重量则应保留结论。此前存下的分析若与次数、动作、回位时间或选段不符，也应显示「分析动作」。完整重算后，只有原标记未变、没有选段、没有有效旧分析的同一组录像才提供整段替换。采纳后仍要保存。
+
+`web/tests/coach_report.py` 用预设的动作问题检查报告、回放、提醒和重新保存。`web/tests/live_set.py` 用样片验证两组连拍和更正一组时的隔离。`web/tests/equipment_rails.py` 和 `web/tests/rack_capture.py` 复测自动识别、沿用机位及遮挡恢复。自动模式下，深蹲架两种视角、平板训练凳、高位下拉机、斜轨腿举机和训练垫共六种模拟画面都能在关闭报告后等待新帧、沿用未移动的机位、移位后重新检查。线上体验站也通过模拟深蹲架连拍两组的检查。测试没有测量真实健身房的识别准确率。
 
 ### 安卓 v118 和网页第 100 版 · 解除后重新确认
 

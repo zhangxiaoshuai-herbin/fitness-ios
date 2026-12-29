@@ -117,12 +117,32 @@ def check(browser, origin, movement, issue, text, width):
         assert saved()["returnMarksMs"]==original["returnMarksMs"]
         expect(q(".motion-summary")).to_have_count(0)
         expect(p.get_by_role("button",name="分析动作",exact=True)).to_be_visible()
+        # Older builds could leave mismatched feedback attached to the set.
+        p.evaluate("""review=>{
+            const state=JSON.parse(localStorage.getItem(storageKey));
+            const row=state.logs[0].entries[0];
+            row.motionReview=review;
+            row.returnMarksMs[0]+=100;
+            localStorage.setItem(storageKey,JSON.stringify(state));
+        }""",original["motionReview"])
+        p.reload()
+        analyze=p.get_by_role("button",name="分析动作",exact=True)
+        expect(analyze).to_be_visible()
+        assert prior_cue() is None
+        expect(q(".motion-summary")).to_have_count(0)
+        stale=saved()
         p.evaluate(worker, issue)
-        p.get_by_role("button",name="分析动作",exact=True).click()
-        q("#count-confirm").click()
-        expect(q("#count-apply")).to_contain_text("替换",timeout=18000)
-        q("#count-apply").click()
-        assert prior_cue() is None and not saved().get("motionReview")
+        for cancel in (True,False):
+            analyze.click()
+            q("#count-confirm").click()
+            expect(q("#count-apply")).to_contain_text("替换",timeout=18000)
+            q("#count-apply").click()
+            assert prior_cue() is None and saved()==stale
+            if cancel:
+                p.evaluate("dialog.close()")
+                expect(q("dialog[open]")).to_have_count(0)
+                assert saved()==stale
+
         p.get_by_role("button",name="更新已关联的一组",exact=True).click()
         expect(q(".motion-summary")).to_be_visible()
         assert saved()["kg"]==12.5 and saved()["videoClipID"]==original["videoClipID"]
