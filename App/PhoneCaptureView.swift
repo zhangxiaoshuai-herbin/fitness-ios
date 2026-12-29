@@ -101,17 +101,27 @@ struct PhoneCaptureView: View {
         canRecord && (station == nil ? camera.fullBody.reused : camera.reusedEquipment)
     }
 
+    @State private var settingsHeight: CGFloat = 0
+    @State private var instructionsHeight: CGFloat = 0
+
     private var capture: some View {
         GeometryReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    settings
+                    VStack(alignment: .leading, spacing: 8) {
+                        settings
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { settingsHeight = $0 }
                     finder(available: proxy.size)
                     if !busy {
-                        instructions
-                            .font(.subheadline)
-                        Text("每段最多 3 分钟，静音录像保存在本机。")
-                            .font(.footnote).foregroundStyle(Ink.muted)
+                        VStack(alignment: .leading, spacing: 6) {
+                            instructions.font(.subheadline)
+                            Text("每段最多 3 分钟，静音录像保存在本机。")
+                                .font(.footnote).foregroundStyle(Ink.muted)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { instructionsHeight = $0 }
                         savedClips
                     }
                 }
@@ -195,7 +205,7 @@ struct PhoneCaptureView: View {
 
     @ViewBuilder private var instructions: some View {
         if let station = exercise.cameraStation {
-            Text(station.guide)
+            Text(station.guide).accessibilityIdentifier("capture.placement")
             if plan.name != nil, exercise != plan.suggestion {
                 Text("这段将按「\(exercise.rawValue)」分析，当前训练计划不变。")
                     .font(.footnote).foregroundStyle(Ink.warning)
@@ -308,9 +318,11 @@ struct PhoneCaptureView: View {
     }
 
     private func finderWidth(_ available: CGSize) -> CGFloat {
-        let reserve: CGFloat = busy ? (voice.enabled ? 140 : 20) :
-            (voice.enabled ? 250 : (exercise.cameraStation?.voiceStart != nil ? 178 : 124))
-        let height = max(240, available.height - reserve)
+        // Measure only siblings with a fixed column width. The preview
+        // can resize without feeding back into either text measurement.
+        let gaps: CGFloat = busy ? 10 : 20
+        let reserved = settingsHeight + (busy ? 0 : instructionsHeight) + gaps + 16
+        let height = max(240, available.height - reserved)
         return max(1, min(540, available.width - 32, height * 9 / 16))
     }
 

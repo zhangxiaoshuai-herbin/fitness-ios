@@ -1687,10 +1687,19 @@ final class TrainingFlowTests: XCTestCase {
         // The simulator has no live alignment samples. Do not enable capture
         // just to check the position of the record button.
         XCTAssertFalse(record.isEnabled)
-        XCTAssertTrue(app.frame.contains(record.frame))
-        XCTAssertTrue(app.frame.contains(preview.frame))
-        XCTAssertLessThan(preview.frame.maxY, record.frame.minY)
-        XCTAssertGreaterThanOrEqual(record.frame.height, 44)
+        let screen = app.frame
+        let action = record.frame
+        let center = preview.frame
+        let placement = app.staticTexts["capture.placement"]
+        XCTAssertTrue(placement.waitForExistence(timeout: 10))
+        let guide = placement.frame
+        XCTAssertTrue(screen.contains(action))
+        XCTAssertTrue(screen.contains(center))
+        XCTAssertTrue(screen.contains(guide))
+        XCTAssertLessThan(center.maxY, guide.minY)
+        // Leave the status row above the pinned button unobstructed.
+        XCTAssertLessThanOrEqual(guide.maxY + 32, action.minY)
+        XCTAssertGreaterThanOrEqual(action.height, 44)
         XCTAssertFalse(app.buttons["capture.stop"].exists)
     }
 
