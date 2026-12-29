@@ -656,8 +656,6 @@ struct MovementCycle {
     private var previousNearBend: Double?
     private var supportedBend = false
     private(set) var unconfirmedBendTime: Double?
-    // A hint for live camera sampling only. It cannot confirm a repetition.
-    var awaitingReturn: Bool { phase == .flexed && supportedBend }
     private(set) var lastCompletion: ObservedCycle?
     mutating func add(angle: Double?, at time: Double) -> Bool {
         lastCompletion = nil
@@ -705,7 +703,6 @@ struct MovementCycle {
 /// decides which track supplies the report, independently of its rep count.
 struct JointCycleTrack {
     private var counter = MovementCycle()
-    var rising: Bool { counter.awaitingReturn && !jointMissing && (lastAngle ?? 0) >= 118 }
     var unconfirmedBendTime: Double? { counter.unconfirmedBendTime }
     private var bend = BendObservation()
     private(set) var cycles: [ObservedCycle] = []
@@ -798,7 +795,6 @@ struct JointCycleTrack {
 struct BilateralMovementTrack {
     private var left = JointCycleTrack()
     private var right = JointCycleTrack()
-    var risingTogether: Bool { left.rising && right.rising }
 
     mutating func add(left lhs: LimbSample?, right rhs: LimbSample?, at time: Double, requestedTime: Double? = nil) {
         left.add(lhs, at: time, requestedTime: requestedTime)

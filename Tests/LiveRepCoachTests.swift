@@ -140,7 +140,7 @@ final class LiveRepCoachTests: XCTestCase {
         XCTAssertNil(repeated.finish())
     }
 
-    func testFasterSamplingRequiresSupportedBilateralSquatRise() throws {
+    func testCameraSamplingDoesNotInventAnEarlyReturn() throws {
         let subject = try XCTUnwrap(setup(0).people.first)
         let angles: [Double] = [175, 140, 104, 92, 90, 110, 125, 146, 170]
         for scenario in ["both", "one", "singleDip", "pushup", "missing", "gap"] {
@@ -152,8 +152,10 @@ final class LiveRepCoachTests: XCTestCase {
                     LimbSample(angle: scenario == "one" ? 172 : a, score: 0.98)
                 let t = Double(i) / 8 + (scenario == "gap" && i >= 6 ? 0.35 : 0)
                 let event = segment.add(subject, width: 400, height: 600, time: t, left: left, right: right)
-                XCTAssertEqual(segment.rising, scenario == "both" && (i == 6 || i == 7), "\(scenario) \(i)")
                 if i < angles.count - 1 { XCTAssertNil(event) }
+                if scenario == "both" && i == angles.count - 1 {
+                    guard case .returned(_)? = event else { return XCTFail("Expected a complete return") }
+                }
             }
         }
         let ref = try XCTUnwrap(TrainingAppearance(frame: setup(0), person: 0))
@@ -202,8 +204,8 @@ final class LiveRepCoachTests: XCTestCase {
         return try XCTUnwrap(nil as TrainingAppearance?, "No solo training portrait in first second")
     }
 
-    // Decode each 24 fps source frame once. Every offset and the old
-    // fixed-rate sampler see exactly the same Vision results and timestamps.
+    // Compare the camera gate to the 95 ms baseline at each start phase.
+    // Each pair sees the same pixels and presentation timestamps.
     func testCameraCadenceAcrossStartingFrames() async throws {
         for name in ["squat-observed", "squat-crossing"] {
             let url = try XCTUnwrap(Bundle(for: LiveRepCoachTests.self).url(forResource: name, withExtension: "mp4"))
@@ -214,7 +216,7 @@ final class LiveRepCoachTests: XCTestCase {
             var coaches = (0..<6).map { _ in LiveRepCoach(reference: ref, station: .rack) }
             var last = Array(repeating: -1.0, count: 6)
             var counts = Array(repeating: 0, count: 6)
-            var fast = counts
+            var sampledFrames = Array(repeating: [Int](), count: 6)
             var matched = Array(repeating: false, count: 6)
             var returns = Array(repeating: [Double](), count: 6)
             var lost = Array<Double?>(repeating: nil, count: 6)
@@ -251,7 +253,7 @@ final class LiveRepCoachTests: XCTestCase {
                     guard index >= i % 3 else { continue }
                     let normal = time - last[i] >= 0.095
                     guard (i < 3 ? normal : coaches[i].shouldSample(at: time, after: last[i])) else { continue }
-                    if !normal { fast[i] += 1 }
+                    sampledFrames[i].append(index)
                     last[i] = time
                     counts[i] += 1
                     guard let event = coaches[i].consume(frame) else { continue }
@@ -267,18 +269,23 @@ final class LiveRepCoachTests: XCTestCase {
             XCTAssertEqual(decoder.status, .completed, "\(name) \(String(describing: decoder.error))")
             XCTAssertEqual(index, Int((duration * 24).rounded()), name)
             for i in coaches.indices {
-                let label = "\(name) slot=\(i) samples=\(counts[i]) fast=\(fast[i]) lost=\(lost[i] ?? -1) reps=\(returns[i])"
+                let label = "\(name) slot=\(i) samples=\(counts[i]) lost=\(lost[i] ?? -1) reps=\(returns[i])"
                 print("FITNESS_CADENCE \(label)")
-                guard i >= 3 else { continue }
+                if i >= 3 {
+                    XCTAssertEqual(sampledFrames[i], sampledFrames[i-3], label)
+                    XCTAssertEqual(returns[i], returns[i-3], label)
+                    XCTAssertEqual(lost[i], lost[i-3], label)
+                }
                 XCTAssertTrue(matched[i], label)
                 if name == "squat-observed" {
-                    XCTAssertGreaterThan(fast[i], 0, label)
+                    XCTAssertEqual(counts[i], 80, label)
                     XCTAssertNil(lost[i], label)
                     XCTAssertEqual(returns[i].count, 3, label)
                     for (time, expected) in zip(returns[i], [3.25, 6.25, 9.25]) {
                         XCTAssertEqual(time, expected, accuracy: 0.5, label)
                     }
                 } else {
+                    XCTAssertTrue(coaches[i].stopped, label)
                     XCTAssertTrue((3.625...4.75).contains(lost[i] ?? -1), label)
                     XCTAssertEqual(returns[i].count, 1, label)
                     XCTAssertTrue(returns[i].allSatisfy { $0 < 3.625 }, label)

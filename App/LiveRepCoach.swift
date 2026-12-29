@@ -39,11 +39,9 @@ struct LiveRepCoach {
         segment = LiveCoachSegment(pushup: station == .pushup)
     }
 
-    // At 24 fps a 95 ms minimum takes every third frame. Request every
-    // second frame only during an observed rise. Never synthesize a frame.
+    // Share the actual camera gate with the recorded-frame replay.
     func shouldSample(at time: Double, after previous: Double) -> Bool {
-        let fast = verified && segment.rising
-        return !stopped && time.isFinite && time - previous >= (fast ? 0.061 : 0.095)
+        !stopped && time.isFinite && time - previous >= 0.095
     }
 
     mutating func lose() -> LiveCoachEvent? {
@@ -112,7 +110,6 @@ struct LiveRepCoach {
 struct LiveCoachSegment {
     let pushup: Bool
     private var motion = BilateralMovementTrack()
-    var rising: Bool { !pushup && motion.risingTogether }
     private var side: SideViewTrack
     private var start: Double?
     private var last: Double?
