@@ -1027,6 +1027,16 @@ def check_consecutive_and_voice(browser, width):
     q("#build").fill("98")
     if not q("#cameraCase").is_visible():
         q("#cameraCheck summary").click()
+    choose("exercise", "徒手深蹲")
+    for case, tip in [
+        ("原机位连拍", "已沿用上组取景"),
+        ("三脚架移位", "开关应关闭"),
+        ("器械被遮挡后恢复", "不应自动沿用"),
+    ]:
+        choose("cameraCase", case)
+        expect(q("#cameraHint")).to_contain_text(tip)
+    choose("exercise", "深蹲")
+    expect(q("#cameraHint")).to_contain_text("器械的一条固定边")
     for case, tip, problem in [
         ("原机位连拍", "保持不动", "原机位仍要求手动校准"),
         ("三脚架移位", "平移", "移位后错误沿用旧机位"),

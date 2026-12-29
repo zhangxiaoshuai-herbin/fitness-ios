@@ -67,6 +67,19 @@ class PreviewTests(unittest.TestCase):
             archive.writestr(base + "failed02", picture(345))
         self.assertEqual(screenshots(self.source), {title: picture(404)})
 
+    def test_direct_and_picker_setup_can_share_labels(self):
+        label = "确认训练照"
+        direct = (b"[T[K2:_nV17:ActionTestSummaryK10:identifier[S6:StringK2:_vV83:TrainingFlowTests/"
+                  b"testFinishAndAnalyzeStartsEachLockedPhoneSetWithoutPickingAgain()]" +
+                  attachment(label, "directSetup") + attachment("停止即分析第1组", "analysis1") +
+                  b"K10:testStatus[S6:StringK2:_vV7:Success]]")
+        picker = attachment(label, "pickerSetup")
+        self.write(direct, directSetup=picture(), analysis1=picture(346))
+        self.assertEqual(screenshots(self.source)[label], picture())
+        for entries in ({"second": picker, "first": direct}, {"first": direct, "second": picker}):
+            self.write(b"", **entries, directSetup=picture(), pickerSetup=picture(394), analysis1=picture(346))
+            self.assertEqual(screenshots(self.source), {label: picture(394), "停止即分析第1组": picture(346)})
+
     def test_rejects_two_different_screens_for_the_same_name(self):
         title = PAGES[0][1]
         self.write(attachment(title, "capture1") + attachment(title, "capture2"),
@@ -93,6 +106,16 @@ class PreviewTests(unittest.TestCase):
     def test_coverage_matches_the_ui_suite(self):
         root = Path(__file__).resolve().parents[1]
         src = (root / "UITests/TrainingFlowTests.swift").read_text(encoding="utf8")
+        # Expand the two labels formed in the Swift repeat-set loop. A bare
+        # prefix never appears in Xcode and would silently drop both images.
+        for lo, hi, label, suffix in re.findall(
+            r'for round in (\d+)\.\.\.(\d+) \{[^{}]*?attachPreview\("([^"]+)" \+ String\(round\) \+ "([^"]+)"',
+            src,
+        ):
+            call = f'attachPreview("{label}" + String(round) + "{suffix}"'
+            src = src.replace(call, "\n".join(
+                f'attachPreview("{label}{n}{suffix}"' for n in range(int(lo), int(hi) + 1)
+            ))
         names = re.findall(r'(?:attachPreview\(|\.name = )"([^"]+)"', src)
         self.assertCountEqual([page[1] for page in PAGES], names)
 

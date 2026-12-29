@@ -38,11 +38,13 @@ PAGES = [
     ("录像", "耳机语音教练", "戴耳机再开练", "未连接耳机时保持静音。仍然可以录像、选人、复盘。"),
     ("录像", "按训练照选人", "找到了，核对绿框", "模拟器用预标关节和真实像素展示选人流程。穿着相近可能误选，点编号可取消，确认后再分析。"),
     ("录像", "连拍第二组", "再拍一组，重新核对", "再次拍摄时重新匹配本次训练照。模拟器重复使用同一段样片，仍要本人点击才能分析。"),
+    ("录像", "停止即分析第1组", "拍完第一组，直接分析", "训练照和录像开头匹配后进入分析。模拟器用样片演示，不能据此判断实际计数速度。"),
+    ("录像", "停止即分析第2组", "下一组也会重新核对", "点「再拍一组」后重新检查这段的开头，不沿用上一段的选人位置。"),
     ("录像", "换位后重新点选", "看清楚再点自己", "模拟器在第二次检测时注入横向位置变化。应用保留原画面，不预选任何人。点自己的编号后，才会出现分析按钮。"),
     ("录像", "解锁后第三组", "解除后，由你点选", "解除锁定后再拍，相同的画面也不会默认选人，分析按钮要等手动选择才出现。"),
     ("录像", "工位录像入口", "健身房工位", "扫码连接或导入已有文件。画面展示连接入口。"),
     ("录像", "录像归入训练", "先拍再练", "从本机录像开始一场训练。只关联原片，核对后再记组。"),
-    ("录像", "徒手深蹲仅回看", "徒手深蹲，原名保存", "模拟器用杠铃样片检查「徒手深蹲」的保存流程。这里只读原片预览和时长，不识别动作，也不自动记组。"),
+    ("录像", "徒手深蹲仅回看", "徒手深蹲，原名保存", "这里特意选了「仅录像」来检查保存和回看。正常选择按次记录的徒手深蹲时，支持分析计次。"),
     ("录像", "录像保存后选人", "保存后，点选自己", "使用模拟器导入实拍样片，展示保存后的预览。模拟器不支持的姿态识别由 Mac 单独测试。点稍后再选可保留原片。"),
     ("录像", "按位置找人", "我在这里", "画面中只有旁人的编号时，点一下自己的上半身。虚线框标明查找范围。此处是合成的双人测试画面。"),
     ("录像", "换帧后确认本人", "你来选，才开始", "测试人员点选了 2 号。点回到原处能恢复先前的起点。模拟器用预设人物框检查交互，真实模型在 Mac 另测。"),
@@ -54,7 +56,13 @@ PAGES = [
     ("报告", "Coach in the workout report", "先看下一组怎么改", "这是模拟器里的演示提示。点「回看第 2 次」可以直接打开对应的录像位置。"),
     ("报告", "Second repetition at 5.50 seconds", "回到第 2 次动作", "播放器跳到预设的 5.50 秒，建议留在画面下方，方便核对。这里演示跳转，样片中的训练者未被判定为动作有误。"),
     ("报告", "报告直接回看", "练完就能看", "从同一段录像直接打开逐次慢放或两次对照。自动计数仍需自己核对。"),
+    ("录像", "训练中一键记组", "还在训练时就能记组", "先核对次数，需要时再填重量。"),
+    ("报告", "一键记组前", "核对后再记组", "报告显示尚未记组的录像。确认次数后，这一组才会写入训练记录。"),
+    ("报告", "重开已记训练", "重新打开训练报告", "查看已记录的次数，避免同一段录像重复记组。"),
     ("录像", "逐次节奏与循环慢放", "逐次节奏", "点选一次深蹲，按原速、半速或四分之一速循环回看。"),
+    ("录像", "慢放超时恢复入口", "慢放卡住怎么办", "模拟器故意让慢放超时，检查重试和打开原片的入口。"),
+    ("录像", "重试后恢复第一遍", "从第一遍重新看", "重试成功，检查第一遍动作能否正常回看。"),
+    ("录像", "慢放超时后打开原片", "直接看原片", "慢放没有加载成功时，也能回到完整录像。"),
     ("录像", "分段慢放", "只看站起这一段", "按实拍录像中的弯曲定格分段。可以单独循环定格前或回位时的画面，用时为采样估计。"),
     ("录像", "两次动作对照", "第一遍和最后一遍", "拖动同一根进度条，看两次深蹲各自用时相同比例的画面。点画面可以单独慢放。"),
     ("录像", "两次弯曲定格", "弯曲时的两帧", "模拟器按 Mac 实测时间取回原片，在对应帧标出膝夹角。角度受机位影响，不用来给动作打分。"),
@@ -85,6 +93,9 @@ def metadata(blob):
 
 def screenshots(path):
     refs = {}
+    # Both photo tests capture the same three setup steps. Prefer the dedicated
+    # photo flow for those labels, but keep direct-only runs independently usable.
+    direct_setup = {}
     names = {entry[1] for entry in PAGES}
     with ZipFile(path) as archive:
         files = {item.filename: item for item in archive.infolist()
@@ -103,13 +114,20 @@ def screenshots(path):
             if record.startswith(b"[T[K2:_nV17:ActionTestSummaryK") and not record.endswith(
                     b"K10:testStatus[S6:StringK2:_vV7:Success]]"):
                 continue
+            direct = re.search(
+                rb"K10:identifier\[S6:StringK2:_vV\d+:TrainingFlowTests/"
+                rb"testFinishAndAnalyzeStartsEachLockedPhoneSetWithoutPickingAgain\(\)\]", record
+            )
             for label, key in NAME_REF.findall(record):
                 name = label.decode("utf8", "replace")
                 if name in names:
                     source = filename.rsplit("data.", 1)[0] + "data." + key.decode("ascii")
-                    if name in refs and refs[name] != source:
+                    bucket = direct_setup if direct and name in {"确认训练照", "训练前锁定本人", "耳机语音教练"} else refs
+                    if name in bucket and bucket[name] != source:
                         raise ValueError(f"存在多个「{name}」截图，请使用单次 iPhone 测试结果。")
-                    refs[name] = source
+                    bucket[name] = source
+        for name, source in direct_setup.items():
+            refs.setdefault(name, source)
         images = {}
         for name, filename in refs.items():
             if filename not in files:

@@ -358,6 +358,15 @@ function update() {
   $("cameraHint").textContent=legPress && selected("cameraCase",6)
     ? "保存后先看「腿举侧拍计次」。点「稍后再选」，从报告重新打开，原片还在，没自动计次或记组。"
     : cameraInstructions[$("cameraCase").selectedIndex];
+  if (!android && $("airSquat").selected && phone) {
+    const fullBodyTips = {
+      "原机位连拍": "找左右两边都能看到固定物的背景。第一组试做后确认全身入镜，让手机保持不动。五分钟内点「再拍一组」，看是否显示「已沿用上组取景」。换到白墙前另测一次，背景不清时应重新确认。",
+      "三脚架移位": "拍完徒手深蹲，把手机向侧方平移，再点「再拍一组」。检查全身入镜的开关应关闭，重新调平并确认后才能开拍。",
+      "器械被遮挡后恢复": "用纸板遮住画面左侧，再点「再拍一组」。遮挡时不应自动沿用。移开纸板，重新确认全身入镜，再拍第二组。"
+    };
+    const tip = fullBodyTips[$("cameraCase").value];
+    if (tip) $("cameraHint").textContent = tip;
+  }
   $("cameraAnswer").hidden = $("cameraResult").disabled = !testing;
   $("cameraResult").required=testing;
   if (!testing) $("cameraResult").value="";
