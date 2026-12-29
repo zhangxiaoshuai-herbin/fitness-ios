@@ -19,6 +19,16 @@ final class CapturePlanTests: XCTestCase {
         XCTAssertEqual(matched, Set(templates.keys))
     }
 
+    func testAutomaticGuideNeverRenamesAnExerciseOrEnablesAnalysis() {
+        let plan = CapturePlan(name: nil)
+        XCTAssertTrue(plan.scansForEquipment(.other))
+        XCTAssertNil(plan.suggestion.cameraStation)
+        XCTAssertFalse(plan.scansForEquipment(.airSquat))
+        XCTAssertFalse(CapturePlan(name: "哑铃卧推").scansForEquipment(.other))
+        XCTAssertFalse(CapturePlan(name: "杠铃卧推").scansForEquipment(.other))
+        XCTAssertFalse(CapturePlan(name: "俯卧撑", unit: "秒").scansForEquipment(.other))
+    }
+
     func testMissingUnknownAndTimedNamesNeverDefaultToTheRack() {
         for name in [nil, "", "   \n\t"] as [String?] {
             let plan = CapturePlan(name: name)

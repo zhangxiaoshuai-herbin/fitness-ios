@@ -22,6 +22,8 @@ final class PhoneCamera: ObservableObject {
     private var tilt = CameraSampleWindow()
     private var displayedStation: GymStation?
     private var usesFullBody = false
+    private var scanForEquipment = false
+    @Published private(set) var automaticGuide: GymStation?
     // A reference belongs to one uninterrupted capture view. It is passed
     // through the saved-clip screen explicitly, never retained by the driver.
     struct Reference {
@@ -75,7 +77,9 @@ final class PhoneCamera: ObservableObject {
         }
     }
 
-    func select(_ station: GymStation?, repeating reference: Reference? = nil) {
+    func select(_ station: GymStation?, repeating reference: Reference? = nil, scan: Bool = false) {
+        scanForEquipment = scan
+        automaticGuide = scan ? station : nil
         displayedStation = station
         usesFullBody = station == nil
         nextSet = reference
@@ -102,10 +106,17 @@ final class PhoneCamera: ObservableObject {
         equipment = nextSet?.equipment ?? EquipmentHold()
         nextSet = nil
         if usesFullBody {
-            driver.selectFullBody { [weak self] edges, time in
-                guard let self, self.state == .ready, self.level,
-                      self.outline.accept(request, sampledAt: time, now: ProcessInfo.processInfo.systemUptime) else { return }
+            driver.selectFullBody(scan: scanForEquipment) { [weak self] edges, frame, time in
+                guard let self, self.state == .ready, self.level else { return }
+                let now = ProcessInfo.processInfo.systemUptime
+                guard self.outline.accept(request, sampledAt: time, now: now) else { return }
                 self.fullBody.sample(edges, at: time)
+                if self.scanForEquipment, let found = self.equipment.discover(
+                    now - time < 0.45 ? frame : nil, at: time, confirmedBody: self.fullBody.confirmed
+                ) {
+                    // Switch to the same live alignment checks as a planned movement.
+                    self.select(found, scan: true)
+                }
             }
             return
         }

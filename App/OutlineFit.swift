@@ -106,18 +106,21 @@ struct EquipmentMatch {
         }?.name
     }
 
-    static func detect(expected: GymStation, luma: UnsafeBufferPointer<UInt8>,
+    static func detect(expected: GymStation?, luma: UnsafeBufferPointer<UInt8>,
                        width: Int, height: Int, stride: Int) -> Self {
         var target = OutlineFit(matched: 0, total: 0, coverage: 0)
         var candidates: [GymStation] = []
         for guide in GymStation.allCases where guide != .airSquat {
             let fit = OutlineFit.measure(lines: guide.outline, luma: luma, width: width, height: height, stride: stride)
             if guide == expected { target = fit }
-            if fit.accepted && missingEdge(for: guide, in: fit) == nil { candidates.append(guide) }
+            if fit.accepted && missingEdge(for: guide, in: fit) == nil {
+                if expected == nil { target = fit }
+                candidates.append(guide)
+            }
         }
         return Self(station: candidates.count == 1 ? candidates.first : nil,
                     expected: target, ambiguous: candidates.count > 1,
-                    missingEdge: missingEdge(for: expected, in: target))
+                    missingEdge: expected.flatMap { missingEdge(for: $0, in: target) })
     }
 }
 
@@ -129,6 +132,17 @@ struct EquipmentHold {
     private var offsets: [Int] = []
     private var last = -1.0
     private(set) var reused = false
+
+    // Discover a guide only. A bench says nothing about the exercise or person.
+    mutating func discover(_ frame: EquipmentFrame?, at time: Double, confirmedBody: Bool) -> GymStation? {
+        guard !confirmedBody, let frame, let candidate = frame.match.station else {
+            self = Self()
+            return nil
+        }
+        return check(frame.match, for: candidate, width: frame.width, height: frame.height, now: time)
+            ? candidate : nil
+    }
+
     mutating func check(_ match: EquipmentMatch, for guide: GymStation, width w: Int,
                         height h: Int, now: Double, resumed: Bool = false) -> Bool {
         guard now.isFinite, match.station == guide, !match.ambiguous, match.missingEdge == nil, match.expected.accepted else {

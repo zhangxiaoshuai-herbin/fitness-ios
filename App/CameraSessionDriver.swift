@@ -79,9 +79,9 @@ final class CameraSessionDriver: NSObject, @unchecked Sendable, AVCaptureFileOut
         sampler.select(station, after: CMClockGetTime(clock), clock: clock, report: report)
     }
 
-    func selectFullBody(report: @escaping @MainActor @Sendable (TripodEdges?, Double) -> Void) {
+    func selectFullBody(scan: Bool, report: @escaping @MainActor @Sendable (TripodEdges?, EquipmentFrame?, Double) -> Void) {
         guard let clock = session.synchronizationClock else { sampler.pause(); return }
-        sampler.selectFullBody(after: CMClockGetTime(clock), clock: clock, report: report)
+        sampler.selectFullBody(after: CMClockGetTime(clock), clock: clock, scan: scan, report: report)
     }
 
     func trainingPhoto(_ id: UUID, finish: @escaping @MainActor @Sendable (CGImage?) -> Void) {
@@ -198,8 +198,8 @@ private final class AlignmentSampler: NSObject, @unchecked Sendable, AVCaptureVi
     let queue = DispatchQueue(label: "fitness.camera.alignment")
     private var station: GymStation = .rack
     private var previousSample = -1.0
-    private var fullBody: (after: CMTime, clock: CMClock,
-                           report: @MainActor @Sendable (TripodEdges?, Double) -> Void)?
+    private var fullBody: (after: CMTime, clock: CMClock, scan: Bool,
+                           report: @MainActor @Sendable (TripodEdges?, EquipmentFrame?, Double) -> Void)?
     private var equipmentTime = EquipmentFrameTime(after: .infinity)
     private var equipmentClock: CMClock?
     private var report: (@MainActor @Sendable (EquipmentFrame, Double) -> Void)?
@@ -239,12 +239,12 @@ private final class AlignmentSampler: NSObject, @unchecked Sendable, AVCaptureVi
         DispatchQueue.main.async { request.finish(image) }
     }
 
-    func selectFullBody(after: CMTime, clock: CMClock,
-                        report: @escaping @MainActor @Sendable (TripodEdges?, Double) -> Void) {
+    func selectFullBody(after: CMTime, clock: CMClock, scan: Bool,
+                        report: @escaping @MainActor @Sendable (TripodEdges?, EquipmentFrame?, Double) -> Void) {
         queue.async { [self] in
             equipmentClock = nil
             self.report = nil
-            fullBody = (after, clock, report)
+            fullBody = (after, clock, scan, report)
             previousSample = -1
         }
     }
@@ -349,8 +349,13 @@ private final class AlignmentSampler: NSObject, @unchecked Sendable, AVCaptureVi
             let age = CMTimeSubtract(CMClockGetTime(fullBody.clock), timestamp).seconds
             guard age.isFinite, age >= 0, age < 1 else { return }
             let edges = TripodEdges(luma: luma, width: width, height: height, stride: stride)
+            let frame: EquipmentFrame?
+            if fullBody.scan && age < 0.45 {
+                let match = EquipmentMatch.detect(expected: nil, luma: luma, width: width, height: height, stride: stride)
+                frame = EquipmentFrame(match: match, width: width, height: height, adjustment: nil)
+            } else { frame = nil }
             let deliver = fullBody.report
-            DispatchQueue.main.async { deliver(edges, sampledAt - age) }
+            DispatchQueue.main.async { deliver(edges, frame, sampledAt - age) }
             return
         }
         guard let report else { return }

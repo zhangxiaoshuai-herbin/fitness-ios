@@ -713,7 +713,10 @@ struct CaptureView: View {
 
     private func subtitle(_ source: CaptureSource) -> String {
         switch source {
-        case .phone: plan.suggestion == .other ? "调平手机，按画面四角确认全身入镜" : "按器械虚线校准，在本机录下训练"
+        case .phone:
+            if plan.name == nil { "自动找器械，也可以直接拍全身" }
+            else if plan.suggestion == .other { "调平手机，按画面四角确认全身入镜" }
+            else { "按器械虚线校准，在本机录下训练" }
         case .gym: "扫描器械旁的二维码，校准并接收本组录像"
         case .owned: "扫描兼容设备的连接码，或导入相机录像"
         }

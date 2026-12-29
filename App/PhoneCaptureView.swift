@@ -12,7 +12,10 @@ struct PhoneCaptureView: View {
     private let plan: CapturePlan
     @State private var exercise: ImportedExercise
     // Bodyweight squats use the full-body corners, without the rack edge detector.
-    private var station: GymStation? { exercise == .airSquat ? nil : exercise.cameraStation }
+    @State private var bodyOnly = false
+    private var scanning: Bool { plan.scansForEquipment(exercise) && !bodyOnly }
+    private var preset: GymStation? { exercise == .airSquat ? nil : exercise.cameraStation }
+    private var station: GymStation? { scanning ? camera.automaticGuide : preset }
     private var aligned: Bool {
         PhoneFraming.ready(station: station, level: camera.level, outlineReady: camera.outlineReady, confirmed: true)
     }
@@ -61,7 +64,7 @@ struct PhoneCaptureView: View {
             .onChange(of: phase) { _, next in
                 if next != .active { nextSet = nil; voice.disable(); recordingPhotoID = nil; requestedPhotoID = nil }
             }
-            .onChange(of: workoutID) { _, _ in nextSet = nil; camera.select(station) }
+            .onChange(of: workoutID) { _, _ in nextSet = nil; camera.select(preset, scan: scanning) }
             .onChange(of: trainingPhoto?.id) { _, _ in voice.disable() }
             .onChange(of: voice.recordingID) { old, new in
                 if old != nil && new == nil { camera.muteCoach() }
@@ -110,9 +113,29 @@ struct PhoneCaptureView: View {
                     Text("这段将按「\(exercise.rawValue)」分析，当前训练计划不变。")
                         .font(.footnote).foregroundStyle(Ink.warning)
                 }
+            } else if scanning {
+                if let station {
+                    Text("已找到\(station.equipmentName) · \(station.guide)").font(.subheadline)
+                    Button("换成全身取景") {
+                        nextSet = nil
+                        bodyOnly = true
+                        camera.select(nil)
+                    }.disabled(busy)
+                } else {
+                    Text("对准器械，手机会自动找轮廓。拍全身时，确认手脚都在画面内。").font(.subheadline)
+                }
+                Text("当前只保存录像。要分析动作，从上方选择这组练什么。")
+                    .font(.footnote).foregroundStyle(Ink.muted)
             } else {
                 Text("让头顶和双脚留在四角虚线内，先试做一次，确认手脚活动时不会出画。")
                     .font(.subheadline)
+                if bodyOnly && plan.scansForEquipment(exercise) {
+                    Button("恢复自动识别器械") {
+                        nextSet = nil
+                        bodyOnly = false
+                        camera.select(nil, scan: true)
+                    }.disabled(busy)
+                }
                 Text("这里只保存录像，回到训练页手动记组。")
                     .font(.footnote).foregroundStyle(Ink.muted).accessibilityIdentifier("capture.manualGuide")
             }
@@ -220,10 +243,15 @@ struct PhoneCaptureView: View {
         .navigationBarBackButtonHidden(busy)
         .interactiveDismissDisabled(busy)
         .onAppear {
-            camera.select(station, repeating: nextSet)
+            camera.select(station, repeating: nextSet, scan: scanning)
             nextSet = nil
         }
-        .onChange(of: exercise) { _, _ in nextSet = nil; voice.disable(); camera.select(station) }
+        .onChange(of: exercise) { _, _ in
+            nextSet = nil
+            bodyOnly = false
+            voice.disable()
+            camera.select(preset, scan: plan.scansForEquipment(exercise))
+        }
         .onReceive(NotificationCenter.default.publisher(for: AVCaptureSession.wasInterruptedNotification, object: camera.session).receive(on: DispatchQueue.main)) { _ in
             nextSet = nil
             voice.disable()

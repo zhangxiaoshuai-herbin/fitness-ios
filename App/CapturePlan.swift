@@ -21,6 +21,10 @@ struct CapturePlan: Equatable {
         }
     }
 
+    func scansForEquipment(_ choice: ImportedExercise) -> Bool {
+        name == nil && choice == .other
+    }
+
     func manualName(for choice: ImportedExercise) -> String? {
         choice == .other ? name : nil
     }

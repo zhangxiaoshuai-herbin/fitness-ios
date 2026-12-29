@@ -44,6 +44,30 @@ final class OutlineFitTests: XCTestCase {
         }
     }
 
+    func testAutomaticGuideNeedsTheSameEquipmentAndRespectsFullBodyChoice() {
+        func frame(_ lines: [[CGPoint]]) -> EquipmentFrame {
+            let match = silhouette(lines).withUnsafeBufferPointer {
+                EquipmentMatch.detect(expected: nil, luma: $0, width: width, height: height, stride: rowBytes)
+            }
+            return EquipmentFrame(match: match, width: width, height: height, adjustment: nil)
+        }
+        var scan = EquipmentHold()
+        let both = frame(GymStation.rack.outline + GymStation.bench.outline)
+        for guide in GymStation.allCases where guide != .airSquat {
+            let good = frame(guide.outline)
+            XCTAssertNil(scan.discover(good, at: 1, confirmedBody: false))
+            XCTAssertNil(scan.discover(good, at: 1.3, confirmedBody: false))
+            XCTAssertNil(scan.discover(both, at: 1.6, confirmedBody: false))
+            XCTAssertNil(scan.discover(good, at: 1.9, confirmedBody: false))
+            XCTAssertNil(scan.discover(good, at: 2.2, confirmedBody: false))
+            XCTAssertNil(scan.discover(good, at: 2.5, confirmedBody: true))
+            XCTAssertNil(scan.discover(good, at: 2.8, confirmedBody: false))
+            XCTAssertNil(scan.discover(good, at: 3.1, confirmedBody: false))
+            XCTAssertEqual(scan.discover(good, at: 3.4, confirmedBody: false), guide)
+            XCTAssertNil(scan.discover(nil, at: 3.7, confirmedBody: false))
+        }
+    }
+
     func testCannotReuseAQueuedImageFromBehindTheReport() {
         var time = EquipmentFrameTime(after: 45)
         XCTAssertNil(time.captureTime(frame: 44.98, clock: 45.1, uptime: 130))
