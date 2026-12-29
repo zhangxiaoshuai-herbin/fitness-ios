@@ -7,7 +7,7 @@ on:
         description: 测试范围
         type: choice
         default: 全部
-        options: [全部, 原生录像, 录像提速, 语音跟踪, 训练照, iPhone, iPhone 语音, iPhone 连拍, iPhone 训练照, iPhone 录像记组, iPhone 逐次慢放, iPhone 动作报告, iPhone 工位与取景, iPhone 工位, 发布包]
+        options: [全部, 原生录像, 录像提速, 语音跟踪, 训练照, iPhone, iPhone 语音, iPhone 连拍, iPhone 训练照, iPhone 录像记组, iPhone 逐次慢放, iPhone 动作报告, iPhone 工位与取景, iPhone 工位, 发布包, 样片关节点]
       motion_runner:
         description: 原生录像测试机（默认 Apple 芯片，排队超时时可单独改用 Intel）
         type: choice
@@ -23,8 +23,27 @@ permissions:
   contents: read
 
 jobs:
+  simulator-observations:
+    if: inputs.suite == '样片关节点'
+    runs-on: ${{ inputs.motion_runner || 'macos-15' }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 使用 macOS Vision 读取固定深蹲样片
+        run: |
+          swiftc -O App/SimulatorPoseSample.swift scripts/export_squat_observations.swift -o "$RUNNER_TEMP/read-poses"
+          "$RUNNER_TEMP/read-poses"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Squat-Vision
+          path: squat-vision.json
+          if-no-files-found: error
+          retention-days: 7
+
   test:
-    if: inputs.suite != '发布包'
+    if: inputs.suite != '发布包' && inputs.suite != '样片关节点'
     name: ${{ matrix.scheme }}
     runs-on: ${{ matrix.scheme == 'FitnessMotionMac' && (inputs.motion_runner || 'macos-15') || inputs.release_runner || 'macos-26' }}
     # Allow extra time for the Intel simulator to boot and run UI tests.
