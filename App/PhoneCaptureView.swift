@@ -16,6 +16,12 @@ struct PhoneCaptureView: View {
     private var scanning: Bool { plan.scansForEquipment(exercise) && !bodyOnly }
     private var preset: GymStation? { exercise == .airSquat ? nil : exercise.cameraStation }
     private var station: GymStation? { scanning ? camera.automaticGuide : preset }
+    // A provisional overlay never becomes the station used by record().
+    private var previewHint: EquipmentHint? {
+        guard scanning, station == nil, camera.level, camera.state == .ready,
+              !camera.fullBody.confirmed else { return nil }
+        return camera.previewHint
+    }
     private var aligned: Bool {
         PhoneFraming.ready(station: station, level: camera.level, outlineReady: camera.outlineReady, confirmed: true)
     }
@@ -116,13 +122,17 @@ struct PhoneCaptureView: View {
             } else if scanning {
                 if let station {
                     Text("已找到\(station.equipmentName) · \(station.guide)").font(.subheadline)
+                } else if let hint = previewHint {
+                    Text("\(hint.station.equipmentName) · 让器械边缘贴着橙色虚线").font(.subheadline)
+                } else {
+                    Text("对准器械，手机会自动找轮廓。拍全身时，确认手脚都在画面内。").font(.subheadline)
+                }
+                if station != nil || previewHint != nil {
                     Button("换成全身取景") {
                         nextSet = nil
                         bodyOnly = true
                         camera.select(nil)
                     }.disabled(busy)
-                } else {
-                    Text("对准器械，手机会自动找轮廓。拍全身时，确认手脚都在画面内。").font(.subheadline)
                 }
                 Text("当前只保存录像。要分析动作，从上方选择这组练什么。")
                     .font(.footnote).foregroundStyle(Ink.muted)
@@ -158,16 +168,26 @@ struct PhoneCaptureView: View {
                     }
                     Canvas { context, size in
                         var path = Path()
-                        for line in station?.outline ?? PhoneFraming.corners {
+                        for line in (station ?? previewHint?.station)?.outline ?? PhoneFraming.corners {
                             for (index, p) in line.enumerated() {
                                 let point = CGPoint(x: p.x * size.width, y: p.y * size.height)
                                 if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
                             }
                         }
                         context.stroke(path, with: .color(.black.opacity(0.7)), style: StrokeStyle(lineWidth: 4, dash: [8,5]))
-                        context.stroke(path, with: .color(station == nil || aligned || busy ? Ink.accent : .orange), style: StrokeStyle(lineWidth: 2, dash: [8,5]))
+                        context.stroke(path, with: .color(previewHint == nil && (station == nil || aligned || busy) ? Ink.accent : .orange), style: StrokeStyle(lineWidth: 2, dash: [8,5]))
                     }.allowsHitTesting(false)
                     .opacity(camera.state == .saving ? 0 : 1)
+                    if let hint = previewHint {
+                        VStack {
+                            Label(hint.text, systemImage: "viewfinder")
+                                .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                                .padding(.vertical, 8).padding(.horizontal, 12)
+                                .background(.black.opacity(0.8), in: Capsule())
+                                .accessibilityIdentifier("capture.adjustGuide")
+                            Spacer()
+                        }.padding(12).allowsHitTesting(false)
+                    }
                     if camera.state == .saving {
                         ProgressView("正在检查录像").accessibilityIdentifier("capture.verifying")
                     } else if camera.state == .preparing {
@@ -197,6 +217,8 @@ struct PhoneCaptureView: View {
                             Text("开录前留意手脚是否全程入画。机位不变，下一组自动沿用。")
                                 .font(.footnote).foregroundStyle(Ink.muted)
                         }
+                    } else if previewHint != nil {
+                        Text("虚线变绿后就能开拍。").font(.subheadline).foregroundStyle(Ink.muted)
                     } else {
                         Toggle("已确认整个动作都在画面内", isOn: Binding(
                             get: { camera.fullBody.confirmed }, set: { camera.confirmFullBody($0) }

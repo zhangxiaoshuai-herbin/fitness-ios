@@ -133,10 +133,17 @@ final class OutlineFitTests: XCTestCase {
         XCTAssertNil(observe(rack, 2))
         XCTAssertNil(observe(rack, 3))
         XCTAssertNotNil(observe(rack, 3.25))
-        XCTAssertNil(observe(scan(GymStation.rack.outline), 3.5))
+        let centering = observe(scan(GymStation.rack.outline), 3.5)
+        XCTAssertEqual(centering?.station, .rack)
+        XCTAssertEqual(centering?.text, "保持手机不动")
         XCTAssertNil(observe(rack, 3.75))
         XCTAssertNil(observe(nil, 4))
         XCTAssertNil(observe(rack, 4.25))
+        let differentSize = EquipmentFrame(match: rack.match, width: 720, height: 1280, adjustment: nil)
+        XCTAssertNil(observe(differentSize, 4.5))
+        XCTAssertNotNil(observe(differentSize, 4.75))
+        XCTAssertNil(observe(scan(GymStation.rack.outline + GymStation.bench.outline), 5))
+        XCTAssertNil(observe(rack, 5.25))
     }
 
     func testCannotReuseAQueuedImageFromBehindTheReport() {

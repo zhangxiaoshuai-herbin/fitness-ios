@@ -24,6 +24,14 @@ final class PhoneCamera: ObservableObject {
     private var usesFullBody = false
     private var scanForEquipment = false
     @Published private(set) var automaticGuide: GymStation?
+    @Published private(set) var previewHint: EquipmentHint?
+    private var hintHold = EquipmentHintHold()
+
+    private func clearPreviewHint() {
+        hintHold = EquipmentHintHold()
+        if previewHint != nil { previewHint = nil }
+    }
+
     // A reference belongs to one uninterrupted capture view. It is passed
     // through the saved-clip screen explicitly, never retained by the driver.
     struct Reference {
@@ -91,9 +99,11 @@ final class PhoneCamera: ObservableObject {
         expireMeasurements()
         let now = ProcessInfo.processInfo.systemUptime
         fullBody.confirm(value && level && fullBody.fresh(now), now: now)
+        if fullBody.confirmed { clearPreviewHint() }
     }
 
     private func startFraming() {
+        clearPreviewHint()
         let station = displayedStation
         equipment = EquipmentHold()
         reusedEquipment = false
@@ -111,7 +121,10 @@ final class PhoneCamera: ObservableObject {
                 let now = ProcessInfo.processInfo.systemUptime
                 guard self.outline.accept(request, sampledAt: time, now: now) else { return }
                 self.fullBody.sample(edges, at: time)
-                if self.scanForEquipment, let found = self.equipment.discover(
+                guard self.scanForEquipment else { return }
+                let hint = self.hintHold.update(frame, at: time, now: now, confirmedBody: self.fullBody.confirmed)
+                if hint != self.previewHint { self.previewHint = hint }
+                if let found = self.equipment.discover(
                     now - time < 0.45 ? frame : nil, at: time, confirmedBody: self.fullBody.confirmed
                 ) {
                     // Switch to the same live alignment checks as a planned movement.
@@ -152,7 +165,11 @@ final class PhoneCamera: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self, self.state == .ready,
                       self.tilt.accept(request, sampledAt: sampledAt, now: ProcessInfo.processInfo.systemUptime) else { return }
-                if !aligned && self.usesFullBody { self.fullBody = FullBodyFraming() }
+                if !aligned && self.usesFullBody {
+                    self.fullBody = FullBodyFraming()
+                    self.equipment = EquipmentHold()
+                    self.clearPreviewHint()
+                }
                 if self.level != aligned { self.level = aligned }
             }
         }
@@ -175,8 +192,10 @@ final class PhoneCamera: ObservableObject {
             level = false
             fullBody = FullBodyFraming()
         }
-        if usesFullBody, outline.sampledAt != nil, !outline.fresh(at: now) {
-            fullBody = FullBodyFraming()
+        if usesFullBody, !level || !outline.fresh(at: now) {
+            if outline.sampledAt != nil { fullBody = FullBodyFraming() }
+            equipment = EquipmentHold()
+            clearPreviewHint()
         }
         if !outline.fresh(at: now) {
             if outlineReady { outlineReady = false }
@@ -186,6 +205,7 @@ final class PhoneCamera: ObservableObject {
     }
 
     private func resetMeasurements() {
+        clearPreviewHint()
         if let id = pendingPhoto?.id { finishPhoto(id, with: .failure(CancellationError())) }
         freshnessCheck?.cancel()
         freshnessCheck = nil

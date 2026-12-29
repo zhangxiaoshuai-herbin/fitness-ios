@@ -163,13 +163,25 @@ struct EquipmentHintHold {
     mutating func update(_ frame: EquipmentFrame?, at time: Double, now: Double,
                          confirmedBody: Bool) -> EquipmentHint? {
         guard !confirmedBody, time.isFinite, now >= time, now - time < 0.45,
-              let frame, !frame.match.ambiguous, frame.match.station == nil,
-              let current = frame.match.hint else {
+              let frame, !frame.match.ambiguous else {
             self = Self()
             return nil
         }
-        let stable = prior == current && width == frame.width && height == frame.height &&
+        let continuous = width == frame.width && height == frame.height &&
             time > sampled && time - sampled <= 0.65
+        let current: EquipmentHint
+        let stable: Bool
+        if let station = frame.match.station {
+            // Keep the same orange outline while exact matches accumulate.
+            current = EquipmentHint(station: station, text: "保持手机不动")
+            stable = continuous && prior?.station == station
+        } else if let suggestion = frame.match.hint {
+            current = suggestion
+            stable = continuous && prior == current
+        } else {
+            self = Self()
+            return nil
+        }
         prior = current
         width = frame.width
         height = frame.height
