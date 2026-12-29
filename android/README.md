@@ -4,6 +4,10 @@
 
 **已安装 v92 或 v93 请保留旧版。** 从 v94 起可另装「健身日历内测」。两个应用的记录和录像相互独立。卸载旧版会清空旧版数据。请先看[安装、更新与旧录像导入说明](TRIAL.md)。
 
+## v122 · 撤下旧提醒
+
+当最后一次完整回位不再触发纠错，就不会在停录后和下一组开场重复前一次的实时提醒。[升级测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52525643332)
+
 ## v121 · 深蹲起身时继续跟随
 
 起身时加快取帧。画面里出现近乎重合的人影时，先暂停提醒，再用新的单人画面复核。无法确认就保留录像，等组后核对。[升级测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52516477119)
