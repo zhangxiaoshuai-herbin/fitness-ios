@@ -91,6 +91,7 @@ if [[ "$suite" == all || "$suite" == review ]]; then
   run_test crossing
 fi
 if [[ "$suite" == all || "$suite" == rack ]]; then
+  run_test automaticTripodGuide
   run_test rackCalibration
 fi
 echo "Trial $before -> $after preserved full report $last; legacy still installed" | tee upgrade-results/verified.txt

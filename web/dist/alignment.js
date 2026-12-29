@@ -205,7 +205,7 @@ window.FitnessAlignment = (() => {
     if(missing>=0)return {rail:missing};
     // Search covers many offsets. Use a distinguishing feature as well as
     // the common rails, so e.g. a squat rack cannot supply a pulldown seat.
-    if(discovering && guide.discoveryEdge && !followsRail(frame,map,guide.discoveryEdge))return {};
+    if(discovering && guide.discoveryEdges?.some(edge=>!followsRail(frame,map,edge)))return {};
     const centers=[];
     let corners=0;
     for(const p of guide.anchors){

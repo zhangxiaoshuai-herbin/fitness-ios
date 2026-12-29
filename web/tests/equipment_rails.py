@@ -68,9 +68,9 @@ SIMULATE = """scenes=>{
     check(!replaced.suggestion,'different stream loses suggestion',replaced);
     now+=600;
     check(!read(null).suggestion,'late sample does not confirm the old direction');
-    if(guide.discoveryEdge){
+    for(const edge of guide.discoveryEdges||[]){
       start();draw('aligned');
-      const [,x,y,u,v]=guide.discoveryEdge;
+      const [,x,y,u,v]=edge;
       g.translate(x,y);g.rotate(Math.atan2(v-y,u-x));
       // Remove the full padded seat, not just the upper seam.
       const thickness=id==='pulldown'?18:7;

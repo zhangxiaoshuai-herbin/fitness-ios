@@ -725,18 +725,54 @@ public class OfflineTrainingTest {
         waitFor("!window.oldPage && "+saved,25);
         SystemClock.sleep(2000);
     }
+    private void installRackCamera() throws Exception {
+        try (BufferedReader file=new BufferedReader(new InputStreamReader(
+                test.getContext().getAssets().open("rack-camera.js"), "UTF-8"))) {
+            StringBuilder script=new StringBuilder();
+            for(String line;(line=file.readLine())!=null;)script.append(line).append((char)10);
+            js(script.toString().replace("function paint(){",
+                "function paint(){g.setTransform(2,0,0,2,window.rackShift||0,0);"));
+        }
+    }
+
+    @Test public void automaticTripodGuide() throws Exception {
+        openPage();
+        assertEquals("true",js("!FitnessWorkout.id()"));
+        js("location.hash='camera'");
+        String auto="document.querySelector('#camera-equipment')?.value==='auto'";
+        waitFor(auto,12);
+        installRackCamera();
+        js("window.rackMode='ready';window.rackShift=96");
+        tap("#camera-start");
+        String side="document.querySelector('#camera-viewport')?.dataset.guide==='rackSide'";
+        String shifted="rackState()[9] && rackState()[6].includes('向右') && "+side;
+        waitFor(shifted,20);
+        assertEquals("true",js(auto+" && !document.querySelector('#camera-confirm,#point-layer')"));
+        js("window.rackShift=0");
+        waitFor("!rackState()[9] && "+side,20);
+        tap("#camera-record");
+        waitFor("!document.querySelector('#camera-stop').hidden",10);
+        SystemClock.sleep(1500);
+        tap("#camera-stop");
+        waitFor("document.querySelector('#camera-saved').innerText.includes('已保存')",20);
+        waitFor("!rackState()[9] && rackState()[6].includes('已沿用上组取景')",12);
+        screenshot("tripodReused");
+        js("window.rackShift=96");
+        waitFor(shifted,20);
+        screenshot("tripodShifted");
+        js("window.rackShift=0");
+        waitFor("!rackState()[9] && "+side,20);
+        assertEquals("true",js(auto+" && !rackState()[6].includes('沿用') && !FitnessWorkout.id()"));
+        tap("#camera-start");
+    }
+
     @Test public void rackCalibration() throws Exception {
         openPage();
         assertEquals("A previous test left an active workout","true",js("!FitnessWorkout.id()"));
         js("FitnessWorkout.start('自由训练','杠铃背蹲')");
         tap("#workout-camera");
         waitFor("document.querySelector('#camera-equipment')?.value==='rackSide'",12);
-        try (BufferedReader file=new BufferedReader(new InputStreamReader(
-                test.getContext().getAssets().open("rack-camera.js"), "UTF-8"))) {
-            StringBuilder script=new StringBuilder();
-            for(String line;(line=file.readLine())!=null;)script.append(line).append((char)10);
-            js(script.toString());
-        }
+        installRackCamera();
         tap("#camera-start");
         waitFor("document.querySelector('#live')?.readyState>=2 && !document.querySelector('#live').paused && rackState()[1]>.2",15);
         js("document.querySelector('#camera-viewport').scrollIntoView({block:'start'})");

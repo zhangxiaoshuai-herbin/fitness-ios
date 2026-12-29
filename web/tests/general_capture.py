@@ -35,6 +35,18 @@ CAMERA = """
               ctx.fillRect(side + x, y, 10, 10);
           }
         }
+      } else if (['machine','shift','pair'].includes(mock.mode)) {
+        ctx.save();
+        ctx.scale(1.6,1.6);
+        ctx.translate(mock.mode==='machine'?0:29,0);
+        ctx.lineWidth=6;
+        ctx.strokeStyle='#dbdcda';
+        ctx.stroke(new Path2D('M88 249V63H304V249 M48 249H340'));
+        if(mock.mode==='pair'){
+          ctx.translate(-58,0);
+          ctx.stroke(new Path2D('M77 158H301L322 145H98Z M77 158V169H301V158 M110 169L103 225 M271 169L287 225 M256 235H309V227H256Z'));
+        }
+        ctx.restore();
       } else if (['rack','markers','blocked'].includes(mock.mode)) {
         // Keep three isolated markers as a negative control. Full equipment
         // needs two uprights and a crossbar away from the marked corners.
@@ -181,6 +193,44 @@ def check_free(page, origin):
     expect(page.locator('dialog [name=movement]')).to_have_value(movement)
     expect(page.locator('dialog [name=reps]')).to_have_value('')
     page.locator('dialog').get_by_role('button', name='关闭', exact=True).click()
+
+
+def check_auto_tripod(page, origin):
+    page.goto(origin + '#camera')
+    equipment = page.locator('#camera-equipment')
+    expect(equipment).to_have_value('auto')
+    page.locator('#camera-start').click()
+    page.wait_for_function("document.querySelector('#live').readyState >= 2")
+    viewport = page.locator('#camera-viewport')
+    record = page.locator('#camera-record')
+    status = page.locator('#camera-status')
+    mode(page, 'pair')
+    expect(status).to_contain_text('多种器械')
+    expect(viewport).to_have_attribute('data-guide', 'auto')
+    expect(record).to_be_disabled()
+    mode(page, 'shift')
+    expect(status).to_contain_text('向右')
+    expect(viewport).to_have_attribute('data-guide', 'rackSide')
+    expect(record).to_be_disabled()
+    mode(page, 'machine')
+    expect(record).to_be_enabled(timeout=10000)
+    expect(equipment).to_have_value('auto')
+    expect(page.locator('.ref-marker,#point-layer,#camera-reset,#camera-undo')).to_have_count(0)
+    record.click()
+    wait_past_hold(page)
+    page.locator('#camera-stop').click()
+    expect(page.locator('#camera-saved')).to_contain_text('已保存', timeout=10000)
+    expect(status).to_contain_text('已沿用上组取景')
+    expect(record).to_be_enabled()
+    wait_past_hold(page)
+    expect(status).to_contain_text('已沿用上组取景')
+    mode(page, 'shift')
+    expect(record).to_be_disabled()
+    expect(status).to_contain_text('向右')
+    mode(page, 'machine')
+    expect(record).to_be_enabled(timeout=10000)
+    expect(status).not_to_contain_text('沿用')
+    assert page.locator('#view').evaluate('el => el.scrollWidth <= el.clientWidth + 1')
 
 
 def check_rack(page, origin):
@@ -337,7 +387,7 @@ def check_direct_guide(page, origin):
 
 
 def check(browser, origin):
-    for scenario, width in [(check_android_encoder, 402), (check_catalog, 402), (check_direct_guide, 402), (check_rack, 402), (check_free, 402), (check_free, 320), (check_personal_movement, 402)]:
+    for scenario, width in [(check_android_encoder, 402), (check_catalog, 402), (check_direct_guide, 402), (check_auto_tripod, 402), (check_rack, 402), (check_free, 402), (check_free, 320), (check_personal_movement, 402)]:
         context = browser.new_context(viewport={'width': width, 'height': 874 if width == 402 else 640},
                                       timezone_id='Asia/Shanghai')
         try:
