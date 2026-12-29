@@ -30,9 +30,9 @@
 
 # 接手时已有的产品和缺口
 
-[打开网页试用](https://fitness-calendar-training.zhw445611.chatgpt.site/)　[查看 GitHub 仓库](https://github.com/zhangxiaoshuai-herbin/fitness-ios)　[查看本轮安卓测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52452496007)
+[打开网页试用](https://fitness-calendar-training.zhw445611.chatgpt.site/)　[查看 GitHub 仓库](https://github.com/zhangxiaoshuai-herbin/fitness-ios)　[查看本轮安卓测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52513559658)
 
-网页第 101 版已上线，安卓 v119 测试对应提交 4fee7fa，安装包与 v118 内测版签名一致。已有 v92 或 v93 的用户请保留旧应用，按[内测说明](android/TRIAL.md)另装新版。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
+网页第 102 版已上线，安卓 v120 测试对应提交 1e85794，安装包与 v119 内测版签名一致。已有 v92 或 v93 的用户请保留旧应用，按[内测说明](android/TRIAL.md)另装新版。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
 
 ### iPhone · 自由拍摄和机位复用
 
@@ -87,6 +87,14 @@
 - [原生录像检查](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52238063763)通过 17 项。Mac 上用 Vision 读取公开深蹲样片，先从另一时刻的画面提取衣着线索。首次测试在开头没有读到完整的衣着颜色。修正后通过连续核对，得到 3 次完整回位，双人并排样片不直接选人。不是健身房身份识别率测试。
 - [iPhone 训练照](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52238143768)通过 31 项单元测试、3 项界面测试。覆盖两组直接分析、换位要求手选、仅保存不自动入队和解除锁定。模拟器用固定姿态驱动开头的匹配，检查是否进入分析界面。另在修改连续核对前的 `d11db81` 上通过[连拍检查](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52236388867)，32 项单元测试、4 项界面测试。界面测试时长不代表推理速度。
 - [iPhone 免签归档](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52238087337)和包内检查通过，尚无真机签名和 TestFlight 分发。仍需在真实器械、移动三脚架和旁人穿过时复测。
+
+### 安卓 v120 和网页第 102 版 · 连拍和下一组提醒
+
+手机保持在同一取景页。侧面深蹲架对齐后连拍，第二组不用点器械或重新选器械。网页线上版本和安卓安装包资源均在桌面浏览器用模拟摄像头复测。把 800 像素宽的画面横移 96 像素后停录，下一组禁止开录并提示实物偏右。移回来自动恢复。另测右立柱遮挡。回归脚本为 `web/tests/rack_capture.py`。
+
+用同一段公开的三次深蹲做五轮改动前实时回放，两轮三个完整回位，三轮只报两个。约 9.18 秒时，同一人被检测为两个人，提醒暂停。保留多人保护，这一版未调整实时跟踪，不能据此估算真机准确率。整段分析另测，能核对三次并保存。
+
+`web/tests/voice_review.py` 用实录的三次回位，在分析结果里预设一个「臀部先抬」提示，检查保存后下次开录是否引用。网页版核对文字，安卓包内页面用模拟耳机端核对指令。另用 `android_lock_voice.py` 检查换位后停止提醒、录像继续。只在本次训练照仍有效、录像与最新同动作记录唯一对应、整段分析仍有效时使用已保存的纠错。重新拍照后也不继承上一次的实时纠错。仍需真机测试耳机延迟和现场多人干扰。
 
 ### 安卓 v119 和网页第 101 版 · 更正一组后怎么验证
 

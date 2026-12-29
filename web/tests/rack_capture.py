@@ -19,7 +19,11 @@ def check_auto(browser, origin):
     p.goto(origin + "#camera")
     q = p.locator
     expect(q('#camera-equipment')).to_have_value('auto')
-    p.evaluate(ASSET.read_text(encoding='utf8'))
+    # Offset only the physical rack in the simulated camera, never the on-screen guide.
+    camera = ASSET.read_text(encoding='utf8').replace(
+        'function paint(){', 'function paint(){g.setTransform(2,0,0,2,window.rackShift||0,0);')
+    assert 'window.rackShift' in camera
+    p.evaluate(camera)
     p.evaluate("rackMode='ready'")
     q('#camera-start').click()
     expect(q('#camera-record')).to_be_enabled(timeout=10000)
@@ -48,13 +52,26 @@ def check_auto(browser, origin):
         p.evaluate("document.querySelector('#camera-viewport').scrollIntoView({block:'center'})")
         p.wait_for_timeout(350)
         p.screenshot(path=str(Path(folder)/'auto-camera.png'))
+    # The phone moves during the next set. The new frame must block a third
+    # take even if the previous calibration is still within its time limit.
+    q('#camera-record').click()
+    expect(q('#camera-stop')).to_be_visible()
+    p.evaluate("window.rackShift=96")
+    p.wait_for_timeout(1200)
+    q('#camera-stop').click()
+    expect(q('#camera-status')).to_contain_text('实物偏右')
+    expect(q('#camera-record')).to_be_disabled()
+    p.evaluate("window.rackShift=0")
+    expect(q('#camera-record')).to_be_enabled(timeout=10000)
+    expect(q('#camera-equipment')).to_have_value('auto')
+    expect(q('#camera-confirm,#point-layer')).to_have_count(0)
     q('#camera-equipment').select_option('bench')
     expect(q('#camera-record')).to_be_disabled()
     expect(q('#camera-status')).to_contain_text('更像深蹲架')
     q('#camera-equipment').select_option('auto')
     expect(q('#camera-record')).to_be_enabled(timeout=10000)
     p.close()
-    print('PASS automatic detection, repeat set, wrong guide and recovery',flush=True)
+    print('PASS automatic detection, repeat set, tripod movement, wrong guide and recovery',flush=True)
 
 
 def check(browser, origin, width):

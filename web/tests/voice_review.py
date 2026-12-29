@@ -40,9 +40,26 @@ def run(browser,origin):
     if q('#photo-verify').is_visible():
         q('#photo-verify').click()
     expect(q('#training-photo')).to_have_attribute('data-matched','yes')
+    # Desktop runs of APK assets have the Android bridge but no OS audio endpoint.
+    native=page.evaluate("!!window.trainingHeadset")
+    if native:
+        page.evaluate("""()=>{
+          window.spoken=[];
+          const channel=new MessageChannel();
+          channel.port1.onmessage=e=>{
+            spoken.push(e.data);
+            if(e.data==='on')channel.port1.postMessage('ready');
+          };
+          window.dispatchEvent(new MessageEvent('message',{data:'training-headset',ports:[channel.port2]}));
+        }""")
     q('#coach-mode').select_option('live')
+    if native:
+        page.wait_for_function("spoken.includes('preview')")
     q('#camera-record').click()
     expect(q('#coach-control small')).to_contain_text('上次臀部先抬了')
+    if native:
+        page.wait_for_function("spoken.includes('last_hipsFirst')")
+        assert page.evaluate("spoken.filter(c=>c==='last_hipsFirst').length===1 && !spoken.includes('squat')")
     q('#camera-stop').click()
     expect(q('#camera-saved')).to_contain_text('已保存到本次训练')
     assert page.evaluate(DRAFT+".entries.filter(e=>e.videoClipID).length")==1
