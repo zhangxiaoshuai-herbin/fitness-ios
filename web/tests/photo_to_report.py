@@ -99,6 +99,34 @@ def run(browser,origin):
     print('PASS capture, verified direct analysis, report, explicit adoption and reload')
 
 
+def unlocked(browser,origin):
+    page,errors=start_locked(browser,origin)
+    q=page.locator
+    q('#camera-confirm').check()
+    q('#camera-record').click()
+    q('#camera-stop').wait_for()
+    page.wait_for_timeout(1600)
+    page.evaluate("fixture.play()")
+    page.wait_for_function("fixture.ended",timeout=18000)
+    q('#camera-stop').click()
+    expect(q('#camera-saved')).to_contain_text('已保存到本次训练')
+    q('#camera-back').click()
+    expect(q('#workout-video-only')).to_have_text('完成训练并分析')
+    assert page.evaluate('FitnessCamera.videoFor(FitnessWorkout.id()).verified')
+    q('#workout-unlock').click()
+    assert not page.evaluate('TrainingPhoto.hasReference(FitnessWorkout.id())')
+    q('#workout-video-only').click()
+    page.wait_for_function("['pick','count','done'].includes(document.querySelector('.clip-count')?.dataset.state)",timeout=35000)
+    state=q('.clip-count').get_attribute('data-state')
+    assert state=='pick',state
+    expect(q('#count-confirm')).to_be_visible()
+    expect(q('#count-save')).to_have_count(0)
+    assert page.evaluate('JSON.parse(localStorage.getItem(storageKey)).logs[0].sets')==0
+    assert not errors,errors
+    page.close()
+    print('PASS unlock keeps recording but requires a new confirmation before counting')
+
+
 def displaced(browser,origin):
     page,errors=start_locked(browser,origin)
     q=page.locator
@@ -138,6 +166,7 @@ if __name__=='__main__':
                     args=['--autoplay-policy=no-user-gesture-required','--enable-unsafe-swiftshader'])
                 run(browser,f'http://127.0.0.1:{server.server_port}/')
                 displaced(browser,f'http://127.0.0.1:{server.server_port}/')
+                unlocked(browser,f'http://127.0.0.1:{server.server_port}/')
                 browser.close()
         finally:
             server.shutdown()

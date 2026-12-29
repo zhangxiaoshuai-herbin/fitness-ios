@@ -7,7 +7,7 @@ const TrainingPhoto = (() => {
   let retained, session;
   // A different recording, even on the same stream, cannot use this hint.
   // Never retain the photo, clothing, pose landmarks or a person index here.
-  const openings=new WeakMap(), verified=new WeakSet();
+  const openings=new WeakMap();
   function beginRecording(recorder,owner){
     if(owner && session?.owner===owner && session.input===recorder.stream)session.beginRecording(recorder);
   }
@@ -217,7 +217,7 @@ const TrainingPhoto = (() => {
           if(!openings.has(recorder))openings.set(recorder,{owner,subjectHint:{x,y,width,height},subjectHintMs:a.ms});
           const hint=openings.get(recorder);
           if(!check.uncertain && lastCount===1 && !confirmAgain && !retry && row.dataset.matched==='yes' &&
-             continuous(hint.subjectHint,data.first) && continuous(hint.subjectHint,data.second))verified.add(hint);
+             continuous(hint.subjectHint,data.first) && continuous(hint.subjectHint,data.second))retained?.verified.add(hint);
         };
         worker.postMessage({opening:[first,second],check:cue},[first,second,port2]);
       }
@@ -380,7 +380,7 @@ const TrainingPhoto = (() => {
       // subsequent sample and stops on ambiguous crossings.
       if(checking && stamp<=checking.start+1000 && (count!==1 || !near || defer || confirmAgain)){
         checking.uncertain=true;
-        verified.delete(openings.get(checking.recorder));
+        retained?.verified.delete(openings.get(checking.recorder));
       }
       noteOpening(match,count,stamp,now);
       expiry=setTimeout(expireBox,defer?420:1050);
@@ -494,7 +494,10 @@ const TrainingPhoto = (() => {
       if(!alive() || recording)return;
       if(mode==='confirm' && chosen && !primary.disabled){
         cue=chosen;
-        if(owner)retained={owner,cue};
+        // Only this specific lock may authorize skipping the person picker.
+        // Unlock, retake and workout changes discard the set, including proof
+        // already attached to a saved clip. Closing the preview keeps it.
+        if(owner)retained={owner,cue,verified:new WeakSet()};
         track();
       }else if(mode==='idle' || mode==='tracking'){
         retained=null;prepare();
@@ -549,6 +552,6 @@ const TrainingPhoto = (() => {
   window.addEventListener('pagehide',release);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)close();});
   return {sync,close,release,checkWorkout,beginRecording,takeHint,
-    verifiedOpening:hint=>verified.has(hint),
+    verifiedOpening:hint=>retained?.verified.has(hint)===true,
     hasReference:id=>!!id && retained?.owner===id,busy:()=>!!session?.busy()};
 })();

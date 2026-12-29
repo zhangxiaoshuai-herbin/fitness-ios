@@ -148,7 +148,7 @@ async function camera(owner='one',startFresh=false) {
     worker.postMessage=data=>{sent.push(data);worker.last=data;};
     return {events,sent,change:value=>{token=value;}};
   }
-  return {row,frame,worker,layer:el('photo-overlay'),verify:el('photo-verify'),ui,video,record,advance,coach,sync};
+  return {row,frame,worker,action,other:el('photo-secondary'),layer:el('photo-overlay'),verify:el('photo-verify'),ui,video,record,advance,coach,sync};
 }
 
 test('review yields live inference and requires fresh wearer checks on return',async()=>{
@@ -195,6 +195,27 @@ test('two fresh solo checks can qualify only the exact in-memory opening',async(
     }
     assert.equal(ui.verifiedOpening(hint),scenario==='solo',scenario);
     assert.equal(ui.takeHint(current,'one'),null);
+  }
+});
+
+test('only the photo used for this recording can authorize direct analysis',async()=>{
+  for(const scenario of ['close','release','workout change','unlock in camera','retake']){
+    const {ui,record,advance,worker,sync,action,other}=await camera();
+    const current=record('one',undefined,true);
+    await advance(90);
+    worker.onmessage({data:clear});
+    await advance(390);
+    worker.port.onmessage({data:{first:person().box,second:person(.503).box}});
+    const hint=ui.takeHint(current,'one');
+    assert.equal(ui.verifiedOpening(hint),true);
+    sync(false);
+    if(scenario==='close')ui.close();
+    if(scenario==='release')ui.release();
+    if(scenario==='workout change')ui.checkWorkout('different');
+    if(scenario==='unlock in camera')other.onclick();
+    if(scenario==='retake')action.onclick();
+    assert.equal(ui.verifiedOpening(hint),scenario==='close',scenario);
+    assert.equal(hint.owner,'one');
   }
 });
 
