@@ -30,9 +30,9 @@
 
 # 接手时已有的产品和缺口
 
-[打开网页试用](https://fitness-calendar-training.zhw445611.chatgpt.site/)　[查看 GitHub 仓库](https://github.com/zhangxiaoshuai-herbin/fitness-ios)　[查看本轮安卓测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52296197359)
+[打开网页试用](https://fitness-calendar-training.zhw445611.chatgpt.site/)　[查看 GitHub 仓库](https://github.com/zhangxiaoshuai-herbin/fitness-ios)　[查看本轮安卓测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52450360191)
 
-网页第 99 版已上线，安卓 v117 测试对应提交 34177f2，安装包与 v116 内测版签名一致。已有 v92 或 v93 的用户请保留旧应用，按[内测说明](android/TRIAL.md)另装新版。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
+网页第 100 版已上线，安卓 v118 测试对应提交 7c6f0c2，安装包与 v117 内测版签名一致。已有 v92 或 v93 的用户请保留旧应用，按[内测说明](android/TRIAL.md)另装新版。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
 
 ### iPhone · 拍完一组直接看分析
 
@@ -71,6 +71,12 @@
 - [原生录像检查](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52238063763)通过 17 项。Mac 上用 Vision 读取公开深蹲样片，先从另一时刻的画面提取衣着线索。首次测试在开头没有读到完整的衣着颜色。修正后通过连续核对，得到 3 次完整回位，双人并排样片不直接选人。不是健身房身份识别率测试。
 - [iPhone 训练照](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52238143768)通过 31 项单元测试、3 项界面测试。覆盖两组直接分析、换位要求手选、仅保存不自动入队和解除锁定。模拟器用固定姿态驱动开头的匹配，检查是否进入分析界面。另在修改连续核对前的 `d11db81` 上通过[连拍检查](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52236388867)，32 项单元测试、4 项界面测试。界面测试时长不代表推理速度。
 - [iPhone 免签归档](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52238087337)和包内检查通过，尚无真机签名和 TestFlight 分发。仍需在真实器械、移动三脚架和旁人穿过时复测。
+
+### 安卓 v118 和网页第 100 版 · 解除后重新确认
+
+原先录像保存时会复制一份自动确认结果。训练页解除锁定后，点「完成训练并分析」仍会直接进入计数。现在每次拍照锁定独立管理已核对的开头，打开分析时再检查。解除、重拍和换训练会撤销旧的确认，同一训练内关闭取景页则保留。开录位置仍可给出预选提示，原片和已保存的记录不变。
+
+用同一段深蹲实拍样片验证三种路径。保持锁定时直接分析到 3 次，点保存后重开仍是 3 次。开录位置偏移时不选人。解除后停在选人页，确认前不自动计数。同样的衣服再次锁定也不能恢复上一段的自动确认。测试入口为 `web/tests/training_continuity.js` 和 `web/tests/photo_to_report.py`。
 
 ### 安卓 v117 和网页第 99 版 · 等待换位后的新画面
 

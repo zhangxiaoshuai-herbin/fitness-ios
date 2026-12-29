@@ -99,7 +99,7 @@ def run(browser,origin):
     print('PASS capture, verified direct analysis, report, explicit adoption and reload')
 
 
-def unlocked(browser,origin):
+def unlocked(browser,origin,relock=False):
     page,errors=start_locked(browser,origin)
     q=page.locator
     q('#camera-confirm').check()
@@ -115,6 +115,18 @@ def unlocked(browser,origin):
     assert page.evaluate('FitnessCamera.videoFor(FitnessWorkout.id()).verified')
     q('#workout-unlock').click()
     assert not page.evaluate('TrainingPhoto.hasReference(FitnessWorkout.id())')
+    if relock:
+        page.evaluate("fixture.currentTime=0")
+        q('#workout-camera').click()
+        q('#camera-start').click()
+        q('#photo-action').click()
+        expect(q('#training-photo')).to_have_attribute('data-mode','confirm',timeout=40000)
+        q('#photo-action').click()
+        expect(q('#training-photo')).to_have_attribute('data-matched','yes')
+        q('#camera-back').click()
+        expect(q('#workout-unlock')).to_be_visible()
+        assert page.evaluate('TrainingPhoto.hasReference(FitnessWorkout.id())')
+        assert not page.evaluate('FitnessCamera.videoFor(FitnessWorkout.id()).verified')
     q('#workout-video-only').click()
     page.wait_for_function("['pick','count','done'].includes(document.querySelector('.clip-count')?.dataset.state)",timeout=35000)
     state=q('.clip-count').get_attribute('data-state')
@@ -124,7 +136,7 @@ def unlocked(browser,origin):
     assert page.evaluate('JSON.parse(localStorage.getItem(storageKey)).logs[0].sets')==0
     assert not errors,errors
     page.close()
-    print('PASS unlock keeps recording but requires a new confirmation before counting')
+    print('PASS unlock requires confirmation before counting, same outfit retaken:',relock)
 
 
 def displaced(browser,origin):
@@ -167,6 +179,7 @@ if __name__=='__main__':
                 run(browser,f'http://127.0.0.1:{server.server_port}/')
                 displaced(browser,f'http://127.0.0.1:{server.server_port}/')
                 unlocked(browser,f'http://127.0.0.1:{server.server_port}/')
+                unlocked(browser,f'http://127.0.0.1:{server.server_port}/',relock=True)
                 browser.close()
         finally:
             server.shutdown()
