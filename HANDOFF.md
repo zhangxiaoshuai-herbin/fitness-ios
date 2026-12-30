@@ -30,9 +30,16 @@
 
 # 接手时已有的产品和缺口
 
-[打开网页试用](https://fitness-calendar-training.zhw445611.chatgpt.site/)　[查看 GitHub 仓库](https://github.com/zhangxiaoshuai-herbin/fitness-ios)　[查看本轮安卓测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52545183065)
+[打开网页试用](https://fitness-calendar-training.zhw445611.chatgpt.site/)　[查看 GitHub 仓库](https://github.com/zhangxiaoshuai-herbin/fitness-ios)　[查看本轮安卓测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52708358079)
 
-网页第 106 版已上线，[安卓 v124 测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52551873614)对应提交 `fd7b20f`，安装包与 v123 内测版签名一致。已有 v92 或 v93 的用户请保留旧应用，按[内测说明](android/TRIAL.md)另装新版。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
+网页第 107 版已上线，[安卓 v128 测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52708358079)对应提交 `faaa0b6`，安装包与 v124 内测版签名一致。已有 v92 或 v93 的用户请保留旧应用，按[内测说明](android/TRIAL.md)另装新版。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
+
+### 安卓 v128 和网页第 107 版 · 连拍时沿用重量
+
+练杠铃背蹲或高位下拉时，第一组填过重量，接着拍同一动作，第二组分析后可点「沿用上组 42.5 kg，记 3 次」。次数只取本组结果，改重量仍可点旁边的编辑入口。换动作、解除锁定、上组未保存或需要人工核对时不提示沿用。点击时会检查上一段录像和记录是否还在，避免把已经改过的重量记到下一组。
+
+- [浏览器连拍](web/tests/repeat_load.py)使用同一相机预览和深蹲样片，模拟器械对齐。拍照锁定、录制、逐次分析、保存和重载都经过实际页面。两组各 3 次、42.5 kg，报告保留两段录像。[记组条件检查](web/tests/repeat_load_guards.py)用预设结果覆盖 11 个场景。高位下拉在这项测试中只验证改重量。
+- 安卓模拟器从 v94 覆盖升级，六组测试通过。[连续记组测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52708358079/job/163125133220)预设机位和身份已通过，在离线环境解码两份深蹲样片、分析并保存。现场还要验证不同器械外形、真人遮挡和三脚架轻微挪动。
 
 ### iPhone · 连拍后把两组记入训练
 
