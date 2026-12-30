@@ -73,7 +73,7 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 <label>动作<select id="exercise"><option>深蹲</option><option>卧推</option><option>高位下拉</option><option>俯卧撑</option><option id="legPress">斜轨腿举（正侧面）</option><option id="airSquat">徒手深蹲</option><option id="manualSquat">徒手深蹲（仅录像）</option></select></label>
 <label>拍摄方式<select id="source"><option>手机三脚架</option><option>健身房工位</option><option>自购设备</option><option>导入录像</option></select></label>
 </div>
-<p class="hint" id="legPressHint" hidden>对照侧拍图，靠背在左，踏板在右上方。同侧髋、膝、脚踝和踏板要全程入镜。「自动数了几次」填核对前的数字。</p>
+<p class="hint" id="legPressHint" hidden>从正侧面拍，靠背在左或右都可以。同侧肩、髋、膝、脚踝和踏板要全程入镜。「自动数了几次」填核对前的数字。</p>
 <details id="stationCheck" hidden>
 <summary>扫码交接（选填）</summary>
 <p class="hint">每码一组。连上后 90 秒内开拍，点停止或录满 3 分钟应自动断开。另扫一次，试试只取景不开拍。</p>
@@ -97,6 +97,7 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 <option id="changeGuideCase">自由拍摄换器械</option>
 <option id="delayFirst">拍照后延时开录</option><option id="delayNext">原机位延时再拍</option>
 <option id="delayStop">取消延时开拍</option><option id="delayMoved">倒计时中挪动机位</option>
+<option id="sideGuideCase">同一器械换边</option>
 </select></label>
 <p class="hint" id="cameraHint">建议在空场地测试。只测相机时，跟踪结果可选「没有做分析」。</p>
 <label id="cameraAnswer" hidden>实际结果<select id="cameraResult" disabled>
@@ -110,6 +111,7 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 <option data-timer="delayFirst delayNext">站回原位仍未开录</option><option data-timer="delayFirst delayNext">未回位却开录</option>
 <option data-timer="delayNext">下一组又要拍照或校准</option><option data-timer="delayStop">取消后仍开录</option>
 <option data-timer="delayMoved">挪动机位后仍开录</option>
+<option data-guide="sideGuideCase">换边后虚线方向不对</option><option data-guide="sideGuideCase">换边后错误沿用旧机位</option><option data-guide="sideGuideCase">换边对齐后每组仍需校准</option>
 </select></label>
 <label id="confirmClock" hidden>点「框里是我」到变绿（秒）<input id="confirmWait" type="number" min="0" max="86400" step="any" inputmode="decimal" placeholder="仅一次通过时填写，没计时留空" disabled></label>
 <label id="guideClock" hidden><span id="guideLabel"></span>（秒）<input id="guideWait" type="number" min="0" max="86400" step="any" inputmode="decimal" placeholder="没计时可留空" disabled></label>
@@ -333,7 +335,8 @@ const cameraInstructions = [
   "在本次训练打开三脚架。先对齐机位，徒手深蹲要先确认全身入镜。拍照后点「是我，5 秒后录」，回到原位。计时从点按钮到录像计时出现，包括 5 秒倒计时。若少于 5 秒，选「倒计时结束前就开录」。",
   "第一组点「结束并分析」，确认记组，保持相机和三脚架不动。回到取景后点「延时 5 秒」，回到原位站稳。计时从点按钮到新录像计时出现，包括倒计时。取景恢复耗时另测「原机位连拍」。",
   "空手试拍，倒计时期间点「取消开拍」。等 10 秒，检查录像没有启动、没有多出新片段。再点一次延时按钮应能重新倒计时。",
-  "在空场地试拍，倒计时期间把镜头转到旁边再转回来。等 10 秒，确认旧倒计时不能开录。再次开拍应由本人主动发起。"
+  "在空场地试拍，倒计时期间把镜头转到旁边再转回来。等 10 秒，确认旧倒计时不能开录。再次开拍应由本人主动发起。",
+  "找一台两侧都能取景的高位下拉机，空场测试。先让配重塔在画面右侧，等虚线变绿。把三脚架移到另一侧，旧机位应失效。从配重塔在左侧完整入镜起计时，直到新虚线方向正确并变绿。保持三脚架不动，试录两段，第二段应能沿用新机位。"
 ];
 const fields = ["model","os","build","exercise","source","scene","state","actual","auto","report","delay","video","saved",...followUp];
 const numeric = ["guideWait","confirmWait","pickerWait","directWait","voiceWait",...appTimes,"pairDelay","duration","processing","actual","auto","delay","video","before","after"];
@@ -395,7 +398,7 @@ function update() {
   const delayed=timerCase($("cameraCase").value);
   if(delayed && !$("state").value)$("state").selectedIndex=6;
   const guideTest=!manual && selected("source",0) &&
-    ["autoGuideCase","crowdedGuideCase","bodyGuideCase","offsetCase","recordCase","changeGuideCase"].some(id=>$(id).selected);
+    ["autoGuideCase","crowdedGuideCase","bodyGuideCase","offsetCase","recordCase","changeGuideCase","sideGuideCase"].some(id=>$(id).selected);
   if (guideTest && !$("state").value) $("state").selectedIndex = 6;
   const full = selected("state",1);
   $("actual").required = $("auto").required = full;
@@ -527,6 +530,7 @@ function guideTiming(scenario) {
   if(scenario===$("delayFirst").value)return "确认照片到开录";
   if(scenario===$("delayNext").value)return "延时再拍到开录";
   if(scenario===$("autoGuideCase").value)return "首帧到器械对齐";
+  if(scenario===$("sideGuideCase").value)return "换边到新虚线变绿";
   if(scenario===$("changeGuideCase").value)return "换器械到新虚线变绿";
   if(scenario===choice("cameraCase",11))return "再拍一组到可开录";
   return "";
@@ -816,7 +820,7 @@ function captureSummary(rows) {
       " 次 · 需再点 "+count("需要再次点确认")+" 次 · 停在黄框 "+count("一直停在黄框")+
       " 次 · 误锁旁人 "+count("误锁旁人")+" 次");
   }
-  for (const scenario of [$("autoGuideCase").value,$("changeGuideCase").value,choice("cameraCase",11),$("crowdedGuideCase").value,$("bodyGuideCase").value,$("offsetCase").value,$("recordCase").value,...timerCases.map(id=>$(id).value)]) {
+  for (const scenario of [$("autoGuideCase").value,$("changeGuideCase").value,$("sideGuideCase").value,choice("cameraCase",11),$("crowdedGuideCase").value,$("bodyGuideCase").value,$("offsetCase").value,$("recordCase").value,...timerCases.map(id=>$(id).value)]) {
     const attempts=rows.filter(r=>r.cameraCase===scenario && r.cameraResult);
     if(!attempts.length)continue;
     const pass=attempts.filter(r=>r.cameraResult===choice("cameraResult",1)).length;
