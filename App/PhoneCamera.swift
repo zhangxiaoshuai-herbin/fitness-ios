@@ -13,6 +13,7 @@ final class PhoneCamera: ObservableObject {
     @Published private(set) var level = false {
         didSet { if oldValue && !level { positionID = UUID() } }
     }
+    @Published private(set) var mirroredGuide = false
     @Published private(set) var outlineReady = false {
         didSet { if oldValue && !outlineReady { positionID = UUID() } }
     }
@@ -130,6 +131,7 @@ final class PhoneCamera: ObservableObject {
         clearPreviewHint()
         rescan = EquipmentRescan()
         let station = displayedStation
+        mirroredGuide = discovered?.mirrored ?? nextSet?.equipment?.mirrored ?? false
         equipment = EquipmentHold()
         reusedEquipment = false
         outlineReady = false
@@ -183,6 +185,11 @@ final class PhoneCamera: ObservableObject {
             if self.framingHint != hint { self.framingHint = hint }
             if self.fitPercent != percent { self.fitPercent = percent }
             if self.outlineReady != ready { self.outlineReady = ready }
+            if !other && !frame.match.ambiguous &&
+                (frame.match.station != nil || frame.match.hint != nil || percent >= 55) &&
+                self.mirroredGuide != frame.match.mirrored {
+                self.mirroredGuide = frame.match.mirrored
+            }
         }
     }
 

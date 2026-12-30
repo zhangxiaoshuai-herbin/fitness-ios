@@ -42,3 +42,7 @@ Android 测试目录中的 squat-turn.webm 来自 [v135 训练中回看测试](h
 `squat-vision.json` 由[样片关节点任务](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52581636155)在 macOS 26 Intel 上运行 [Vision 导出程序](../../scripts/export_squat_observations.swift)生成。输入为上表的 `squat-observed.mp4`。保留全部 239 帧的显示时间、框内所有人的关节点位置与置信度、模型版本及原片摘要。按帧换行，数值保持不变。没有预选人物、标记次数或写入动作结论。
 
 部分 iOS 模拟器缺少人体姿态模型。仅在 Debug 模拟器连拍测试会话中，固定短片的路径和内容都吻合时，才按解码帧的实际时间读取这些观测值。换位反例单独平移第二次核对的躯干中心，保留衣着，要求停止自动选人。真机仍通过 Vision 分析，发布包检查会拒绝包含这份文件的应用。
+
+### 反向取景测试
+
+`bench-opposite.mp4`、`pulldown-opposite.mp4`、`legpress-opposite.mp4` 各由上表同名前缀的 `-observed.mp4` 水平翻转并重新编码为无声 H.264，保留完整时间轴和原始画幅。原作者及出处见对应原片。卧推来自 DVIDS 639911 的 Public Domain 作品，高位下拉的改编沿用 CC BY-SA 4.0，腿举沿用 CC BY 3.0。只放入测试资源，检查换边后的选人、计次及回看位置。这是同一批素材的对照实验，不能视作新场馆或新训练者。

@@ -361,7 +361,7 @@ struct ClipSelectionPanel: View {
                 Button(startTitle) { enqueue(frame, index: selection) }
                     .buttonStyle(ActionButton()).accessibilityIdentifier("clip.analyzeSelected")
             } else if clip.isLegPress {
-                Text("这帧看不清准备姿势。找一帧靠背在左、踏板在右上方，肩膀到脚踝都露出来的画面。")
+                Text("这帧看不清准备姿势。找一帧双脚推到高处、肩膀到脚踝都露出来的画面。")
                     .foregroundStyle(Ink.warning)
             } else {
                 Text("看不清动作关节。请换到身体和关节都清楚的画面。").foregroundStyle(Ink.warning)

@@ -15,7 +15,7 @@ struct LegPressSideGuide: View {
                 .background(Ink.surface, in: RoundedRectangle(cornerRadius: 18))
                 .accessibilityElement()
                 .accessibilityLabel("斜轨腿举机侧视图，训练者靠在左侧，双脚踩在右上方的踏板上")
-            Text("靠背在左，斜轨朝右上方。从头到尾都能看清同一侧的肩、髋、膝、脚踝和踏板。")
+            Text("靠背在左或右都可以。确认同一侧的肩、髋、膝、脚踝和踏板始终在画面内。")
                 .font(.subheadline).lineSpacing(3)
             NavigationLink {
                 ClipPlayer(url: url)

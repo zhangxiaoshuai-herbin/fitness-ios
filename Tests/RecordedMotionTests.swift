@@ -383,6 +383,38 @@ final class RecordedMotionTests: XCTestCase {
                         completionWindows: [2.75...3.75, 5.75...6.75, 8.75...9.75])
     }
 
+    func testLegPressDirectionAlwaysFollowsTheSameLimb() {
+        for sign: CGFloat in [-1, 1] {
+            func start(_ knee: CGFloat, _ foot: CGFloat, _ height: CGFloat = 70) -> Bool {
+                ClipPoseReader.legPressStart(shoulder: CGPoint(x: 150 - sign * 60, y: 85),
+                    hip: CGPoint(x: 150, y: 10), knee: CGPoint(x: 150 + sign * knee, y: 50),
+                    ankle: CGPoint(x: 150 + sign * foot, y: height))
+            }
+            XCTAssertTrue(start(60, 120))
+            XCTAssertFalse(start(-60, 120))
+            XCTAssertFalse(start(60, -120))
+            XCTAssertFalse(start(60, 120, 6))
+            XCTAssertFalse(start(110, 40))
+        }
+    }
+
+    #if os(macOS)
+    func testOppositeSideLegPress() async throws {
+        try await check("legpress-opposite", station: .legPress, target: CGPoint(x: 0.72, y: 0.35),
+                        completionWindows: [4.45...4.95])
+    }
+
+    func testOppositeSidePulldown() async throws {
+        try await check("pulldown-opposite", station: .cable, target: CGPoint(x: 0.61, y: 0.29),
+                        completionWindows: [3.9...4.55, 7.35...7.95])
+    }
+
+    func testOppositeSideBench() async throws {
+        try await check("bench-opposite", station: .bench, target: CGPoint(x: 0.47, y: 0.45),
+                        completionWindows: [2.1...2.6, 3.95...4.5, 5.85...6.4])
+    }
+    #endif
+
     func testInclinedLegPressAgainstOneObservedReturn() async throws {
         try await check("legpress-observed", station: .legPress, target: CGPoint(x: 0.28, y: 0.35),
                         completionWindows: [4.45...4.95])

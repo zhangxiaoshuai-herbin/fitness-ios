@@ -375,10 +375,12 @@ private final class AlignmentSampler: NSObject, @unchecked Sendable, AVCaptureVi
             adjustment = "画面里有多种轮廓，请只对准要用的器械。"
         } else if let other = match.station, other != station {
             adjustment = "画面更像\(other.equipmentName)，请对准\(station.equipmentName)。"
+        } else if let hint = match.hint {
+            adjustment = hint.text
         } else if let edge = match.missingEdge, match.expected.coverage >= 0.55 {
             adjustment = "\(edge)没对上。移开遮挡，让它贴着虚线。"
         } else {
-            adjustment = match.expected.adjustment(lines: station.outline, luma: luma,
+            adjustment = match.expected.adjustment(lines: station.lines(mirrored: match.mirrored), luma: luma,
                 width: width, height: height, stride: stride)
         }
         let frame = EquipmentFrame(match: match, width: width, height: height, adjustment: adjustment)

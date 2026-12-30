@@ -303,8 +303,8 @@ struct ClipPoseReader {
         }
     }
 
-    // Vision coordinates use the lower left origin. The fixed guide expects
-    // the seat on the left and feet higher than, and to the right of, the hip.
+    // Vision uses the lower left origin. Feet must be higher than the hip
+    // and extend away from the seat on either side of the picture.
     // A station name (especially on imports) cannot establish this geometry.
     func hasLegPressSetup(_ person: PosePerson, image: CGImage) -> Bool {
         let chains: [[VNHumanBodyPoseObservation.JointName]] = [
@@ -318,14 +318,21 @@ struct ClipPoseReader {
                   joints.allSatisfy({ Self.insideFrame($0.location) }) else { return false }
             let p = joints.map { CGPoint(x: $0.location.x * CGFloat(image.width),
                                          y: $0.location.y * CGFloat(image.height)) }
-            let lean = p[1].x - p[0].x, rise = p[0].y - p[1].y
-            let torso = hypot(lean, rise)
-            guard rise > 0, lean >= 0.33 * rise, lean <= 3 * rise,
-                  p[3].x - p[1].x > 0.35 * torso, p[3].y - p[1].y > 0.25 * torso,
-                  p[2].y > p[1].y, p[2].x > p[1].x,
-                  let knee = JointGeometry.angle(from: p[1], through: p[2], to: p[3]) else { return false }
-            return knee >= 125
+            return Self.legPressStart(shoulder: p[0], hip: p[1], knee: p[2], ankle: p[3])
         }
+    }
+
+    // The hip sets one direction for the whole limb. Taking the absolute
+    // value of each joint separately would accept a crossed or folded leg.
+    static func legPressStart(shoulder: CGPoint, hip: CGPoint, knee: CGPoint, ankle: CGPoint) -> Bool {
+        let lean = hip.x - shoulder.x, rise = shoulder.y - hip.y
+        let forward: CGFloat = lean < 0 ? -1 : 1
+        let torso = hypot(lean, rise)
+        guard rise > 0, abs(lean) >= 0.33 * rise, abs(lean) <= 3 * rise,
+              (ankle.x - hip.x) * forward > 0.35 * torso, ankle.y - hip.y > 0.25 * torso,
+              knee.y > hip.y, (knee.x - hip.x) * forward > 0,
+              let angle = JointGeometry.angle(from: hip, through: knee, to: ankle) else { return false }
+        return angle >= 125
     }
 
     static func insideFrame(_ point: CGPoint) -> Bool {

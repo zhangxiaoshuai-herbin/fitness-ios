@@ -469,7 +469,9 @@ struct PhoneCaptureView: View {
                 }
                 Canvas { context, size in
                     var path = Path()
-                    for line in (station ?? previewHint?.station)?.outline ?? PhoneFraming.corners {
+                    let mirrored = previewHint?.mirrored ?? camera.mirroredGuide
+                    let lines = (station ?? previewHint?.station)?.lines(mirrored: mirrored) ?? PhoneFraming.corners
+                    for line in lines {
                         for (index, p) in line.enumerated() {
                             let point = CGPoint(x: p.x * size.width, y: p.y * size.height)
                             if index == 0 { path.move(to: point) } else { path.addLine(to: point) }

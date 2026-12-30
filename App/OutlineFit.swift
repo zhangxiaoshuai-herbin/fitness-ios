@@ -156,7 +156,7 @@ struct EquipmentMatch {
             targetMirrored = mirrored
         }
         var hint: EquipmentHint?
-        if candidates.isEmpty && (expected == nil || target.coverage < 0.55) {
+        if candidates.isEmpty {
             for (guide, mirrored, fit) in unaligned {
                 if let text = fit.adjustment(lines: guide.lines(mirrored: mirrored), luma: luma,
                                              width: width, height: height, stride: stride, discovering: guide) {
@@ -165,7 +165,10 @@ struct EquipmentMatch {
                 }
             }
         }
-        if expected != nil, let hint { targetMirrored = hint.mirrored }
+        if expected != nil, let hint, let view = unaligned.first(where: { $0.1 == hint.mirrored }) {
+            target = view.2
+            targetMirrored = hint.mirrored
+        }
         return Self(station: candidates.count == 1 ? candidates.first?.0 : nil,
                     expected: target, ambiguous: candidates.count > 1,
                     missingEdge: expected.flatMap { missingEdge(for: $0, in: target, mirrored: targetMirrored) },

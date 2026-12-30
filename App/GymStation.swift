@@ -35,7 +35,7 @@ enum GymStation: String, CaseIterable, Identifiable {
         switch self {
         case .airSquat: return []
         case .rack: return [(0,"左立柱"), (1,"上横梁"), (2,"右立柱")]
-        case .bench: return [(0,"凳面上沿"), (4,"左侧支脚"), (5,"右侧支脚")]
+        case .bench: return [(0,"凳面上沿"), (4,"左侧支脚"), (5,"右侧支脚"), (6,"杠铃架立柱")]
         case .cable: return [(0,"配重塔立柱"), (1,"顶梁"), (5,"坐垫上沿")]
         case .legPress: return [(0,"底架"), (1,"固定斜轨"), (2,"靠背边缘")]
         case .pushup: return [(1,"训练垫远边"), (3,"训练垫近边")]
