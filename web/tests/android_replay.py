@@ -23,7 +23,7 @@ class Files(SimpleHTTPRequestHandler):
         if path == "/sample.webm":
             return str(ROOT / "Tests/Fixtures/squat-recorded.webm")
         if path in ("/session.webm", "/opening.webm", "/unfinished.webm", "/terminal.webm", "/one-top.webm",
-                    "/held.webm", "/sparse.webm", "/regular.webm", "/thigh.webm"):
+                    "/held.webm", "/sparse.webm", "/regular.webm", "/thigh.webm", "/turn.webm"):
             return str(ROOT / "android/app/src/androidTest/assets" / ("squat-" + path[1:]))
         return super().translate_path(path)
 
@@ -271,6 +271,14 @@ def check():
                     review(p, "thigh", offset, (4.94, 7.94))
                     compare_two(p, "thigh", 2)
                 print("PASS single squat lifter at all three overlapping-box offsets")
+                # Same recording, different start times on either side of
+                # the frame boundary near the first squat's lowest point.
+                for offset in (110, 115, 119):
+                    p.close()
+                    p = new_page()
+                    review(p, "turn", offset, (5.61, 8.74, 11.74))
+                    compare_two(p, "turn", 3)
+                print("PASS all three squat turns at three start offsets")
                 p.close()
                 review_pushups(new_page())
                 b.close()

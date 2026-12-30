@@ -88,7 +88,7 @@ public class OfflineTrainingTest {
             case "squat-terminal": case "squat-held": return 120;
             case "squat-sparse": return 115;
             case "squat-thigh": return 85;
-            case "squat-turn": return 115;
+            case "squat-turn": return 119;
             case "squat-regular": return 107;
             default: return 0;
         }
@@ -151,6 +151,40 @@ public class OfflineTrainingTest {
                 +"const wrap=async t=>{let f=await read(t);if(t>args[2]-.3)tailTrace.push([t,args[0].duration,!!f]);return f};"
                 +"wrap.stamp=read.stamp;wrap.terminal=async t=>{let f=await read.terminal(t);tailTrace.push([t,f?.time]);return f};return wrap}");
         }
+        if ("turn".equals(tag)) {
+            js("""
+                window.turnFrames=[];
+                window.Worker=class extends Worker {
+                  postMessage(msg,...args){
+                    if(msg.type==='sample' && msg.time>4.25 && msg.time<4.94){
+                      const c=new OffscreenCanvas(msg.image.width,msg.image.height);
+                      c.getContext('2d',{alpha:false}).drawImage(msg.image,0,0);
+                      turnFrames.push([msg.time,msg.stamp?.pts,c.transferToImageBitmap()]);
+                    }
+                    return super.postMessage(msg,...args);
+                  }
+                };
+                window.checkTurn=async()=>{
+                  const w=new originalWorker('./review-worker.js');
+                  const send=msg=>new Promise(resolve=>{w.onmessage=e=>resolve(e.data);w.postMessage(msg)});
+                  await send({type:'init'});
+                  for(const [time,pts,image] of turnFrames){
+                    const x=image.width,y=image.height;
+                    for(const s of [1,.87,.96,-.87,-.72]){
+                      const c=new OffscreenCanvas(Math.round(x*Math.abs(s)),Math.round(y*Math.abs(s)));
+                      const ctx=c.getContext('2d',{alpha:false,willReadFrequently:true});
+                      if(s<0)ctx.setTransform(-1,0,0,1,c.width,0);
+                      ctx.drawImage(image,0,0,c.width,c.height);
+                      const r=await send({type:'infer',time,image:c.transferToImageBitmap()});
+                      console.log('TURNPTS'+JSON.stringify([time,pts,s,x,y,r.poses.map(p=>[11,12,23,24,25,26,27,28].map(i=>{
+                        const v=p[s>0?i:i%2?i+1:i-1];return [Math.round((s>0?v.x:1-v.x)*x*100)/100,Math.round(v.y*y*100)/100,Math.round(v.visibility*100)];
+                      }))]));
+                    }
+                  }
+                  w.terminate();
+                };
+                """);
+        }
         int start=recordingStart(file);
         boolean moved="displacedOpening".equals(tag);
         String x=moved?".17":".52";
@@ -210,6 +244,12 @@ public class OfflineTrainingTest {
             js("document.querySelector('.clip-count').scrollIntoView({block:'center'})");
             screenshot(tag);
             android.util.Log.i("TestRunner",tag+" "+js("document.querySelector('.clip-count').innerText"));
+            if ("turn".equals(tag)) {
+                js("window.snapshots=[];console.log=(s)=>snapshots.push(s);checkTurn().then(()=>window.tdone=true).catch(e=>window.testError=e.message)");
+                waitFor("window.tdone",45);
+                int size=Integer.parseInt(js("snapshots.length"));
+                for(int i=0;i<size;i++)android.util.Log.i("TestRunner",js("snapshots["+i+"]"));
+            }
             if ("crossing".equals(tag)) {
                 assertEquals("true", js("!!document.querySelector('#count-break') && !document.querySelector('#count-apply')"
                      + " && document.querySelectorAll('.count-times button').length<=1"));
