@@ -147,13 +147,14 @@ function openingMatch(image,cue){
 }
 self.onmessage = async ({data,ports}) => {
   if(data.opening){
-    const [a,b]=data.opening, port=ports[0];
+    const [a,b,c]=data.opening, port=ports[0];
     try{
       const first=openingMatch(a,data.check);
       const second=first && openingMatch(b,data.check);
-      port.postMessage(first && second ? {first,second} : null);
+      const third=c && second && openingMatch(c,data.check);
+      port.postMessage(first && second && (!c || third) ? {first,second,third} : null);
     }catch{port.postMessage(null);}
-    finally{a.close();b.close();port.close();}
+    finally{a.close();b.close();c?.close();port.close();}
     return;
   }
   const {image} = data;

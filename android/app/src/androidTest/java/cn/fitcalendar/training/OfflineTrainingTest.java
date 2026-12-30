@@ -891,7 +891,8 @@ public class OfflineTrainingTest {
         SystemClock.sleep(600);
         tap("#camera-analyze");
         waitFor("['pick','count','done'].includes(document.querySelector('.clip-count')?.dataset.state)",55);
-        assertEquals("true",js("FitnessCamera.videoFor(FitnessWorkout.id()).verified && !document.querySelector('#count-confirm')"));
+        String proof=js("[FitnessCamera.videoFor(FitnessWorkout.id()).verified,!document.querySelector('#count-confirm')]");
+        assertEquals("[true,true]", proof);
         waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",225);
         expectCameraCount(3);
         tap("#count-save");

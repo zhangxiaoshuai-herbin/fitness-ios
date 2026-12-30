@@ -516,7 +516,9 @@ const FitnessCamera = (() => {
         if(!clip.size && stream===input)failedInput=input;
         recorder=null;
         if(clip.size && !encoderFailed && stream===input && !source && openPage() && usable() && !lostWorkout()){
-          restoreFree=gate.resume() && template===free && confirmed();
+          // The screen may still show the last encoded frame. Measure a
+          // stalled preview from stop, not from the start of the set.
+          restoreFree=gate.resume(el('live')) && template===free && confirmed();
           verdict={code:'checking',message:'正在核对机位…',ready:false,progress:0};
           hint='';
           evaluate();

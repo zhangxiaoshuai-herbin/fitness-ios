@@ -262,7 +262,7 @@ const TrainingPhoto = (() => {
         label.textContent=left>0?String(left):'…';
         status(left>0?'回到照片里的位置站稳，确认是你才开录。':'正在核对本人，还没开录。');
       };
-      tick=setInterval(update,100);update();refresh();
+      tick=setInterval(update,75);update();refresh();
       if(!requesting)next(0);
     }
     function checkReturn(data,stamp,clock){
@@ -283,6 +283,7 @@ const TrainingPhoto = (() => {
         age<900 && Number.isFinite(data.inferenceMs) && data.inferenceMs<=age+2 &&
         age-data.inferenceMs<150;
       const checked=age<370 ? stamp : steady ? scene.at : null;
+      if(age>=250)shot.slow=true;
       const box=data.match;
       if(!data.solo || data.count!==1 || data.retry || !box || !fits(box) ||
          !continuous(place.box,box) || checked===null || clock<=shot.clock ||
@@ -323,12 +324,13 @@ const TrainingPhoto = (() => {
       return Math.abs(a.x+a.width/2-b.x-b.width/2)<Math.min(.05,.35*Math.min(a.width,b.width)) &&
         ratio(a.height,b.height)>.72 && ratio(a.width,b.width)>.58;
     }
-    // Slow devices may finish inference too late for live tracking. Take
+    // Slow devices may finish inference too late for live tracking.
     // Check two recorded-stream frames independently of live tracking.
     // A delayed reply may supply a hint but cannot restore a live lock.
     // Only the original in-memory hint can qualify for direct analysis.
     function verifyFirstSecond(recorder,start,box){
       const token=generation, width=video.videoWidth, height=video.videoHeight;
+      const delayed=waiting?.slow && waiting.lock===retained?.lock;
       const check=checking={recorder,start,uncertain:false};
       let last=video.currentTime;
       const valid=()=>token===generation && alive() && recorder.state==='recording' &&
@@ -343,29 +345,45 @@ const TrainingPhoto = (() => {
         canvas.getContext('2d',{alpha:false}).drawImage(video,0,0,canvas.width,canvas.height);
         return {ms,image:createImageBitmap(canvas).catch(()=>null)};
       }
-      async function compare(a,b){
+      // A slow timer starts with an idle worker. Use three recorded frames
+      // instead of queuing competing previews in that first second. These
+      // checks can qualify this clip, never relight an expired live box.
+      const lock=retained?.lock;
+      async function compare(a,b,c=null){
         const first=await a?.image, second=await b?.image;
-        if(!valid() || !first || !second || b.ms-a.ms<120){first?.close();second?.close();return;}
+        const third=await c?.image;
+        if(!valid() || !first || !second || b.ms-a.ms<120 ||
+           (delayed && (!third || a.ms>300 || c.ms-b.ms<150 || c.ms<750))){
+          first?.close();second?.close();third?.close();return;
+        }
         const {port1,port2}=new MessageChannel();
         const deadline=setTimeout(()=>port1.close(),4000);
         port1.onmessage=({data})=>{
           clearTimeout(deadline);port1.close();
-          if(!valid() || !data || !continuous(box,data.first) || !continuous(data.first,data.second))return;
+          if(!valid() || !data || !continuous(box,data.first) || !continuous(data.first,data.second) ||
+             (delayed && (retained?.lock!==lock || !continuous(data.second,data.third) ||
+               !continuous(box,data.third) || performance.now()-start>4800)))return;
           const {x,y,width,height}=data.first;
           if(!openings.has(recorder))openings.set(recorder,{owner,subjectHint:{x,y,width,height},subjectHintMs:a.ms});
           const hint=openings.get(recorder);
-          if(!check.uncertain && lastCount===1 && !confirmAgain && !retry && row.dataset.matched==='yes' &&
+          const live=lastCount===1 && !confirmAgain && !retry && row.dataset.matched==='yes';
+          if(!check.uncertain && (delayed || live) &&
              continuous(hint.subjectHint,data.first) && continuous(hint.subjectHint,data.second))retained?.verified.add(hint);
         };
-        worker.postMessage({opening:[first,second],check:cue},[first,second,port2]);
+        const frames=delayed?[first,second,third]:[first,second];
+        worker.postMessage({opening:frames,check:cue},[...frames,port2]);
       }
-      let first;
+      let first,second;
       setTimeout(()=>{try{first=capture();}catch{}},110);
       setTimeout(()=>{
-        let second;
         try{if(first)second=capture();}catch{}
-        compare(first,second).catch(()=>{});
+        if(!delayed)compare(first,second).catch(()=>{});
       },465);
+      if(delayed)setTimeout(()=>{
+        let third;
+        try{if(second)third=capture();}catch{}
+        compare(first,second,third).catch(()=>{});
+      },805);
     }
     function beginRecording(recorder){
       const start=performance.now();
@@ -380,6 +398,7 @@ const TrainingPhoto = (() => {
       if(lastCount===1 && typeof MessageChannel==='function' && typeof recorder.addEventListener==='function'){
         // Only the recorded stream is eligible, never a stale preview.
         verifyFirstSecond(recorder,start,previous);
+        if(waiting?.slow){next(1020);return;}
       }
       if(refresh && (!requesting || pendingStamp<=lastSample || start-pendingStamp>370))return;
       opening={recorder,start,box:previous,count:lastCount,time:video.currentTime,
