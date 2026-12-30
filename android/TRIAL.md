@@ -2,9 +2,9 @@
 
 要试用新版，认准安装时显示的「健身日历内测」。保留手机上原来的「健身日历」。不要为安装内测版而卸载旧版、清空存储或关闭系统安全保护。
 
-## 已经安装 v94 至 v134 的同签名内测版
+## 已经安装 v94 至 v135 的同签名内测版
 
-可直接打开 v135 内测包选择「更新」。不必先卸载。首次打开后，核对原有报告、视频和训练计划。多段复盘依赖本机原片和已核对的分析结果，选段分析、手改次数后与回位标记不符的片段不会作为汇总依据。
+可直接打开 v136 内测包选择「更新」。不必先卸载。首次打开后，核对原有报告、视频和训练计划。多段复盘依赖本机原片和已核对的分析结果，选段分析、手改次数后与回位标记不符的片段不会作为汇总依据。
 
 ## 我已经用过 v92 或 v93
 
@@ -18,7 +18,7 @@
 
 ## 给接手开发者
 
-1. 在 `android/app/build.gradle` 增加 `currentCode`。使用 [覆盖安装工作流](../.github/workflows/trial-upgrade.yml)，在 GitHub Actions 手动选择提交所在的分支。确认升级检查成功，核对工作流对应的完整提交。仅下载 `Trial-Unsigned`，校验 GitHub 制品摘要并解压。`Trial-Verification` 使用一次性模拟器证书，切勿发给用户。
+1. 在 `android/app/build.gradle` 增加 `currentCode`。使用 [覆盖安装工作流](../.github/workflows/trial-upgrade.yml)，在 GitHub Actions 手动选择提交所在的分支。发包前保持 `turn_only` 关闭，确认全部九组升级检查成功，核对工作流对应的完整提交。仅下载 `Trial-Unsigned`，校验 GitHub 制品摘要并解压。`Trial-Verification` 使用一次性模拟器证书，切勿发给用户。
 2. 在本机运行 `python android/prepare_assets.py` 和 `python android/verify_package.py <未签名APK路径>`。用 SDK 的 `aapt dump badging` 核对包名、版本号和应用名。验证源码、制品和内置资源后，记录未签名 APK 的 SHA-256。脚本接收的摘要必须来自已核验的这次构建。
 3. 在已初始化内测签名的原 Windows 账户下，用 PowerShell 7.2 或更高版本执行下例。参数依次对应已验证的文件、新的输出文件、Android SDK Build Tools 目录、版本号和摘要。使用 JDK 17 或以上版本，设置 `JAVA_HOME` 或传入 `-JavaHome`。
 
@@ -33,6 +33,10 @@
 本机已初始化内测密钥，更新时不要再执行 `-Initialize`。首次为完全独立的测试系列创建密钥才使用该选项。脚本遇到现有目录会拒绝重复创建，遇到材料缺失会停止。密钥位于签名账户的 `%LOCALAPPDATA%\FitCalendar\AndroidTrial`，使用当前 Windows 用户的 DPAPI 保护随机口令。仅复制此目录到另一台电脑不足以恢复签名能力。重装系统、更换电脑或移交账户前，负责人需完成受控的离线密钥备份和恢复演练。此密钥只给内测使用，正式应用另行配置[发布签名](https://developer.android.com/studio/publish/app-signing)。
 
 ### 验收范围
+
+[v136 测试记录](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52770314823)对应提交 `b874f44`。Android 15 模拟器从 v94 升级，九组共 20 项不同检查均通过。另有 164 项自动化检查通过。深蹲重放认出 3 次，单独核对了腰部出现重复识别框的第 4.693 秒。旁人交叉的对照样片仍停止自动计数。上次中断的完整经过未稳定复现，实际场馆的遮挡和弱光仍需测试。
+
+本机 v136 内测 APK 的 SHA-256 为 `1535713bd4cfbf6b761ee686d2d3141ef165c86145e1d3909a934a1da1c38b19`。已核对 56 项资源和 v2、v3 签名，证书与 v135 一致。自动化测试使用临时证书，尚未在实体手机执行覆盖安装。
 
 [v135 测试记录](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52764495596)对应提交 `2b49d1a`。Android 15 模拟器从 v94 升级，八组共 19 项不同检查最终通过。卧推样片识别 3 次与 4 次。遮挡样片只让用户核对中断前的 1 次，未自动记组。深蹲延时开拍约 6.88 秒启动。另一项深蹲报告测试首次在约 4.61 秒因无法确认同一人停止计次，原包单独复测通过。真机仍须验证慢设备、低照度、遮挡与多人交叉。
 

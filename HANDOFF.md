@@ -30,9 +30,17 @@
 
 # 接手时已有的产品和缺口
 
-[打开网页试用](https://fitness-calendar-training.zhw445611.chatgpt.site/)　[查看 GitHub 仓库](https://github.com/zhangxiaoshuai-herbin/fitness-ios)　[查看本轮安卓测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52764495596)
+[打开网页试用](https://fitness-calendar-training.zhw445611.chatgpt.site/)　[查看 GitHub 仓库](https://github.com/zhangxiaoshuai-herbin/fitness-ios)　[查看本轮安卓测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52770314823)
 
-网页第 114 版已上线，[安卓 v135 测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52764495596)对应提交 `2b49d1a`，安装包与 v134 内测版签名一致。已有 v92 或 v93 的用户请保留旧应用，按[内测说明](android/TRIAL.md)另装新版。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
+网页第 114 版已上线，[安卓 v136 测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52770314823)对应提交 `b874f44`，安装包与 v135 内测版签名一致。已有 v92 或 v93 的用户请保留旧应用，按[内测说明](android/TRIAL.md)另装新版。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
+
+### 安卓 v136 · 深蹲时减少误认旁人
+
+同一部手机、同一次训练，三脚架没动时直接接着拍。相机继续核对器械轮廓，用户无需在器械上点位置。机位改变、遮挡或画面冻结时等重新对齐。共享工位仍按每组重新扫码处理，避免上一位训练者继续控制相机。
+
+Android 15 模拟器回放 v135 曾中断的录像，发现 4.693 秒时腰部出现第二个人物框。若正常重试后仍有两个框，且两种尺寸下都看不清同一只脚踝，才追加第三种尺寸复核同一帧。需要先前三帧能确认站位、两个镜像各只看到一个人、第三个尺寸能看到双脚，衣着和身体位置也要吻合。画面分不清时，停在中断处，请用户核对。该分支需要安卓解码器提供连续的画面时间戳。线上网页仍为第 114 版，iOS 未改动。
+
+[模拟器结果](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52770314823)包含原片正常回放 3 次、单独送检 4.693 秒画面通过、另一段有人交叉的录像在 4.50 秒停下且不能自动记组。原来的 4.61 秒中断未稳定复现，不能断定已消除所有原因。测试用预录视频和模拟相机。下一步请在实体手机上固定机位连拍两组，再挪动三脚架、请获同意的同伴穿过画面，核对是否阻止误录和误计。
 
 ### 安卓 v135 和网页第 114 版 · 慢设备核对本人
 
