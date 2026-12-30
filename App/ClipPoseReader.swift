@@ -18,15 +18,19 @@ struct PoseInput {
     private let toSource: CGAffineTransform
     private let sourceSize: CGSize
 
-    init?(_ source: CGImage, rotating radians: CGFloat = 0) {
+    let reflected: Bool
+
+    init?(_ source: CGImage, rotating radians: CGFloat = 0, reflected: Bool = false) {
+        self.reflected = reflected
         let rect = CGRect(x: 0, y: 0, width: source.width, height: source.height)
         sourceSize = rect.size
-        guard radians != 0 else {
+        guard radians != 0 || reflected else {
             image = source
             toSource = .identity
             return
         }
         var rotation = CGAffineTransform(rotationAngle: radians)
+        if reflected { rotation = CGAffineTransform(scaleX: -1, y: 1).concatenating(rotation) }
         let bounds = rect.applying(rotation).integral
         rotation.tx = -bounds.minX
         rotation.ty = -bounds.minY
@@ -224,21 +228,27 @@ struct ClipPoseReader {
             guard let source = PoseInput(image) else { return PoseFrame(image: image, people: [], time: time) }
             var people = try Self.detectPeople(in: source)
             if usesLegPress {
-                for radians in [-CGFloat.pi / 4, CGFloat.pi / 4] {
-                    try Task.checkCancellation()
-                    guard let rotated = PoseInput(image, rotating: radians) else { continue }
-                    let reclined = try Self.detectPeople(in: rotated).filter { hasInclinedTorso($0, in: image) }
-                    let previousView = people
-                    for candidate in reclined {
-                        let matching = previousView.indices.filter { i in
-                            hasInclinedTorso(previousView[i], in: image) && sameTorso(previousView[i], candidate)
-                        }
-                        if let i = matching.first {
-                            if matching.count == 1, legConfidence(candidate, in: image) > legConfidence(people[i], in: image) {
-                                people[i] = candidate
+                for reflected in [false, true] {
+                    // Only retry an empty frame. Never replace a visible person
+                    // with a better-scoring subject from a second view.
+                    if reflected && !people.isEmpty { break }
+                    let angles: [CGFloat] = reflected ? [0, -.pi / 4, .pi / 4] : [-.pi / 4, .pi / 4]
+                    for radians in angles {
+                        try Task.checkCancellation()
+                        guard let rotated = PoseInput(image, rotating: radians, reflected: reflected) else { continue }
+                        let reclined = try Self.detectPeople(in: rotated).filter { hasInclinedTorso($0, in: image) }
+                        let previousView = people
+                        for candidate in reclined {
+                            let matching = previousView.indices.filter { i in
+                                hasInclinedTorso(previousView[i], in: image) && sameTorso(previousView[i], candidate)
                             }
-                        } else {
-                            people.append(candidate)
+                            if let i = matching.first {
+                                if matching.count == 1, legConfidence(candidate, in: image) > legConfidence(people[i], in: image) {
+                                    people[i] = candidate
+                                }
+                            } else {
+                                people.append(candidate)
+                            }
                         }
                     }
                 }
@@ -267,9 +277,20 @@ struct ClipPoseReader {
         if requireSolo && (pose.results?.count ?? 0) > 1 { throw ClipSelectionLost() }
         return (pose.results ?? []).compactMap { body -> PosePerson? in
             guard let points = try? body.recognizedPoints(.all) else { return nil }
-            let joints = points.compactMapValues { point -> PosePerson.Joint? in
+            var joints = points.compactMapValues { point -> PosePerson.Joint? in
                 guard let location = input.sourceLocation(of: point.location) else { return nil }
                 return PosePerson.Joint(location: location, confidence: point.confidence)
+            }
+            if input.reflected {
+                typealias Name = VNHumanBodyPoseObservation.JointName
+                let sides: [(Name, Name)] = [(.leftEye,.rightEye), (.leftEar,.rightEar),
+                    (.leftShoulder,.rightShoulder), (.leftElbow,.rightElbow), (.leftWrist,.rightWrist),
+                    (.leftHip,.rightHip), (.leftKnee,.rightKnee), (.leftAnkle,.rightAnkle)]
+                for (left, right) in sides {
+                    let prior = joints[left]
+                    joints[left] = joints[right]
+                    joints[right] = prior
+                }
             }
             return Self.person(joints)
         }

@@ -63,6 +63,7 @@ struct StationCrop {
 
     private init(rect: CGRect, rotation: CGFloat) { self.rect = rect; self.rotation = rotation }
 
+    var seatOnRight: Bool { rotation > 0 }
     var unrotated: Self { StationCrop(rect: rect, rotation: 0) }
     var intermediateTilt: Self? {
         guard abs(rotation) >= 0.1 else { return nil }
@@ -123,6 +124,17 @@ struct StationJoint {
 
 struct StationPose {
     let joints: [StationJoint]
+
+    // The fixed bench model sees shoulders to the right of the pelvis.
+    // Infer the direction once from the selected upper body, never by
+    // screen position or by whichever person moves during the set.
+    var benchHeadOnLeft: Bool {
+        let offsets = [5, 6].compactMap { i -> CGFloat? in
+            guard min(joints[i].score, joints[i+6].score) >= 0.35 else { return nil }
+            return joints[i].point.x - joints[i+6].point.x
+        }
+        return !offsets.isEmpty && offsets.allSatisfy { $0 < -6 }
+    }
 
     var strongestLeg: Double {
         max(angle(left: true, leg: true)?.score ?? 0, angle(left: false, leg: true)?.score ?? 0)
@@ -234,6 +246,7 @@ private func stationHumanBoxes(in image: CGImage) throws -> [CGRect] {
 private final class StationPoseModel {
     let model: MLModel
     let rgb: MLMultiArray
+    var reflected = false
     init() throws {
         guard let url = Bundle(for: StationPoseModel.self).url(forResource: "BenchLandmarks", withExtension: "mlmodelc") else {
             throw CocoaError(.fileNoSuchFile)
@@ -257,7 +270,10 @@ private final class StationPoseModel {
         let dest = rgb.dataPointer.assumingMemoryBound(to: Float.self)
         let means: [Float] = [123.675,116.28,103.53], deviations: [Float] = [58.395,57.12,57.375]
         for c in 0..<3 {
-            for i in 0..<size { dest[c*size+i] = (Float(rgba[4*i+c])-means[c])/deviations[c] }
+            for i in 0..<size {
+                let source = reflected ? i + 191 - 2 * (i % 192) : i
+                dest[c*size+i] = (Float(rgba[4*source+c])-means[c])/deviations[c]
+            }
         }
         let input = try MLDictionaryFeatureProvider(dictionary: ["rgb": MLFeatureValue(multiArray: rgb)])
         let out = try model.prediction(from: input)
@@ -275,7 +291,14 @@ private final class StationPoseModel {
             }
         }
         let xs = try coordinates("simcc_x",384), ys = try coordinates("simcc_y",512)
-        return StationPose(joints: zip(xs,ys).map { x,y in StationJoint(point: CGPoint(x:x.0,y:y.0),score:min(x.1,y.1)) })
+        var joints = zip(xs,ys).map { x,y in StationJoint(point: CGPoint(x:x.0,y:y.0),score:min(x.1,y.1)) }
+        if reflected {
+            // Undo the horizontal transform in the 384 half-pixel bins,
+            // then restore COCO left/right pairs before any identity check.
+            joints = joints.map { StationJoint(point: CGPoint(x: 191.5 - $0.point.x, y: $0.point.y), score: $0.score) }
+            for i in stride(from: 1, to: joints.count - 1, by: 2) { joints.swapAt(i, i + 1) }
+        }
+        return StationPose(joints: joints)
     }
 }
 
@@ -351,7 +374,12 @@ extension ClipPoseReader {
         let oriented = StationCrop(person: selected, image: seed.image, pulldown: usesPulldown, legPress: usesLegPress)
         var crop = oriented.unrotated
         var seedPixels = try crop.pixels(seed.image)
+        model.reflected = usesLegPress && oriented.seatOnRight
         var seedPose = try model.pose(seedPixels)
+        if usesBench && seedPose.benchHeadOnLeft {
+            model.reflected = true
+            seedPose = try model.pose(seedPixels)
+        }
         if usesBench && seedPose.touchesCropEdge {
             // Enlarge only at selection, never when a different person enters.
             crop = crop.expandedForClippedJoints()
@@ -363,7 +391,7 @@ extension ClipPoseReader {
         var anchor: CGPoint?, appearance: BenchAppearance?
         var seatedSeed: SeatedAppearance?, seatedPrevious: SeatedAppearance?
         var previousPose: StationPose?
-        trace?("station crop in source pixels=\(crop.rect), dimensions=\(seed.image.width)x\(seed.image.height)")
+        trace?("station crop in source pixels=\(crop.rect), dimensions=\(seed.image.width)x\(seed.image.height), reflected=\(model.reflected)")
         var requested = seed.time
         var frames = frameBatch()
         defer { frames.cancel() }
