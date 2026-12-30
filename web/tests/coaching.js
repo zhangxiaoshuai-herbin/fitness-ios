@@ -64,7 +64,8 @@ test('ignore impossible timestamps and cross-movement flags, keep older reviews 
   assert.ok(coach.supports('高位下拉'));
   assert.match(cue('高位下拉',{angle:103}).what,/屈肘少.*18°/);
   assert.match(cue('高位下拉',{issue:'hipsFirst',at:1730}).what,/接近/);
-  for(const name of ['杠铃卧推','传统硬拉','杠铃俯身划船','坐姿哑铃推举']){
+  assert.ok(coach.supports('杠铃卧推'));
+  for(const name of ['传统硬拉','杠铃俯身划船','坐姿哑铃推举']){
     assert.ok(coach.check(name));assert.equal(coach.supports(name),false);
   }
 });
@@ -87,4 +88,19 @@ test('a sampling shift must not turn an uncertain duration into a correction',()
   assert.match(coach.feedback({movement:'俯卧撑',cycles:c}).what,/第 2 次比第 1 次慢了约 1.2 秒/);
   c[1].angle=100;
   assert.match(coach.feedback({movement:'俯卧撑',cycles:c}).what,/屈肘少/);
+});
+
+test('bench reminders compare the push only and reject unrelated pose fields',()=>{
+  const movement='杠铃卧推';
+  const a={source:'bar',start:125,bottom:750,end:1250};
+  const b={source:'bar',start:2000,bottom:2625,end:4125};
+  const review={movement,range:null,cycles:[a,b]};
+  const valid=r=>coach.valid({...review,cycles:[a,r]},movement,[1250,4125],2,null);
+  assert.equal(valid(b),true);
+  const cue=coach.feedback(review);
+  assert.equal(cue.at,2625);
+  assert.match(cue.what,/第 2 次推起比第 1 次慢约 1.0 秒/);
+  assert.equal(cue.issue,undefined);
+  for(const bad of [{angle:80},{issue:'hipsFirst'},{source:null},{bottom:4000},{start:1000}])
+    assert.equal(valid({...b,...bad}),false);
 });

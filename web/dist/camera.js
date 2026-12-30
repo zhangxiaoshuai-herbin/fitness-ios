@@ -95,7 +95,7 @@ const FitnessCamera = (() => {
       (exercise&&!general?'<p>'+escape(exercise.name)+' · '+escape(exercise.frame)+'，动作全程留在画面内。</p>':'')+
       '<p>每段最多 3 分钟，静音录像保存在本机。</p></details>'+
       '<details class="photo-guide"><summary>怎样让镜头跟着我？</summary>'+
-      '<p>需要动作分析时，从本次训练的动作进入拍摄。锁定本人后，支持分析的动作会显示「结束并分析」。网页提供文字提醒，安卓内测版可连接耳机。</p>'+
+      '<p>需要动作分析时，从本次训练的动作进入拍摄。锁定本人后，支持分析的动作会显示「结束并分析」。杠铃卧推可直接录，结束后确认绿线贴着自己的杠铃。网页提供文字提醒，安卓内测版可连接耳机。</p>'+
       '<p>打开摄像头，点「拍照锁定本人」。站到训练位置，让肩膀和膝盖都入镜。倒计时 5 秒后拍一张，确认绿框里是你。</p>'+
       '<p>一个人练时，先对齐机位。全身取景先试做一次，确认全程入镜。照片里只有你时，确认绿框后可选 5 秒后录。回到照片里的位置站稳，核对通过才开录。下组机位没变时，还可以选「延时 5 秒」。</p>'+
       '<p>上衣和裤子颜色分明时更容易辨认。换衣服后请重拍。黄框出现时，确认是你再继续。录像仍会拍到旁人，请先征得同意。</p>'+
@@ -210,7 +210,7 @@ const FitnessCamera = (() => {
     deck.classList.toggle('has-camera',!!stream);
     deck.classList.toggle('is-choosing',choosing);
     const canAnalyze=!!linked && !history.state?.fitnessStationLink && ClipCount.supports(exercise?.name);
-    const needsPhoto=canAnalyze && !TrainingPhoto.hasReference(linked);
+    const needsPhoto=canAnalyze && exercise.name!=='杠铃卧推' && !TrainingPhoto.hasReference(linked);
     deck.classList.toggle('offer-lock',needsPhoto);
     const coach=el('coach-control'), mode=el('coach-mode');
     const inactive=recording && mode.value==='off';
@@ -237,7 +237,7 @@ const FitnessCamera = (() => {
     if (FitnessStation.invited()) message = '已扫描工位。确认连接后，设备才会传送画面。';
     if (needsScan) message = '请用系统相机扫描工位屏幕上的新二维码。';
     if (!pending && !stream && !needsScan && !FitnessStation.invited() && canAnalyze)
-      message += needsPhoto?' 拍照锁定后，录完能直接看分析。':' 本次训练已拍过照，会自动找你。';
+      message += exercise.name==='杠铃卧推'?' 杠铃两端都要入镜，录完确认自己的杠铃。':needsPhoto?' 拍照锁定后，录完能直接看分析。':' 本次训练已拍过照，会自动找你。';
     if (pending) message = '正在连接摄像头…';
     if (stream) message = verdict.message || (template===free?'正在检查画面…':'正在识别器械…');
     if (stream && !window.MediaRecorder) message = '此浏览器可校准取景，录像需要支持 MediaRecorder 的浏览器。';
@@ -259,7 +259,7 @@ const FitnessCamera = (() => {
     if (receipt.textContent !== savedText) receipt.textContent = savedText;
     if (relevant && !recording && !stream && lastVideo.message && !hint) message = lastVideo.message;
     if (recording) {
-      const cue=exercise?.name==='高位下拉'?'上放回位':exercise?.name==='俯卧撑'?'撑起':exercise?.name?.includes('深蹲')?'站稳':'回到起始位置';
+      const cue=exercise?.name==='杠铃卧推'?'推起回位':exercise?.name==='高位下拉'?'上放回位':exercise?.name==='俯卧撑'?'撑起':exercise?.name?.includes('深蹲')?'站稳':'回到起始位置';
       message='最后一次'+cue+'后，等 1 秒再结束录像。';
     }
     if (lost) message='原训练已结束或已切换，也可能暂时无法读取。取景已停止。'+

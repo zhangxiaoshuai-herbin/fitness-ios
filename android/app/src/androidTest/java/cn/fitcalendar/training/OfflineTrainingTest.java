@@ -212,6 +212,17 @@ public class OfflineTrainingTest {
             if ("crossing".equals(tag)) {
                 assertEquals("true", js("!!document.querySelector('#count-break') && !document.querySelector('#count-apply')"
                      + " && document.querySelectorAll('.count-times button').length<=1"));
+            } else if (tag.startsWith("bench")) {
+                String marks="Array.from(document.querySelectorAll('.count-times button'),b=>Number(b.textContent.split(':').pop()))";
+                if ("benchCovered".equals(tag)){
+                    assertEquals("true", js("!!document.querySelector('#count-break') && !document.querySelector('#count-apply') && "
+                        +marks+".length===1 && Math.abs("+marks+"[0]-2.38)<=.25"));
+                } else {
+                    String times="benchFront".equals(tag)?"[1.5,3.33,5,6.67]":"[2.38,4.25,6.12]";
+                    assertEquals("true",js("!!document.querySelector('#count-apply') && !document.querySelector('#count-break') && "
+                        +"document.querySelector('.coach-found').innerText.includes('推起') && "
+                        +marks+".length==="+times+".length && "+marks+".every((t,i)=>Math.abs(t-"+times+"[i])<=.25)"));
+                }
             } else if ("pulldown".equals(tag)) {
                 assertEquals("true",js("!!document.querySelector('#count-apply') && !document.querySelector('#count-break') && "
                     +"(([a,b,...rest])=>!rest.length && a>=3.9 && a<=4.55 && b>=7.35 && b<=7.95)"
@@ -1147,6 +1158,21 @@ public class OfflineTrainingTest {
     @Test public void recordedReplay() throws Exception {
         openPage();
         extraReview("squat-recorded","徒手深蹲","replay");
+    }
+    @Test public void benchBar() throws Exception {
+        openPage();
+        extraReview("bench-observed","杠铃卧推","bench");
+        completedWorkout();
+    }
+    @Test public void benchFront() throws Exception {
+        openPage();
+        extraReview("bench-front-view","杠铃卧推","benchFront");
+        completedWorkout();
+    }
+    @Test public void benchCovered() throws Exception {
+        openPage();
+        extraReview("bench-occluded","杠铃卧推","benchCovered");
+        completedWorkout();
     }
     @Test public void pulldown() throws Exception {
         openPage();

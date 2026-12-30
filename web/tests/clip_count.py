@@ -39,12 +39,16 @@ def check(browser, origin, fixture, movement, width, setup=None):
         q('#count-cancel').click()
         expect(q('.clip-count')).to_have_attribute('data-state','idle')
         q('#count-start').click()
-        q('[name=movement]').select_option('杠铃卧推')
+        q('[name=movement]').select_option('传统硬拉')
         expect(q('.clip-count')).to_be_hidden()
         expect(q('#count-confirm')).to_have_count(0)
         q('[name=movement]').select_option(movement)
         q('#count-start').click()
     q('#count-confirm').wait_for(timeout=45000)
+    bench=movement=='杠铃卧推'
+    if bench:
+        expect(q('#count-confirm')).to_have_text('是我的杠铃，开始分析')
+        expect(q('[data-person]')).to_have_count(0)
     shot('pick')
     if fixture=='squat-two-lanes':
         expect(q('#count-confirm')).to_be_disabled()
@@ -71,7 +75,7 @@ def check(browser, origin, fixture, movement, width, setup=None):
     q('#count-confirm').click()
     page.wait_for_function("['idle','done'].includes(document.querySelector('.clip-count').dataset.state)",timeout=65000)
     print(fixture,q('.clip-count').inner_text(),errors,flush=True)
-    blocked=fixture in ('squat-crossing','pulldown-occluded')
+    blocked=fixture in ('squat-crossing','pulldown-occluded','bench-occluded','bench-frame-gap')
     if not blocked:
         expect(q('.count-note')).to_contain_text('已停在第 ')
     shot('result')
@@ -81,16 +85,20 @@ def check(browser, origin, fixture, movement, width, setup=None):
         assert q('dialog video').evaluate('v=>v.paused && v.currentTime<=.1')
         expect(q('#count-apply')).to_have_count(0)
         assert q('.count-times button').count()<=1
+        if bench:
+            expect(q('.count-times button')).to_have_count(1)
+            assert abs(float(q('.count-times button').inner_text().split(':')[-1])-2.38)<=.25
+            expect(q('.coach-found')).to_have_count(0)
     else:
         pull=movement=='高位下拉'
-        count=2 if pull else 3
+        count=2 if pull else 4 if fixture=='bench-front-view' else 3
         expect(q('.count-times button')).to_have_count(count)
         expect(q('.coach-tip')).to_be_visible()
         expect(q('#count-save')).to_have_count(0)
         q('.count-area .coach-details summary').click()
         q('.count-bottom button').first.click()
         page.wait_for_function("!document.querySelector('dialog video').seeking")
-        assert 1<q('dialog video').evaluate("v=>v.currentTime")<3.5
+        assert (.4 if bench else 1)<q('dialog video').evaluate("v=>v.currentTime")<3.5
         q('#count-apply').click()
         expect(q('[name=reps]')).to_have_value(str(count))
         assert log()['sets']==0
@@ -100,7 +108,15 @@ def check(browser, origin, fixture, movement, width, setup=None):
         assert len(entry['motionReview']['cycles'])==count
         assert entry['returnMarksMs']==[c['end'] for c in entry['motionReview']['cycles']]
         expected=[3250,6250,9250] if fixture=='squat-observed' else [3400,7120,10500]
-        if pull:
+        if bench:
+            expected=[1500,3330,5000,6670] if count==4 else [2380,4250,6120]
+            assert all(abs(a-b)<=250 for a,b in zip(entry['returnMarksMs'],expected)),entry
+            for i,c in enumerate(entry['motionReview']['cycles']):
+                assert c['source']=='bar' and 'angle' not in c and 'issue' not in c
+                if count==3:
+                    assert abs(c['bottom']-[1500,3380,5250][i])<=180
+            expect(q('.motion-summary')).to_contain_text('推起约')
+        elif pull:
             a,b=entry['returnMarksMs']
             assert 3900<=a<=4550 and 7350<=b<=7950,(a,b)
             assert all('issue' not in c for c in entry['motionReview']['cycles'])
@@ -142,6 +158,9 @@ def check(browser, origin, fixture, movement, width, setup=None):
             assert max(differences)<.002,differences
         verify('bottom')
         shot('compare')
+        if bench:
+            expect(pair).not_to_contain_text('角约')
+            expect(pair).not_to_contain_text('起身')
         if pull:
             expect(pair).to_contain_text('肘角')
             for phase,label in [(25,'下拉'),(75,'上放')]:
@@ -189,6 +208,10 @@ def check(browser, origin, fixture, movement, width, setup=None):
             click('更新已关联的一组')
             expect(q('.motion-summary')).to_have_count(0)
             assert log()['entries'][0]['amount']==4 and not log()['entries'][0].get('motionReview')
+        elif bench:
+            q('#count-start').click()
+            q('#count-cancel').click()
+            assert log()['entries'][0]==entry
         else:
             page.route('**/pose/*',lambda route:route.fulfill(status=503))
             q('#count-start').click()
@@ -207,7 +230,9 @@ if __name__=='__main__':
             with sync_playwright() as pw:
                 browser=pw.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_CHROMIUM_EXECUTABLE'),
                     args=['--autoplay-policy=no-user-gesture-required','--enable-unsafe-swiftshader'])
-                for name,movement,width in [('squat-observed','徒手深蹲',402),('pushup-observed','俯卧撑',320),
+                for name,movement,width in [('bench-observed','杠铃卧推',402),('bench-front-view','杠铃卧推',320),
+                        ('bench-occluded','杠铃卧推',402),('bench-frame-gap','杠铃卧推',402),
+                        ('squat-observed','徒手深蹲',402),('pushup-observed','俯卧撑',320),
                         ('pulldown-observed','高位下拉',393),('pulldown-occluded','高位下拉',320),
                         ('squat-crossing','杠铃背蹲',402),('squat-two-lanes','徒手深蹲',402)]:
                     if not os.getenv('ONLY_CLIP') or os.getenv('ONLY_CLIP')==name:

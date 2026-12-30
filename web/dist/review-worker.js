@@ -350,7 +350,16 @@ async function run({type,image,time,index,kind,retryLast,stamp,prepared,sourceHe
 // Wide seated shots often end at the thighs. Give the pose detector
 // space below the seat. Use one fixed central lane for the entire take,
 // never chase the nearest person. Map the picker back to the source.
+let barReview;
 async function analyze(data){
+  if(data.kind==='bench'){
+    if(data.type==='init'){
+      importScripts('./bench-track.js');
+      barReview=BenchTrack.session();
+      return {ready:true};
+    }
+    return barReview(data);
+  }
   const src=data.image;
   if(data.kind!=='pulldown' || !src || src.width<=src.height)return run(data);
   const h=Math.round(src.height*7/6),w=Math.min(h,src.width);

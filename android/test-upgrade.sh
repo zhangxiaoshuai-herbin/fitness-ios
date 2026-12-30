@@ -3,7 +3,7 @@
 set -euo pipefail
 suite="${1:-all}"
 case "$suite" in
-  all|replay|pulldown|capture|review|rack|weight|timer) ;;
+  all|replay|pulldown|bench|capture|review|rack|weight|timer) ;;
   *) echo "Unknown trial suite" >&2; exit 2 ;;
 esac
 [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
@@ -72,6 +72,11 @@ last="$(report_digest After)"
 [[ -n "$first" && "$first" == "$last" ]]
 # Each suite starts with the same signed v94 upgrade and data checks.
 # Keep long decoder runs separate from the live recorder and its draft.
+if [[ "$suite" == all || "$suite" == bench ]]; then
+  run_test benchBar
+  run_test benchFront
+  run_test benchCovered
+fi
 if [[ "$suite" == all || "$suite" == pulldown ]]; then
   run_test pulldown
   run_test pulldownOcclusion

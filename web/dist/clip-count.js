@@ -3,7 +3,7 @@
 // Every run is tied to a single dialog, range, user choice and video.
 // Pose data stays in a disposable Worker. Only explicit adoption adds marks.
 const ClipCount=(()=>{
-  const kinds=new Map([['徒手深蹲','squat'],['杠铃背蹲','squat'],['俯卧撑','pushup'],['高位下拉','pulldown']]);
+  const kinds=new Map([['徒手深蹲','squat'],['杠铃背蹲','squat'],['俯卧撑','pushup'],['高位下拉','pulldown'],['杠铃卧推','bench']]);
   const supports=name=>kinds.has(name);
   const replayFor=new WeakMap(), starters=new WeakMap();
   function startReview(button,verified){
@@ -25,8 +25,11 @@ const ClipCount=(()=>{
       (!bounds || (Array.isArray(bounds) && bounds.length===2 && bounds.every(Number.isSafeInteger) &&
         bounds[0]>=0 && bounds[0]<bounds[1])) &&
       c.length===amount && c.length===times.length && JSON.stringify(review.range)===JSON.stringify(bounds) &&
-      c.every((r,i)=>r && [r.start,r.bottom,r.end,r.angle].every(Number.isSafeInteger) &&
-        r.start>=0 && r.start<r.bottom && r.bottom<r.end && r.angle>0 && r.angle<=115 &&
+      c.every((r,i)=>r && [r.start,r.bottom,r.end].every(Number.isSafeInteger) &&
+        r.start>=0 && r.start<r.bottom && r.bottom<r.end &&
+        (name==='杠铃卧推'?r.source==='bar' && r.angle===undefined && r.end-r.start>=500 &&
+          r.bottom-r.start>=200 && r.end-r.bottom>=200 && !r.issue :
+          Number.isSafeInteger(r.angle) && r.angle>0 && r.angle<=115) &&
         r.end===times[i] && (!i || r.start>=c[i-1].end) &&
         (!bounds || (r.start>=bounds[0] && r.end<=bounds[1])));
   }
@@ -43,6 +46,14 @@ const ClipCount=(()=>{
   function feedback(review){
     const c=review.cycles,name=review.movement,push=name==='俯卧撑',pull=name==='高位下拉';
     const cue=checks.get(name);
+    if(name==='杠铃卧推'){
+      const pushTime=c.map(r=>r.end-r.bottom),slow=Math.max(...pushTime),fast=Math.min(...pushTime);
+      const gap=slow-fast,changed=gap>=Math.max(625,.35*fast);
+      const i=changed?pushTime.indexOf(slow):c.length-1;
+      const what=changed?'第 '+(i+1)+' 次推起比第 '+(pushTime.indexOf(fast)+1)+' 次慢约 '+(gap/1000).toFixed(1)+' 秒。回看最低点有没有停顿。':
+        '第 '+(i+1)+' 次杠铃下放约 '+((c[i].bottom-c[i].start)/1000).toFixed(1)+' 秒，推起约 '+(pushTime[i]/1000).toFixed(1)+' 秒。';
+      return {i,at:c[i].bottom,what,tip:'自己检查臀部有没有离凳，双脚有没有踩稳。'};
+    }
     for(const [i,r] of c.entries()){
       if(!Number.isSafeInteger(r.at)||r.at<=r.start||r.at>=r.end)continue;
       const rep='第 '+(i+1)+' 次';
@@ -205,7 +216,7 @@ const ClipCount=(()=>{
     const info=coaching(panel,r,t=>seek(t,true));
     const more=element('details','coach-details'),buttons=element('div','count-times');
     r.cycles.forEach((c,i)=>buttons.append(button('', '第 '+(i+1)+' 次 · '+((c.end-c.start)/1000).toFixed(1)+' 秒',()=>seek(c.bottom))));
-    more.append(element('summary','','每次用时和最低点'),buttons,element('small','','点一次看屈曲最深的画面。时间和角度为录像估算。'));
+    more.append(element('summary','','每次用时和最低点'),buttons,element('small','',r.movement==='杠铃卧推'?'点一次看杠铃最低点。仅按杠铃轨迹估算时间。':'点一次看屈曲最深的画面。时间和角度为录像估算。'));
     panel.append(more);
     if(r.cycles.length>=2 && url){
       const compare=button('','两次对照',()=>RepCompare.open(group,url,r,blob));
@@ -336,7 +347,7 @@ const ClipCount=(()=>{
       savedNote?.remove();savedNote=null;
       leaveFocus();release();area.replaceChildren();state('idle');panel.hidden=!supports(movement.value);
       title.textContent='动作分析';start.textContent='分析这组';
-      note.textContent=message||'核对本人后在本机数次数，录像不上传。';
+      note.textContent=message||(movement.value==='杠铃卧推'?'在本机跟踪杠铃升降。请用固定机位，选杠铃两端都入镜的录像。':'核对本人后在本机数次数，录像不上传。');
     }
     const change=()=>reset();
     const hide=()=>{if(document.hidden && active)reset('已暂停。回到本页后可以重新分析。');};
@@ -362,6 +373,7 @@ const ClipCount=(()=>{
     function result(job,data,stop){
       if(job!==active)return;
       const review={movement:job.name,range:range.read(),cycles:data.cycles,from:job.from};
+      const bench=job.name==='杠铃卧推';
       const partial=!!(stop||data.partial);
       const n=data.marks.length;
       const trusted=!partial && valid(review,job.name,data.marks,n,review.range);
@@ -390,7 +402,7 @@ const ClipCount=(()=>{
       }
       const detail=trusted?element('details','coach-details'):area;
       if(trusted){
-        detail.append(element('summary','','回位时间和角度'));
+        detail.append(element('summary','',bench?'推起和最低点时间':'回位时间和角度'));
         area.append(detail);
       }
       data.cycles.forEach((c,i)=>{
@@ -402,18 +414,18 @@ const ClipCount=(()=>{
         const grid=element('div','motion-columns');
         const left=element('div'),right=element('div');
         left.append(element('small','','回位时间'),times);
-        right.append(element('small','',kinds.get(job.name)==='squat'?'最低点 · 膝角':'最低点 · 肘角'));
+        right.append(element('small','',bench?'杠铃最低点':kinds.get(job.name)==='squat'?'最低点 · 膝角':'最低点 · 肘角'));
         grid.append(left,right);detail.append(grid);
       }
       const bends=element('div','count-bottom');
       for(const [i,c] of data.cycles.entries()){
-        const bend=button('', '约 '+c.angle+'°',()=>seek(c.bottom));
-        bend.setAttribute('aria-label','查看第 '+(i+1)+' 次最低点，约 '+c.angle+' 度');
+        const bend=button('',bench?clock(c.bottom):'约 '+c.angle+'°',()=>seek(c.bottom));
+        bend.setAttribute('aria-label','查看第 '+(i+1)+' 次最低点'+(bench?' '+clock(c.bottom):'，约 '+c.angle+' 度'));
         bends.append(bend);
       }
       if(n){
         area.querySelector('.motion-columns').lastChild.append(bends);
-        detail.append(element('small','','点数字回看。角度受机位影响。分析用时 '+duration+' 秒。'));
+        detail.append(element('small','',(bench?'点时间回看杠铃位置。未判断关节角度或臀部离凳。':'点数字回看。角度受机位影响。')+'分析用时 '+duration+' 秒。'));
         if(job.from>(review.range?.[0]??0)+30)area.append(element('small','','分析起点 '+clock(job.from)+'，此前的画面未计入。'));
       }
       if(job.at!=null)area.append(button('count-break','查看中断处 '+clock(job.at),()=>seek(job.at)));
@@ -470,6 +482,7 @@ const ClipCount=(()=>{
       reset();range.stop();video.pause();
       const source=element('video'), canvas=element('canvas'),controller=new AbortController();
       const job=active={source,canvas,controller,name:movement.value};
+      const bench=job.name==='杠铃卧推';
       const alive=()=>active===job && dialog.open && panel.isConnected && !document.hidden && job.name===movement.value;
       const check=()=>{if(!alive())throw Error('cancelled');};
       const fail=()=>{if(active===job)reset('暂时无法分析。请检查网络或录像格式，也可以直接手动记次数。');};
@@ -505,7 +518,7 @@ const ClipCount=(()=>{
         job.helper?.terminate();job.helper=null;job.warm=false;
       }
       async function warmHelper(from){
-        if(end-from<4 || !(navigator.hardwareConcurrency>=4 && navigator.deviceMemory>=4))return;
+        if(bench || end-from<4 || !(navigator.hardwareConcurrency>=4 && navigator.deviceMemory>=4))return;
         try{
           job.helper=new Worker('./review-worker.js');
           const response=await send('init',{},job.helper);
@@ -610,6 +623,22 @@ const ClipCount=(()=>{
         }catch{fail();}
       }
       function choose(options,from){
+        if(bench){
+          state('pick');title.textContent='绿线是你的杠铃吗？';
+          const [x,y,x2,y2]=options[0].guide;
+          const g=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
+          g.save();g.lineCap='round';g.strokeStyle='#d7f85b';
+          g.lineWidth=Math.max(2,w/180);g.shadowColor='#111';g.shadowBlur=3;
+          g.beginPath();g.moveTo(x*w,y*h);g.lineTo(x2*w,y2*h);g.stroke();g.restore();
+          const image=element('div','count-image');image.append(canvas);
+          const ok=button('count-confirm','是我的杠铃，开始分析',()=>{
+            if(active===job && panel.dataset.state==='pick')count(0,from);
+          });
+          note.textContent='从 '+clock(Math.round(from*1000))+' 开始，只看杠铃升降。确认手臂已伸展，绿线贴着杠铃。对不上请取消后选段。';
+          area.append(image,ok);panel.scrollIntoView({block:'nearest'});
+          job.pickTimeout=setTimeout(()=>{if(active===job && panel.dataset.state==='pick')reset('确认超时，预览已收起。');},60000);
+          return;
+        }
         const hint=row.subjectHint;
         // A solo detection must not override a conflicting opening position.
         // Count competing boxes before checking who can be selected.
@@ -660,7 +689,7 @@ const ClipCount=(()=>{
           if(active===job && panel.dataset.state==='pick')reset('长时间未确认，选人画面已收起。');
         },60000);
       }
-      state('loading');note.textContent='正在准备本机识别，首次需下载约 16 MB…';
+      state('loading');note.textContent=bench?'正在本机寻找杠铃…':'正在准备本机识别，首次需下载约 16 MB…';
       try{
         source.preload='auto';source.muted=true;source.playsInline=true;
         // The decoder and the local model can warm up together. Only this
@@ -688,7 +717,7 @@ const ClipCount=(()=>{
           const {options}=await snapshot(t,'preview');
           if(options.some(p=>p.selectable)){choose(options,t);return;}
         }
-        reset('起始画面没能分清人物。请选到身体清楚、动作开始前的画面再试。');
+        reset(bench?'没看清整根杠铃。请选两端都入镜、从推起位置开始的片段，或手动记次数。':'起始画面没能分清人物。请选到身体清楚、动作开始前的画面再试。');
       }catch{fail();}
     }
     return {reset};

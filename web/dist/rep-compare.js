@@ -17,7 +17,7 @@ const RepCompare=(()=>{
       slow:times.indexOf(slow),fast:times.indexOf(fast)};
   }
   function contrast(cycles){
-    const angles=cycles.map(c=>c.angle),min=Math.min(...angles),max=Math.max(...angles);
+    const angles=cycles.map(c=>c.angle).filter(Number.isFinite),min=Math.min(...angles),max=Math.max(...angles);
     if(max-min>=15)return {kind:'angle',i:angles.indexOf(max),j:angles.indexOf(min),gap:max-min};
     const t=tempo(cycles);
     if(t.kind==='clear')return {kind:'duration',i:t.slow,j:t.fast,gap:t.delta};
@@ -39,7 +39,7 @@ const RepCompare=(()=>{
   }
   function label(phase,movement){
     return phase===0?'起始':phase===50?'最低点':phase===100?'回位':
-      phase<50?(movement==='高位下拉'?'下拉 ':'下放 ')+(phase*2)+'%':(movement==='高位下拉'?'上放 ':movement==='俯卧撑'?'撑起 ':'起身 ')+((phase-50)*2)+'%';
+      phase<50?(movement==='高位下拉'?'下拉 ':'下放 ')+(phase*2)+'%':(movement==='高位下拉'?'上放 ':movement==='俯卧撑'?'撑起 ':movement==='杠铃卧推'?'推起 ':'起身 ')+((phase-50)*2)+'%';
   }
   function open(group,url,review,blob){
     const {cycles,movement}=review;
@@ -53,6 +53,7 @@ const RepCompare=(()=>{
       '<div class="compare-anchors"><button type="button" data-phase="0">起始</button>'+
       '<button type="button" data-phase="50">最低点</button><button type="button" data-phase="100">回位</button></div></div>'+
       '<div class="compare-note" role="status"></div><small>拖动滑块看同一动作阶段。两次分别按最低点对齐，时间和角度为录像估算。</small>';
+    if(movement==='杠铃卧推')root.querySelector('small').textContent='拖动查看两次卧推。按杠铃最低点对齐，用时由录像估算。';
     const grid=root.querySelector('.compare-pair'),slider=root.querySelector('input');
     const note=root.querySelector('.compare-note'),anchors=root.querySelectorAll('[data-phase]');
     const slots=picked.map((idx,side)=>{
@@ -172,7 +173,7 @@ const RepCompare=(()=>{
             image.setAttribute('aria-label','第 '+(picked[i]+1)+' 次，'+label(phase,movement)+'，原片 '+stamp);
             image.dataset.ms=String(times[i]);
             s.picture.replaceChildren(image);
-            s.stats.textContent=stamp+' · '+(phase===50?joint+'角约 '+c.angle+'°':'全程 '+(duration(c)/1000).toFixed(1)+' 秒');
+            s.stats.textContent=stamp+' · '+(phase===50 && movement!=='杠铃卧推'?joint+'角约 '+c.angle+'°':'全程 '+(duration(c)/1000).toFixed(1)+' 秒');
           });
           note.textContent=label(phase,movement)+' · '+timingNote(chosen,picked);
           root.dataset.state='ready';
