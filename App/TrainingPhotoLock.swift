@@ -131,10 +131,18 @@ struct TrainingPhotoCamera: View {
                     Text(still.people.isEmpty ? "没看清楚，请再拍一次。" :
                         (selection == nil ? "点一下你身上的编号。" : "绿框里是你吗？"))
                         .font(.title3.bold())
-                    TrainingPersonPicker(frame: still, selected: selection) { index in
-                        selection = selection == index ? nil : index
-                        issue = nil
-                    }.disabled(confirming)
+                    if onTripod, still.people.count == 1, selection == 0 {
+                        soloPreview(still)
+                        if soloBox != nil {
+                            Text("回到照片里的位置站稳，等录像计时开始再做动作。")
+                                .font(.subheadline)
+                        }
+                    } else {
+                        TrainingPersonPicker(frame: still, selected: selection) { index in
+                            selection = selection == index ? nil : index
+                            issue = nil
+                        }.disabled(confirming)
+                    }
                 } else if onTripod {
                     Text(remaining > 0 ? "\(remaining) 秒后拍照，肩膀和大腿都要入镜" : (request == nil ? "站到训练的位置，让肩膀和大腿入镜。" : "正在确认画面…"))
                         .font(.headline).monospacedDigit()
@@ -158,7 +166,8 @@ struct TrainingPhotoCamera: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                controls.padding(.horizontal, 20).padding(.vertical, 10).background(Ink.background)
+                VStack(spacing: 10) { controls }
+                    .padding(.horizontal, 20).padding(.vertical, 10).background(Ink.background)
             }
         }
         .presentationDetents(onTripod && still == nil && issue == nil ? [.height(260)] : [.large])
@@ -180,6 +189,24 @@ struct TrainingPhotoCamera: View {
         .onReceive(NotificationCenter.default.publisher(for: AVCaptureSession.runtimeErrorNotification,
             object: camera.session).receive(on: DispatchQueue.main)) { _ in interrupted() }
         .onDisappear { clear() }
+    }
+
+    private func soloPreview(_ frame: PoseFrame) -> some View {
+        let box = frame.people[0].box
+        return Image(decorative: frame.image, scale: 1)
+            .resizable().aspectRatio(contentMode: .fit)
+            .overlay {
+                GeometryReader { proxy in
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(Ink.accent, lineWidth: 3)
+                        .frame(width: box.width * proxy.size.width, height: box.height * proxy.size.height)
+                        .position(x: box.midX * proxy.size.width, y: (1 - box.midY) * proxy.size.height)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("已自动选中画面中的一人，请确认是本人")
+            .accessibilityIdentifier("photo.solo")
     }
 
     @ViewBuilder private var viewfinder: some View {
