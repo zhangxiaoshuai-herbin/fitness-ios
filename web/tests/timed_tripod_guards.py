@@ -23,7 +23,10 @@ POSE="""()=>{
         if(phase==='uncertain')data.retry=box;
         if(phase==='partial')data.crowded=true;
       }
-      setTimeout(()=>{if(!this.closed)this.onmessage({data})},phase==='stale'?480:20);
+      const slow=['slow','moving','late','overdue'].includes(phase);
+      if(slow)data.inferenceMs=phase==='late'?60:phase==='overdue'?980:585;
+      setTimeout(()=>{if(!this.closed)this.onmessage({data})},
+        phase==='stale'?480:phase==='overdue'?985:slow?590:20);
     }
   };
 }"""
@@ -39,6 +42,13 @@ def run(browser, origin, case):
     q('#workout-camera').click()
     camera=ASSET.read_text(encoding='utf8').replace(
         'function paint(){','function paint(){g.setTransform(2,0,0,2,window.rackShift||0,0);')
+    if case in ['slow','moving','stale','late','overdue']:
+        # A fixed subject with fresh frames. The original camera animates
+        # a bright marker in the corner, which counts as movement too.
+        camera=camera.replace('rect(12+(frame++%24)*4,','frame++;rect(12,')
+    if case=='moving':
+        camera=camera.replace("if(window.rackMode==='covered')",
+          "rect(188,178,25,22,frame%4<2?'#fff':'#000');if(window.rackMode==='covered')")
     p.evaluate(camera)
     p.evaluate(POSE)
     p.evaluate("window.rackMode='ready'")
@@ -51,6 +61,13 @@ def run(browser, origin, case):
     p.evaluate('s=>window.observation=s',case)
     timed.click()
     row=q('#training-photo')
+    if case=='slow':
+        expect(q('#camera-analyze')).to_be_visible(timeout=10500)
+        assert p.evaluate('starts')==1
+        assert not errors,errors
+        p.close()
+        print('PASS',case,flush=True)
+        return
     if case=='cancel':
         q('#photo-secondary').click()
     elif case=='move':
@@ -88,7 +105,7 @@ if __name__=='__main__':
         try:
             with sync_playwright() as pw:
                 b=pw.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_CHROMIUM_EXECUTABLE'))
-                for case in os.getenv('CASES','cancel move leave end freeze crowd partial empty different otherLane uncertain stale').split():
+                for case in os.getenv('CASES','cancel move leave end freeze crowd partial empty different otherLane uncertain stale slow moving late overdue').split():
                     run(b,f'http://127.0.0.1:{server.server_port}/',case)
                 b.close()
         finally:

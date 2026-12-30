@@ -204,6 +204,43 @@ const TrainingPhoto = (() => {
       confirmAgain=true;anchor=null;followed=false;
       track();status(text || '已取消延时开拍。');
     }
+    // A slow pose alone cannot open the shutter. While the worker is busy,
+    // compare live frames across the entire field, including bystanders.
+    // Retain one local thumbnail for this request only. Never backdate
+    // a live check or extend the lifetime of a pose for coaching/review.
+    function watchScene(shot,frame){
+      try{
+        const patch=document.createElement('canvas');
+        patch.width=patch.height=96;
+        const ctx=patch.getContext('2d',{willReadFrequently:true,alpha:false});
+        ctx.imageSmoothingQuality='medium';
+        const pixels=source=>{
+          ctx.drawImage(source,0,0,96,96);
+          return ctx.getImageData(0,0,96,96).data;
+        };
+        shot.scene={pixels,base:pixels(video),stamp:frame.stamp,
+          clock:frame.clock,at:frame.stamp,seen:0};
+      }catch{shot.scene=null;}
+    }
+    function checkScene(shot){
+      const s=shot.scene;
+      if(!s)return;
+      const now=performance.now(),clock=video.currentTime;
+      if(now-s.at>=370 || now-s.stamp>=900 || clock<s.clock){shot.scene=null;return;}
+      if(clock===s.clock)return;
+      try{
+        const live=s.pixels(video);
+        let total=0;
+        for(let i=0;i<live.length;i+=4){
+          const d=Math.max(Math.abs(live[i]-s.base[i]),Math.abs(live[i+1]-s.base[i+1]),
+            Math.abs(live[i+2]-s.base[i+2]));
+          if(d>32){shot.scene=null;return;}
+          total+=d;
+        }
+        if(total>96*96*5){shot.scene=null;return;}
+        s.clock=clock;s.at=now;s.seen++;
+      }catch{shot.scene=null;}
+    }
     function arm(){
       if(!available() || !confirmed())return;
       if(mode==='confirm')acceptPhoto();
@@ -219,6 +256,7 @@ const TrainingPhoto = (() => {
         if(!validShot(shot)){
           cancelShot('未开拍，请核对机位和本人位置。');return;
         }
+        if(shot.scene)checkScene(shot);
         shot.tick=performance.now();
         const left=Math.ceil((shot.after-shot.tick)/1000);
         label.textContent=left>0?String(left):'…';
@@ -233,21 +271,32 @@ const TrainingPhoto = (() => {
       if(!validShot(shot) || crowded){
         cancelShot(crowded?'有其他人入画，已取消开拍。':'未开拍，请核对机位和本人位置。');return;
       }
-      if(stamp<shot.after){next(100);return;}
+      if(stamp<shot.after){next(Math.max(0,Math.min(100,shot.after-now)));return;}
+      // Distinguish genuinely slow inference from a queued/stale message.
+      // Three new camera frames must also match the model input, including
+      // a fresh frame at the point of use. No match survives a changed scene.
+      const age=now-stamp;
+      if(shot.scene)checkScene(shot);
+      const scene=shot.scene;
+      shot.scene=null;
+      const steady=scene && scene.stamp===stamp && scene.seen>=3 && now-scene.at<120 &&
+        age<900 && Number.isFinite(data.inferenceMs) && data.inferenceMs<=age+2 &&
+        age-data.inferenceMs<150;
+      const checked=age<370 ? stamp : steady ? scene.at : null;
       const box=data.match;
       if(!data.solo || data.count!==1 || data.retry || !box || !fits(box) ||
-         !continuous(place.box,box) || now-stamp>=370 || clock<=shot.clock ||
+         !continuous(place.box,box) || checked===null || clock<=shot.clock ||
          clock>video.currentTime || stamp<=shot.stamp){
         shot.clean=0;next(100);return;
       }
-      const consecutive=shot.clean && stamp-shot.stamp<=550 && continuous(shot.box,box);
+      const consecutive=shot.clean && stamp-shot.checked<=370 && stamp-shot.reply<=370 && continuous(shot.box,box);
       shot.clean=consecutive?shot.clean+1:1;
-      const prior=shot.box;shot.box=box;shot.stamp=stamp;shot.clock=clock;
-      if(shot.clean<3){next(110);return;}
+      const prior=shot.box;shot.box=box;shot.reply=now;shot.checked=checked;shot.stamp=stamp;shot.clock=clock;
+      if(shot.clean<3){next(age>=370?16:110);return;}
       clearInterval(tick);layer.replaceChildren();
       mode='tracking';buttons();previous=prior;confirmAgain=false;
       highlight(box,1,null,stamp,clock,false);
-      startTimed(()=>validShot(shot) && performance.now()-stamp<370 && row.dataset.matched==='yes');
+      startTimed(()=>validShot(shot) && performance.now()-checked<370 && row.dataset.matched==='yes');
       if(!recording){cancelShot('未开拍，请检查取景。');return;}
       waiting=null;
     }
@@ -505,6 +554,8 @@ const TrainingPhoto = (() => {
           frame.classList.add('photo-freeze');layer.replaceChildren(still);
           status('正在照片里找人…');
         }
+        const timedSample=!freeze && waiting && stamp>=waiting.after;
+        if(timedSample)watchScene(waiting,frameData);
         const image=await createImageBitmap(snapshot);
         if(!freeze){snapshot.width=0;snapshot.height=0;}
         if(token!==generation || !alive()){image.close();return;}
@@ -556,7 +607,7 @@ const TrainingPhoto = (() => {
           window.CoachVoice?.query() : null);
         const canRefresh=!!(allowRetry && coach?.kind==='squat' && !opening &&
           (!checking || stamp>checking.start+1000));
-        worker.postMessage({image,check:freeze?null:cue,allowRetry,coach,clock,canRefresh,refresh:!!refresh},[image]);
+        worker.postMessage({image,timed:!!timedSample,check:freeze?null:cue,allowRetry,coach,clock,canRefresh,refresh:!!refresh},[image]);
         if(coach && allowRetry)reserve(coach,frameData);
       }catch{if(token===generation)fail();}
     }

@@ -172,7 +172,9 @@ self.onmessage = async ({data,ports}) => {
     // Decide before looking at this frame. Never change orientations
     // to look for a more convenient person after seeing multiple people.
     const reflected=connected && !prior.pending && data.allowRetry && prior.bent && typeof surface.transferToImageBitmap==='function';
+    const started=data.timed ? performance.now() : 0;
     const landmarks=reflected ? reflectedView(image).poses.map(ReviewTracking.unflip) : detector.detect(image).landmarks;
+    const inferenceMs=data.timed ? performance.now()-started : null;
     context.drawImage(image,0,0);
     const pixels=context.getImageData(0,0,image.width,image.height);
     let people=OutfitMatcher.people(pixels,landmarks);
@@ -224,7 +226,7 @@ self.onmessage = async ({data,ports}) => {
         coach=liveCoach.observe(data.coach,data.clock,points[0],image.width,image.height);
       }else {prior=null;liveCoach.reset();}
       self.postMessage({match: match==null ? null : people[match].box, count:people.length, retry,coach,
-        solo:landmarks.length===1 && people.length===1,crowded:landmarks.length>1,returning:liveCoach.returning()});
+        inferenceMs,solo:landmarks.length===1 && people.length===1,crowded:landmarks.length>1,returning:liveCoach.returning()});
     } else {
       prior=null;liveCoach.reset();
       // Show numbered candidates on the frozen frame. No face coordinates
