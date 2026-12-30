@@ -249,19 +249,22 @@ struct ClipPoseReader {
 
     // A reference photo already has an upright orientation. Reuse the movie's
     // detector and coordinate system without creating a movie or a file.
-    static func trainingPortrait(_ image: CGImage) throws -> PoseFrame {
+    static func trainingPortrait(_ image: CGImage, requireSolo: Bool = false) throws -> PoseFrame {
         try Task.checkCancellation()
         guard let input = PoseInput(image) else { throw ClipSelectionLost() }
-        let people = try detectPeople(in: input).sorted { $0.torso.center.x < $1.torso.center.x }
+        let people = try detectPeople(in: input, requireSolo: requireSolo).sorted { $0.torso.center.x < $1.torso.center.x }
         return PoseFrame(image: image, people: people, time: 0)
     }
 
-    private static func detectPeople(in input: PoseInput) throws -> [PosePerson] {
+    private static func detectPeople(in input: PoseInput, requireSolo: Bool = false) throws -> [PosePerson] {
         let pose = VNDetectHumanBodyPoseRequest()
         #if targetEnvironment(simulator)
         pose.usesCPUOnly = true
         #endif
         try VNImageRequestHandler(cgImage: input.image, options: [:]).perform([pose])
+        // A partially visible second person can be dropped during joint
+        // filtering. Veto a timed start before filtering that observation.
+        if requireSolo && (pose.results?.count ?? 0) > 1 { throw ClipSelectionLost() }
         return (pose.results ?? []).compactMap { body -> PosePerson? in
             guard let points = try? body.recognizedPoints(.all) else { return nil }
             let joints = points.compactMapValues { point -> PosePerson.Joint? in

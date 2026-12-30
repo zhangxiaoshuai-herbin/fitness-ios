@@ -7,8 +7,15 @@ import UIKit
 final class PhoneCamera: ObservableObject {
     enum State: Equatable { case preparing, denied, unavailable, interrupted, needsRestart, ready, recording, saving }
     @Published private(set) var state: State = .preparing
-    @Published private(set) var level = false
-    @Published private(set) var outlineReady = false
+    // A return to the same angle after a movement is a new position.
+    // A timer may never use an alignment that was lost and reacquired.
+    private(set) var positionID = UUID()
+    @Published private(set) var level = false {
+        didSet { if oldValue && !level { positionID = UUID() } }
+    }
+    @Published private(set) var outlineReady = false {
+        didSet { if oldValue && !outlineReady { positionID = UUID() } }
+    }
     @Published private(set) var fitPercent = 0
     @Published private(set) var framingHint: String?
     @Published var message: String?
@@ -51,7 +58,21 @@ final class PhoneCamera: ObservableObject {
         return Reference(body: nil, equipment: equipment)
     }
 
-    @Published private(set) var fullBody = FullBodyFraming()
+    @Published private(set) var fullBody = FullBodyFraming() {
+        didSet { if oldValue.confirmed && !fullBody.confirmed { positionID = UUID() } }
+    }
+
+    var timedPosition: UUID? {
+        #if DEBUG && targetEnvironment(simulator)
+        if CaptureReceipt.testMovie != nil && ProcessInfo.processInfo.environment["FITNESS_UI_TEST_TIMER"] == "1" {
+            // One fixed camera for the lifetime of this sample workout.
+            return UUID(uuidString: ProcessInfo.processInfo.environment["FITNESS_UI_TEST_ID"] ?? "")
+        }
+        #endif
+        guard lifecycle.intent == .running, let reference = referenceForNextSet(),
+              reference.body != nil || reference.equipment != nil else { return nil }
+        return positionID
+    }
     private var freshnessCheck: Task<Void, Never>?
     private var recordingFile: URL?
     @Published private(set) var captureClock: CaptureClock?
@@ -105,6 +126,7 @@ final class PhoneCamera: ObservableObject {
     }
 
     private func startFraming(discovered: EquipmentHold? = nil) {
+        positionID = UUID()
         clearPreviewHint()
         rescan = EquipmentRescan()
         let station = displayedStation
@@ -222,6 +244,7 @@ final class PhoneCamera: ObservableObject {
     }
 
     private func resetMeasurements() {
+        positionID = UUID()
         clearPreviewHint()
         if let id = pendingPhoto?.id { finishPhoto(id, with: .failure(CancellationError())) }
         freshnessCheck?.cancel()

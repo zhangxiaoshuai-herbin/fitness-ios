@@ -1226,6 +1226,77 @@ final class TrainingFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testTimedTripodCancelsThenReturnsTwoSeparateReports() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
+        app.launchEnvironment["FITNESS_UI_TEST_CAPTURE_SAVE"] = "1"
+        app.launchEnvironment["FITNESS_UI_TEST_PLANNED_TODAY"] = "1"
+        app.launchEnvironment["FITNESS_UI_TEST_CAPTURE_SQUAT"] = "1"
+        app.launchEnvironment["FITNESS_UI_TEST_PHOTO"] = "1"
+        app.launchEnvironment["FITNESS_UI_TEST_TIMER"] = "1"
+        app.launch()
+        let start = app.buttons["today.start"]
+        waitForVisibleAction(start, timeout: 55)
+        start.tap()
+        let capture = app.buttons["选择拍摄方式"]
+        XCTAssertTrue(capture.waitForExistence(timeout: 25))
+        if !capture.isHittable { app.swipeUp() }
+        waitForVisibleAction(capture)
+        capture.tap()
+        let phone = app.buttons["capture.source.手机三脚架"]
+        waitForVisibleAction(phone)
+        phone.tap()
+
+        let lock = app.buttons["capture.lockPhoto"]
+        let timed = app.buttons["photo.timed"]
+        let stop = app.buttons["capture.cancelTimer"]
+        let again = app.buttons["capture.timed"]
+        let report = app.staticTexts["clip.countingHeadline"]
+        waitForVisibleAction(lock)
+        lock.tap()
+        waitForVisibleAction(timed)
+        attachPreview("单人确认和延时开拍", in: app)
+        timed.tap()
+        waitForVisibleAction(stop, timeout: 4)
+        stop.tap()
+        waitForVisibleAction(again)
+        XCTAssertFalse(report.waitForExistence(timeout: 9))
+        XCTAssertFalse(app.navigationBars["训练录像分析"].exists)
+        for number in 1...2 {
+            if number == 1 {
+                let release = app.buttons["capture.releasePhoto"]
+                waitForVisibleAction(release)
+                release.tap()
+                waitForVisibleAction(lock)
+                lock.tap()
+                waitForVisibleAction(timed)
+                timed.tap()
+            } else {
+                waitForVisibleAction(again)
+                again.tap()
+            }
+            waitForVisibleAction(stop, timeout: 4)
+            attachPreview("第" + String(number) + "组回位倒计时", in: app)
+            XCTAssertFalse(report.exists)
+            XCTAssertTrue(report.waitForExistence(timeout: 90))
+            XCTAssertEqual(report.label, "所选片段识别到 3 次完整往返")
+            XCTAssertFalse(app.buttons["clip.analyzeSelected"].exists)
+            let save = app.buttons["clip.draftSave"]
+            waitForVisibleAction(save)
+            XCTAssertFalse(app.staticTexts["clip.draftRecorded"].exists)
+            save.tap()
+            XCTAssertTrue(app.staticTexts["clip.draftRecorded"].waitForExistence(timeout: 15))
+            if number == 1 {
+                let next = app.buttons["capture.next"]
+                waitForVisibleAction(next)
+                next.tap()
+                waitForVisibleAction(again)
+                XCTAssertFalse(report.exists)
+            }
+        }
+    }
+
     func testTripodLocksAndReleasesPhotoWithoutLeavingThePreview() {
         continueAfterFailure = false
         let app = XCUIApplication()

@@ -10,6 +10,105 @@ struct PhoneCaptureView: View {
     @Binding private var standalonePhoto: TrainingPhotoLock?
     @State private var photoRequest: TripodPhoto?
 
+
+    // The only geometry kept is the original torso rectangle, scoped to
+    // this view and the current photo. No still or timer goes to storage.
+    private struct ReturnSpot {
+        let scope: TripodShutter.Scope
+        let box: CGRect
+    }
+    @State private var spot: ReturnSpot?
+    @State private var shutter: TripodShutter?
+    @State private var secondsLeft = 0
+    private var clock: Double { ProcessInfo.processInfo.systemUptime }
+    private var timerScope: TripodShutter.Scope? {
+        guard phase == .active, !busy, photoRequest == nil, receipt?.reviewing != true,
+              let id = workoutID, store.data.workoutDraft?.id == id,
+              let photo = trainingPhoto, let position = camera.timedPosition,
+              exercise != .other, exercise != .legPress else { return nil }
+        return .init(workout: id, photo: photo.id, framing: position, movement: exercise.rawValue)
+    }
+    private var returnSpot: ReturnSpot? {
+        guard let spot, let scope = timerScope, scope.workout == spot.scope.workout,
+              scope.photo == spot.scope.photo, scope.movement == spot.scope.movement else { return nil }
+        if scope == spot.scope { return spot }
+        // Returning from a saved take opens a fresh AVCaptureSession.
+        // Only an explicitly carried and rechecked reference can bridge it.
+        if let prior = precedingClipID, prior == receipt?.id, continueSet {
+            return ReturnSpot(scope: scope, box: spot.box)
+        }
+        return nil
+    }
+    private func arm(_ reference: ReturnSpot) {
+        camera.message = nil
+        spot = reference
+        secondsLeft = 5
+        shutter = TripodShutter(scope: reference.scope, anchor: reference.box, tapped: clock)
+    }
+    private func cancelTimer(_ reason: String? = nil) {
+        shutter = nil
+        secondsLeft = 0
+        if let reason { camera.message = reason }
+    }
+
+    private func checkTimer(_ token: UUID) async {
+        guard var gate = shutter, gate.id == token, let photo = trainingPhoto else { return }
+        let reader = TripodReader()
+        let missed = "还没开录。请站回照片里的位置，确认机位后再试。"
+        while !Task.isCancelled && shutter?.id == token {
+            let requested = clock
+            guard gate.active(timerScope, now: requested) else { cancelTimer(missed); return }
+            do {
+                let sample = try await observation(reader: reader, photo: photo, elapsed: requested - gate.tapped)
+                guard !Task.isCancelled, shutter?.id == token else { return }
+                switch gate.observe(sample, current: timerScope, requested: requested, now: clock) {
+                case .cancel:
+                    cancelTimer("画面或人员有变化，已取消开拍。")
+                    return
+                case .start:
+                    guard gate.scope == timerScope, clock - gate.tapped < 8.5 else { cancelTimer(missed); return }
+                    cancelTimer()
+                    #if DEBUG && targetEnvironment(simulator)
+                    if let movie = CaptureReceipt.testMovie { saveFixture(movie); return }
+                    #endif
+                    startRecording()
+                    return
+                case .wait:
+                    try await Task.sleep(for: .milliseconds(requested - gate.tapped < 4.6 ? 220 : 110))
+                }
+            } catch {
+                if !Task.isCancelled && shutter?.id == token { cancelTimer(missed) }
+                return
+            }
+        }
+    }
+
+    private func observation(reader: TripodReader, photo: TrainingPhotoLock,
+                             elapsed: Double) async throws -> TripodShutter.Observation {
+        #if DEBUG && targetEnvironment(simulator)
+        if let movie = CaptureReceipt.testMovie {
+            let fixture = ClipPreviewReader(url: movie, station: GymStation.rack.rawValue)
+            let frame = try await fixture.decode(at: min(0.30, max(0, elapsed - 5)))
+            return await reader.compare(try await fixture.identify(frame), with: photo.appearance)
+        }
+        #endif
+        let image = try await camera.trainingPhoto()
+        return try await reader.read(image, matching: photo.appearance)
+    }
+
+    private func showTime(_ token: UUID) async {
+        guard let gate = shutter, gate.id == token else { return }
+        while !Task.isCancelled && shutter?.id == token {
+            guard gate.active(timerScope, now: clock) else {
+                cancelTimer("未开录，请核对取景和站位。")
+                return
+            }
+            let value = max(0, Int(ceil(gate.tapped + 5 - clock)))
+            if secondsLeft != value { secondsLeft = value }
+            do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+        }
+    }
+
     private struct TripodPhoto: Identifiable {
         let id = UUID()
         let workout: UUID?
@@ -73,25 +172,41 @@ struct PhoneCaptureView: View {
     var body: some View {
         content
             .onDisappear {
-                if receipt?.reviewing != true { nextSet = nil; precedingClipID = nil }
+                cancelTimer()
+                if receipt?.reviewing != true { nextSet = nil; precedingClipID = nil; spot = nil }
                 voice.disable()
                 camera.muteCoach()
             }
             .onChange(of: phase) { _, next in
-                if next != .active { photoRequest = nil; nextSet = nil; precedingClipID = nil; voice.disable(); recordingPhotoID = nil; requestedPhotoID = nil }
+                if next != .active { cancelTimer(); spot = nil; photoRequest = nil; nextSet = nil; precedingClipID = nil; voice.disable(); recordingPhotoID = nil; requestedPhotoID = nil }
             }
-            .onChange(of: workoutID) { _, _ in photoRequest = nil; nextSet = nil; precedingClipID = nil; camera.select(preset, scan: scanning) }
+            .onChange(of: workoutID) { _, _ in cancelTimer(); spot = nil; photoRequest = nil; nextSet = nil; precedingClipID = nil; camera.select(preset, scan: scanning) }
             .sheet(item: $photoRequest) { shot in
-                TrainingPhotoCamera(tripod: camera) { appearance in
+                TrainingPhotoCamera(tripod: camera, offersTimer: shot.workout != nil) { appearance, box, timed in
                     guard photoRequest?.id == shot.id, phase == .active, !busy,
                           camera.previewGeneration == shot.generation, workoutID == shot.workout else { return false }
                     let photo = TrainingPhotoLock(workoutID: shot.workout, appearance: appearance)
-                    if let id = shot.workout { return store.setTrainingLock(photo, for: id) }
+                    if let id = shot.workout {
+                        let reference = box.flatMap { rect in
+                            camera.timedPosition.map { position in
+                                ReturnSpot(scope: .init(workout: id, photo: photo.id, framing: position,
+                                                        movement: exercise.rawValue), box: rect)
+                            }
+                        }
+                        guard !timed || reference != nil, store.setTrainingLock(photo, for: id) else { return false }
+                        spot = reference
+                        if timed, let reference { arm(reference) }
+                        return true
+                    }
                     standalonePhoto = photo
                     return true
                 }
             }
-            .onChange(of: trainingPhoto?.id) { _, _ in precedingClipID = nil; voice.disable() }
+            .onChange(of: trainingPhoto?.id) { _, id in
+                if id != spot?.scope.photo { cancelTimer(); spot = nil }
+                precedingClipID = nil
+                voice.disable()
+            }
             .onChange(of: voice.recordingID) { old, new in
                 if old != nil && new == nil { camera.muteCoach() }
             }
@@ -148,6 +263,7 @@ struct PhoneCaptureView: View {
                         savedClips
                     }
                 }
+                .disabled(shutter != nil)
                 .frame(maxWidth: 540)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 16)
@@ -172,7 +288,15 @@ struct PhoneCaptureView: View {
             camera.select(station, repeating: nextSet, scan: scanning)
             nextSet = nil
         }
+        .task(id: timerID) { [timerID] in
+            if let timerID { await checkTimer(timerID) }
+        }
+        .task(id: timerID) { [timerID] in
+            if let timerID { await showTime(timerID) }
+        }
         .onChange(of: exercise) { _, _ in
+            cancelTimer()
+            spot = nil
             nextSet = nil
             precedingClipID = nil
             bodyOnly = false
@@ -198,22 +322,30 @@ struct PhoneCaptureView: View {
             #endif
             if phase == .active { await camera.open() }
             else { nextSet = nil; camera.close() }
-        }.onDisappear { camera.close() }
+        }.onDisappear { cancelTimer(); camera.close() }
     }
+
+    private var timerID: UUID? { photoRequest == nil ? shutter?.id : nil }
+
+    #if DEBUG && targetEnvironment(simulator)
+    private func saveFixture(_ movie: URL) {
+        guard let file = reserve() else { return }
+        let saveOnly = ProcessInfo.processInfo.environment["FITNESS_UI_TEST_SAVE_ONLY"] == "1"
+        requestedPhotoID = canRequestAnalysis && !saveOnly ? recordingPhotoID : nil
+        Task {
+            await Task.detached {
+                try? FileManager.default.copyItem(at: movie, to: file)
+            }.value
+            await finishRecording(file) { true }
+        }
+    }
+    #endif
 
     @ViewBuilder private var settings: some View {
         #if DEBUG && targetEnvironment(simulator)
         if let movie = CaptureReceipt.testMovie {
             Button("用当前动作保存样片") {
-                guard let file = reserve() else { return }
-                let saveOnly = ProcessInfo.processInfo.environment["FITNESS_UI_TEST_SAVE_ONLY"] == "1"
-                requestedPhotoID = canRequestAnalysis && !saveOnly ? recordingPhotoID : nil
-                Task {
-                    await Task.detached {
-                        try? FileManager.default.copyItem(at: movie, to: file)
-                    }.value
-                    await finishRecording(file) { true }
-                }
+                saveFixture(movie)
             }.accessibilityIdentifier("capture.fixture")
         }
         #endif
@@ -357,7 +489,13 @@ struct PhoneCaptureView: View {
                         Spacer()
                     }.padding(12).allowsHitTesting(false)
                 }
-                if camera.state == .saving {
+                if shutter != nil {
+                    Text(secondsLeft > 0 ? "\(secondsLeft)" : "正在核对")
+                        .font(.system(size: secondsLeft > 0 ? 64 : 22, weight: .bold, design: .rounded))
+                        .monospacedDigit().foregroundStyle(Ink.accent)
+                        .padding(22).background(.black.opacity(0.75), in: Capsule())
+                        .accessibilityIdentifier("capture.countdown")
+                } else if camera.state == .saving {
                     ProgressView("正在检查录像").accessibilityIdentifier("capture.verifying")
                 } else if camera.state == .preparing {
                     #if DEBUG && targetEnvironment(simulator)
@@ -419,7 +557,12 @@ struct PhoneCaptureView: View {
 
     private var controls: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if busy {
+            if shutter != nil {
+                Text(secondsLeft > 0 ? "回到照片里的位置站稳，等录像计时开始。" : "正在核对本人和机位，还没开录。")
+                    .font(.subheadline)
+                Button("取消开拍") { cancelTimer() }
+                    .buttonStyle(ActionButton(prominent: false)).accessibilityIdentifier("capture.cancelTimer")
+            } else if busy {
                 if camera.state == .recording {
                     if let clock = camera.captureClock {
                         TakeTimer(clock: clock)
@@ -436,28 +579,41 @@ struct PhoneCaptureView: View {
                 .accessibilityIdentifier("capture.stop")
             } else {
                 framingStatus.font(.subheadline.weight(.medium))
-                Button(continueSet ? "录下一组" : "开始录像") {
-                    let generation = camera.previewGeneration
-                    camera.message = nil
-                    camera.record(station: station, coach: {
-                        voice.begin(exercise.cameraStation, photo: trainingPhoto, previous: previousIssue)
-                    }) {
-                        let destination = reserve()
-                        if destination != nil {
-                            receipt = nil
-                            nextSet = camera.referenceForNextSet()
+                HStack(spacing: 10) {
+                    if let reference = returnSpot {
+                        Button("延时 5 秒") {
+                            guard shutter == nil, returnSpot?.scope == reference.scope else { return }
+                            arm(reference)
                         }
-                        return destination
-                    } save: { file in
-                        await finishRecording(file) { camera.stopForSelection(from: generation) }
+                        .buttonStyle(ActionButton(prominent: false))
+                        .accessibilityIdentifier("capture.timed")
                     }
+                    Button(continueSet ? "录下一组" : "开始录像") { startRecording() }
+                        .buttonStyle(ActionButton(prominent: canRecord))
+                        .disabled(!canRecord)
+                        .accessibilityIdentifier("capture.record")
                 }
-                .buttonStyle(ActionButton(prominent: canRecord))
-                .disabled(!canRecord)
-                .accessibilityIdentifier("capture.record")
             }
         }
         .frame(maxWidth: 540, alignment: .leading)
+    }
+
+    private func startRecording() {
+        guard canRecord, phase == .active, shutter == nil else { return }
+        let generation = camera.previewGeneration
+        camera.message = nil
+        camera.record(station: station, coach: {
+            voice.begin(exercise.cameraStation, photo: trainingPhoto, previous: previousIssue)
+        }) {
+            let destination = reserve()
+            if destination != nil {
+                receipt = nil
+                nextSet = camera.referenceForNextSet()
+            }
+            return destination
+        } save: { file in
+            await finishRecording(file) { camera.stopForSelection(from: generation) }
+        }
     }
 
     private func reserve() -> URL? {
@@ -670,5 +826,19 @@ struct ClipPlayer: View {
                     }
                 }
             }
+    }
+}
+
+private actor TripodReader {
+    func read(_ image: CGImage, matching appearance: TrainingAppearance) throws -> TripodShutter.Observation {
+        let frame = try ClipPoseReader.trainingPortrait(image, requireSolo: true)
+        return compare(frame, with: appearance)
+    }
+
+    func compare(_ frame: PoseFrame, with appearance: TrainingAppearance) -> TripodShutter.Observation {
+        if frame.people.isEmpty { return .empty }
+        guard frame.people.count == 1, frame.association.isDistinct(0) else { return .ambiguous }
+        guard appearance.match(in: frame) == 0 else { return .empty }
+        return .wearer(frame.people[0].box)
     }
 }

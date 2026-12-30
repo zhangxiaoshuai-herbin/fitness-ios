@@ -116,6 +116,7 @@ jobs:
               -only-testing:FitnessUITests/TrainingFlowTests/testTrainingPhotoSelectsMeUntilUnlockedWithoutSubmittingAnAnalysis
               -only-testing:FitnessUITests/TrainingFlowTests/testFinishAndAnalyzeStartsEachLockedPhoneSetWithoutPickingAgain
               -only-testing:FitnessUITests/TrainingFlowTests/testTripodLocksAndReleasesPhotoWithoutLeavingThePreview
+              -only-testing:FitnessUITests/TrainingFlowTests/testTimedTripodCancelsThenReturnsTwoSeparateReports
               -only-testing:FitnessUITests/TrainingFlowTests/testLaneChangeRequiresManualSelectionBeforeAnalysis
             )
           elif [[ "${{ inputs.suite == 'iPhone 连拍' }}" == "true" ]]; then
@@ -137,6 +138,7 @@ jobs:
               -only-testing:FitnessUITests/TrainingFlowTests/testTrainingPhotoSelectsMeUntilUnlockedWithoutSubmittingAnAnalysis
               -only-testing:FitnessUITests/TrainingFlowTests/testFinishAndAnalyzeStartsEachLockedPhoneSetWithoutPickingAgain
               -only-testing:FitnessUITests/TrainingFlowTests/testTripodLocksAndReleasesPhotoWithoutLeavingThePreview
+              -only-testing:FitnessUITests/TrainingFlowTests/testTimedTripodCancelsThenReturnsTwoSeparateReports
               -only-testing:FitnessUITests/TrainingFlowTests/testLaneChangeRequiresManualSelectionBeforeAnalysis
               -only-testing:FitnessUITests/TrainingFlowTests/testSavedPhoneSetsAndImportedMovieOpenSelectionWithoutCountingForMe
             )

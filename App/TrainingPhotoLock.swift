@@ -62,7 +62,7 @@ struct TrainingPhotoEntry: View {
             }
         }
         .sheet(isPresented: $presenting) {
-            TrainingPhotoCamera { reference in
+            TrainingPhotoCamera { reference, _, _ in
                 update(TrainingPhotoLock(workoutID: workoutID, appearance: reference))
             }
         }
@@ -99,11 +99,23 @@ struct TrainingPhotoCamera: View {
     @State private var remaining = 0
     @State private var issue: String?
     @State private var retry = UUID()
-    let accept: (TrainingAppearance) -> Bool
+    @State private var timed = false
+    @State private var photoPosition: UUID?
+    private let offersTimer: Bool
+    let accept: (TrainingAppearance, CGRect?, Bool) -> Bool
+
+    private var soloBox: CGRect? {
+        guard offersTimer, let photoPosition, camera.timedPosition == photoPosition,
+              let still, still.people.count == 1, selection == 0, still.association.isDistinct(0)
+        else { return nil }
+        return still.people[0].box
+    }
 
     // The tripod already owns a running rear camera and its preview. Reuse
     // that session for the still. Only the standalone sheet owns its lifecycle.
-    init(tripod: PhoneCamera? = nil, accept: @escaping (TrainingAppearance) -> Bool) {
+    init(tripod: PhoneCamera? = nil, offersTimer: Bool = false,
+         accept: @escaping (TrainingAppearance, CGRect?, Bool) -> Bool) {
+        self.offersTimer = offersTimer
         _camera = StateObject(wrappedValue: tripod ?? PhoneCamera())
         onTripod = tripod != nil
         // Start with a single request, before either presentation task runs.
@@ -206,9 +218,20 @@ struct TrainingPhotoCamera: View {
                 }
                     .frame(minWidth: 54, minHeight: 44).disabled(confirming)
                     .accessibilityIdentifier("photo.again")
-                Button(confirming ? "正在确认…" : "是我，锁定本人") { confirming = true }
-                    .buttonStyle(ActionButton()).disabled(selection == nil || confirming)
+                Button(confirming && !timed ? "正在确认…" : (soloBox == nil ? "是我，锁定本人" : "只锁定，稍后拍")) {
+                    timed = false
+                    confirming = true
+                }
+                    .buttonStyle(ActionButton(prominent: soloBox == nil)).disabled(selection == nil || confirming)
                     .opacity(selection == nil ? 0.45 : 1).accessibilityIdentifier("photo.confirm")
+            }
+            if soloBox != nil {
+                Button(confirming && timed ? "正在确认…" : "是我，5 秒后录") {
+                    timed = true
+                    confirming = true
+                }
+                .buttonStyle(ActionButton()).disabled(confirming)
+                .accessibilityIdentifier("photo.timed")
             }
         } else if request != nil {
             Button(remaining > 0 ? "取消倒计时" : "取消这次拍摄") {
@@ -249,6 +272,7 @@ struct TrainingPhotoCamera: View {
                 guard !Task.isCancelled, token == request, phase == .active else { return }
                 let frame = try await reader.identify(sample)
                 guard !Task.isCancelled, token == request, phase == .active else { return }
+                photoPosition = camera.timedPosition
                 present(frame)
                 return
             }
@@ -260,6 +284,7 @@ struct TrainingPhotoCamera: View {
                 try await Task.sleep(for: .seconds(1))
             }
             remaining = 0
+            photoPosition = camera.timedPosition
             let image = try await camera.trainingPhoto()
             try Task.checkCancellation()
             let frame = try await PortraitReader().frame(image)
@@ -286,7 +311,8 @@ struct TrainingPhotoCamera: View {
         guard !Task.isCancelled, confirming, phase == .active, selection == self.selection else { return }
         confirming = false
         guard let descriptor else { issue = "没看清穿着。请站到亮一点的地方，露出肩膀和大腿再拍。"; return }
-        guard accept(descriptor) else { issue = "本次训练已经结束，请返回训练页。"; return }
+        guard !timed || soloBox != nil else { issue = "机位有变化，请重新取景。"; return }
+        guard accept(descriptor, soloBox, timed) else { issue = "请返回本次训练，重新确认取景。"; return }
         clear()
         dismiss()
     }
@@ -305,6 +331,8 @@ struct TrainingPhotoCamera: View {
         confirming = false
         remaining = 0
         still = nil
+        timed = false
+        photoPosition = nil
         selection = nil
         if !onTripod { camera.close() }
     }
