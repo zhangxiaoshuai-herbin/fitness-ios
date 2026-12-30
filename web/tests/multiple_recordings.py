@@ -31,7 +31,13 @@ def check(browser, origin, android_camera=None, save="edit"):
             if q('#photo-verify').is_visible():
                 q('#photo-verify').click()
             expect(q('#training-photo')).to_have_attribute('data-matched','yes')
-        q('#camera-confirm').check()
+        if index:
+            # A new frame must restore the user's original confirmation.
+            # Clicking while it becomes enabled would deselect it.
+            expect(q('#camera-confirm')).to_be_checked(timeout=8000)
+            expect(q('#camera-record')).to_be_enabled(timeout=8000)
+        else:
+            q('#camera-confirm').check()
         q('#camera-record').click()
         q('#camera-stop').wait_for()
         if android_camera:
