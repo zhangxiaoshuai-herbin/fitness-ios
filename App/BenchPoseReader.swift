@@ -69,7 +69,7 @@ struct StationCrop {
         guard abs(rotation) >= 0.1 else { return [] }
         let tilt = min(abs(rotation) * 0.65, 26 * CGFloat.pi / 180)
         let signed = rotation < 0 ? -tilt : tilt
-        return [1.0, 1.15].map { StationCrop(rect: rect, rotation: signed * CGFloat($0)) }
+        return [1.0, 1.15, 1.25].map { StationCrop(rect: rect, rotation: signed * CGFloat($0)) }
     }
 
     func expandedForClippedJoints() -> Self {
@@ -168,8 +168,12 @@ struct StationPose {
     // angle to the counter. Appearance and bystander checks still run.
     func identityOnlyCenter(fixed: Self, previous: Self, seed: Self, gap: Double) -> CGPoint? {
         guard gap > 0, gap <= 0.25, fixed.shouldersMatch(previous),
-              shouldersMatch(previous), shouldersMatch(fixed), shouldersMatch(seed),
+              shouldersMatch(previous), shouldersMatch(fixed),
               sameTorso(as: previous), sameTorso(as: fixed),
+              [5, 6].allSatisfy({ i in
+                  let current = joints[i].point, initial = seed.joints[i].point
+                  return hypot(current.x - initial.x, current.y - initial.y) <= 22
+              }),
               [11, 12].allSatisfy({ i in
                   let hip = joints[i], prior = previous.joints[i], other = fixed.joints[i]
                   return min(hip.score, prior.score, other.score) >= 0.2 &&
@@ -280,7 +284,8 @@ private final class StationPoseModel {
         }
     }
 
-    func pose(_ rgba: [UInt8]) throws -> StationPose {
+    func pose(_ rgba: [UInt8], alternate: Bool = false) throws -> StationPose {
+        let reflected = self.reflected != alternate
         let size = 192 * 256
         let dest = rgb.dataPointer.assumingMemoryBound(to: Float.self)
         let means: [Float] = [123.675,116.28,103.53], deviations: [Float] = [58.395,57.12,57.375]
@@ -454,9 +459,9 @@ extension ClipPoseReader {
                 var identityOnly = false
                 var center = pose.torso(lockedTo: samples == 0 ? nil : seedPose, previous: previousPose, legPress: usesLegPress)
                 if usesLegPress && time != seed.time && (pose.strongestLeg < 0.45 || center == nil) {
-                    func measured(in view: StationCrop) throws -> StationPose {
+                    func measured(in view: StationCrop, flip: Bool = false) throws -> StationPose {
                         try Task.checkCancellation()
-                        let alternate = try model.pose(view.pixels(input))
+                        let alternate = try model.pose(view.pixels(input), alternate: flip)
                         return StationPose(joints: alternate.joints.map {
                             StationJoint(point: view.originalPoint($0.point), score: $0.score)
                         })
@@ -476,8 +481,9 @@ extension ClipPoseReader {
                     // match the last accepted frame. Never reuse an old knee.
                     if center == nil, let previousPose, fixedPose.shouldersMatch(previousPose) {
                         var torsoOnly: (StationPose, CGPoint)?
-                        for intermediate in oriented.intermediateTilts {
-                            let candidate = try measured(in: intermediate)
+                        let views = oriented.intermediateTilts.map { ($0, false) } + [(crop, true), (oriented, true)]
+                        for (intermediate, flip) in views {
+                            let candidate = try measured(in: intermediate, flip: flip)
                             if let recovered = candidate.recoveredLegPressCenter(
                                 fixed: fixedPose, previous: previousPose, seed: seedPose
                             ) {
@@ -503,7 +509,7 @@ extension ClipPoseReader {
                 guard let torso = center else {
                     if let trace {
                         let core = [5,6,11,12].map { String(describing: pose.joints[$0]) }
-                        trace("station insufficient torso t=\(time), joints=\(core)")
+                        trace("station insufficient torso t=\(time), joints=\(core), gap=\(time-lastConfirmedTorso), previous=\([5,6,11,12].compactMap { previousPose?.joints[$0] }), seed=\([5,6,11,12].map { seedPose.joints[$0] })")
                     }
                     return .personMissing
                 }
