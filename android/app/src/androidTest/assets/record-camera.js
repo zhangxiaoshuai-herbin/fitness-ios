@@ -100,7 +100,7 @@
       if(!String(path).includes('photo-worker'))return;
       let stamp;
       this.addEventListener('message',({data})=>{
-        if('count' in data)console.info('Camera observation',Math.round(performance.now()),Math.round(performance.now()-stamp),data.count,!!data.match);
+        if('count' in data)console.info('Camera observation',Math.round(performance.now()),Math.round(performance.now()-stamp),data.count,!!data.match,data.inferenceMs==null?'preview':Math.round(data.inferenceMs));
       });
       const send=this.postMessage.bind(this);
       this.postMessage=(...args)=>{stamp=performance.now();send(...args);};

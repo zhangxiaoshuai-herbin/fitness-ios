@@ -580,7 +580,7 @@ const TrainingPhoto = (() => {
       if(video.readyState<2 || video.paused || !video.videoWidth || video.currentTime===previousTime ||
          (approval && video.currentTime===approval.clock)){
         if(freeze)reset('没拍到新画面，请等镜头恢复后重拍。');
-        else next(approval?32:opening?65:recording && window.CoachVoice?.query()?32:205);
+        else next(waiting?24:approval?32:opening?65:recording && window.CoachVoice?.query()?32:205);
         return;
       }
       const token=generation;
