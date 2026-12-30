@@ -714,6 +714,16 @@ dialog:has(.quick-review) video{max-height:24vh!important}
 .camera-actions .quiet {background:var(--panel);border-color:transparent;color:#d9d8ce}
 .camera-deck.offer-lock:not(.is-filming) .camera-actions #camera-record {background:var(--panel2);color:var(--ink)}
 .camera-deck.is-choosing .camera-actions {justify-content:center}
+.camera-deck:has(#training-photo[data-mode=confirm]):has(#photo-timed:not([hidden])) .framing-confirm {display:flex}
+.camera-deck #photo-timed {font-size:.93rem;min-width:0;padding-inline:10px;white-space:nowrap;background:#31352d;color:var(--lime)}
+.camera-deck.is-choosing #photo-timed {flex:1;background:var(--lime);color:var(--bg);font-weight:700}
+.camera-deck:has(#photo-timed:not([hidden])) #photo-action {background:var(--panel2);color:var(--ink)}
+.camera-deck:has(#training-photo[data-mode=waiting]) .photo-controls {margin:6px 0}
+.camera-deck:has(#training-photo[data-mode=waiting]) #photo-secondary {flex:1}
+@media(max-width:365px){
+  .camera-actions:has(#photo-timed:not([hidden])) {gap:5px}
+  .camera-actions:has(#photo-timed:not([hidden])) .button {padding-inline:6px;font-size:.85rem}
+}
 .camera-deck.is-choosing .camera-actions .quiet {background:none;color:var(--muted)}
 .camera-deck #camera-saved {font-size:.9rem;line-height:1.5;margin:10px 0 0}
 .camera-deck #camera-download {color:var(--lime);padding-inline:0;border:none;font-size:.9rem;margin:0}

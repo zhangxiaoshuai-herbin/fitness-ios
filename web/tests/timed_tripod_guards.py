@@ -1,0 +1,95 @@
+"""Use the real guide on a generated rack. The pose replies are controlled."""
+from rack_capture import (ROOT, ASSET, StaticFiles, ThreadingHTTPServer, Thread, partial,
+                          sync_playwright, expect, os, Path)
+
+POSE="""()=>{
+  const box={x:.41,y:.18,width:.20,height:.33};
+  window.starts=0;
+  const original=MediaRecorder.prototype.start;
+  MediaRecorder.prototype.start=function(...a){starts++;return original.apply(this,a)};
+  window.Worker=class {
+    terminate(){this.closed=true}
+    postMessage({image,check}){
+      image?.close();
+      const phase=window.observation;
+      let data=!image?{ready:true}:!check?
+        {solo:true,options:[{box,cue:{}}]}:
+        {count:1,solo:true,match:box};
+      if(check){
+        if(phase==='empty')data={count:0,solo:false};
+        if(phase==='different')data.match=null;
+        if(phase==='otherLane')data.match={...box,x:.27};
+        if(phase==='crowd')data={count:2,solo:false,match:box};
+        if(phase==='uncertain')data.retry=box;
+        if(phase==='partial')data.crowded=true;
+      }
+      setTimeout(()=>{if(!this.closed)this.onmessage({data})},phase==='stale'?480:20);
+    }
+  };
+}"""
+
+
+def run(browser, origin, case):
+    p=browser.new_page(viewport={'width':320,'height':667},is_mobile=True)
+    errors=[]
+    p.on('pageerror',lambda e: errors.append(str(e)))
+    p.goto(origin+'#train')
+    p.evaluate("FitnessWorkout.start('自由训练','杠铃背蹲')")
+    q=p.locator
+    q('#workout-camera').click()
+    camera=ASSET.read_text(encoding='utf8').replace(
+        'function paint(){','function paint(){g.setTransform(2,0,0,2,window.rackShift||0,0);')
+    p.evaluate(camera)
+    p.evaluate(POSE)
+    p.evaluate("window.rackMode='ready'")
+    q('#camera-start').click()
+    expect(q('#camera-record')).to_be_enabled(timeout=11000)
+    q('#photo-action').click()
+    timed=q('#photo-timed')
+    expect(timed).to_be_visible(timeout=12000)
+    assert p.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+    p.evaluate('s=>window.observation=s',case)
+    timed.click()
+    row=q('#training-photo')
+    if case=='cancel':
+        q('#photo-secondary').click()
+    elif case=='move':
+        p.evaluate("window.rackShift=96")
+        expect(q('#camera-record')).to_be_disabled()
+    elif case=='leave':
+        q('#camera-back').click()
+        q('#workout-camera').wait_for()
+    elif case=='end':
+        p.evaluate("localStorage.removeItem('fitness-workout-draft-v1')")
+    elif case=='freeze':
+        p.evaluate("document.querySelector('#live').pause()")
+    if case not in ['end','leave']:
+        expect(row).not_to_have_attribute('data-mode','waiting',timeout=10000)
+    p.evaluate("window.observation='solo';window.rackShift=0")
+    if case in ['cancel','move','leave','end','freeze','crowd','partial']:
+        p.wait_for_timeout(6000)
+    else:
+        p.wait_for_timeout(500)
+    assert p.evaluate('starts')==0,(case,p.evaluate('starts'))
+    if case=='move':
+        expect(q('#camera-record')).to_be_enabled(timeout=7000)
+        expect(timed).to_be_hidden()
+    if case=='end':
+        expect(q('#live')).to_have_js_property('srcObject',None)
+    assert not errors,errors
+    p.close()
+    print('PASS',case,flush=True)
+
+
+if __name__=='__main__':
+    root=Path(os.environ.get('FITNESS_DIST',ROOT/'web/dist'))
+    with ThreadingHTTPServer(('127.0.0.1',0),partial(StaticFiles,directory=str(root))) as server:
+        Thread(target=server.serve_forever,daemon=True).start()
+        try:
+            with sync_playwright() as pw:
+                b=pw.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_CHROMIUM_EXECUTABLE'))
+                for case in os.getenv('CASES','cancel move leave end freeze crowd partial empty different otherLane uncertain stale').split():
+                    run(b,f'http://127.0.0.1:{server.server_port}/',case)
+                b.close()
+        finally:
+            server.shutdown()

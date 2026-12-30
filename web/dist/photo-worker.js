@@ -223,12 +223,13 @@ self.onmessage = async ({data,ports}) => {
           at:data.clock,token:data.coach.token,run:verified || pending?0:connected?prior.run+1:1};
         coach=liveCoach.observe(data.coach,data.clock,points[0],image.width,image.height);
       }else {prior=null;liveCoach.reset();}
-      self.postMessage({match: match==null ? null : people[match].box, count:people.length, retry,coach,returning:liveCoach.returning()});
+      self.postMessage({match: match==null ? null : people[match].box, count:people.length, retry,coach,
+        solo:landmarks.length===1 && people.length===1,crowded:landmarks.length>1,returning:liveCoach.returning()});
     } else {
       prior=null;liveCoach.reset();
       // Show numbered candidates on the frozen frame. No face coordinates
       // or skeleton data ever leave this worker.
-      self.postMessage({options:people.map((person,i)=>({
+      self.postMessage({solo:landmarks.length===1 && people.length===1,options:people.map((person,i)=>({
         box:person.box, cue:OutfitMatcher.reference(people,i)
       }))});
     }

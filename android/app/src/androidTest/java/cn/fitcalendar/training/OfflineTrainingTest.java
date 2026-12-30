@@ -861,6 +861,55 @@ public class OfflineTrainingTest {
         screenshot("weightedHistory");
     }
 
+    @Test public void timedTripodSet() throws Exception {
+        checkTrialVersion(false);
+        startFrozenCamera();
+        String row="document.querySelector('#training-photo')";
+        waitFor("!document.querySelector('#photo-timed').hidden",10);
+        assertEquals("true",js("document.querySelector('#photo-timed').disabled"));
+        tap("#camera-confirm");
+        js("window.timerStarts=[];window.originalStart=MediaRecorder.prototype.start;"
+            +"MediaRecorder.prototype.start=function(...args){timerStarts.push(performance.now()-timerTap);"
+            +"return originalStart.apply(this,args)};"
+            +"window.firstPreview=document.querySelector('#live').srcObject;"
+            +"document.querySelector('#photo-timed').addEventListener('click',()=>window.timerTap=performance.now(),true)");
+        tap("#photo-timed");
+        waitFor(row+".dataset.mode==='waiting'",4);
+        SystemClock.sleep(1100);
+        assertEquals("0",js("timerStarts.length"));
+        try {
+            waitFor("document.querySelector('#camera-analyze')?.hidden===false",13);
+        } catch (AssertionError e) {
+            android.util.Log.e("TestRunner","Timer failed "+js("[timerStarts,"+row+".innerText,cameraSteps]"));
+            throw e;
+        }
+        assertEquals("true",js("timerStarts.length===1 && timerStarts[0]>=5000 && timerStarts[0]<8800"));
+        android.util.Log.i("TestRunner","Timer to recorder ms "+js("timerStarts[0]"));
+        SystemClock.sleep(1500);
+        js("performSet().catch(e=>window.testError=e.message)");
+        waitFor("window.finishedSet",30);
+        SystemClock.sleep(600);
+        tap("#camera-analyze");
+        waitFor("['pick','count','done'].includes(document.querySelector('.clip-count')?.dataset.state)",55);
+        assertEquals("true",js("FitnessCamera.videoFor(FitnessWorkout.id()).verified && !document.querySelector('#count-confirm')"));
+        waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",225);
+        expectCameraCount(3);
+        tap("#count-save");
+        waitFor("!document.querySelector('dialog[open]') && !document.querySelector('#photo-timed').hidden",18);
+        assertEquals("true",js("firstPreview.active && firstPreview===document.querySelector('#live').srcObject"));
+        tap("#photo-timed");
+        waitFor(row+".dataset.mode==='waiting'",4);
+        tap("#photo-secondary");
+        SystemClock.sleep(6000);
+        assertEquals("1",js("timerStarts.length"));
+        tap("#camera-back");
+        waitFor("document.querySelector('#recorded-summary')?.textContent.includes('已记 1 组')",15);
+        tap(".workout-actions button[type=submit].primary");
+        waitFor("document.querySelector('.motion-summary')",20);
+        assertEquals("[1,3,1]",js("((r)=>[r.sets,r.total,r.capturedClips])(JSON.parse(localStorage.getItem(storageKey)).logs[0])"));
+        completedWorkout();
+    }
+
     @Test public void reviewBeforeFinishingWorkout() throws Exception {
         startLockedCamera();
         tap("#camera-confirm");

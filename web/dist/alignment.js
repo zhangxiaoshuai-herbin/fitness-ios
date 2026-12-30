@@ -345,9 +345,10 @@ window.FitnessAlignment = (() => {
     let key, source, dimensions, reference, start, count, lastSample, lastAdvance, lastTime;
     let locked, invalidated, verdict;
     let freePoints, freeTrack, lastPresented;
-    let priorHint=null, carried=false;
+    let priorHint=null, carried=false, positionKey;
 
     function clearHold() {
+      positionKey=Symbol();
       priorHint=null;
       carried=false;
       reference = null;
@@ -515,7 +516,9 @@ window.FitnessAlignment = (() => {
     }
 
     reset();
-    return {reset, resume, sampleMachine, sampleFree};
+    // Expose an opaque continuity check, never the reference pixels.
+    return {reset, resume, sampleMachine, sampleFree,
+      positionKey:()=>locked && !invalidated && reference ? positionKey : null};
   }
   return {create,correction};
 })();

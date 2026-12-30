@@ -84,6 +84,7 @@ const FitnessCamera = (() => {
       '<div id="coach-control" hidden><label><span>'+(window.trainingHeadset?'耳机语音':'动作提醒')+'</span><select id="coach-mode" class="select" aria-label="训练提醒方式"><option value="off">关闭</option><option value="live">全程提示</option><option value="rest">只在组间</option></select></label><small></small></div>'+
       '<div id="camera-workout-choice" class="section-gap" hidden><label><input id="camera-attach" type="checkbox"> <span></span></label></div>'+
       '<div class="actions camera-actions">'+button('打开摄像头','start-camera','primary','id="camera-start"')+
+      '<button type="button" class="button" id="photo-timed" hidden>是我，5 秒后录</button>'+
       button('开始录像','record','primary','id="camera-record" hidden disabled')+
       '<button type="button" class="button primary" id="camera-analyze" hidden>结束并分析</button>'+
       button('结束录像','stop-record','primary','id="camera-stop" hidden')+'</div><p class="muted section-gap" id="camera-saved" role="status" hidden></p><a id="camera-download" class="button quiet section-gap" hidden>下载本地录像</a></section>'+
@@ -96,6 +97,7 @@ const FitnessCamera = (() => {
       '<details class="photo-guide"><summary>怎样让镜头跟着我？</summary>'+
       '<p>需要动作分析时，从本次训练的动作进入拍摄。锁定本人后，支持分析的动作会显示「结束并分析」。网页提供文字提醒，安卓内测版可连接耳机。</p>'+
       '<p>打开摄像头，点「拍照锁定本人」。站到训练位置，让肩膀和膝盖都入镜。倒计时 5 秒后拍一张，确认绿框里是你。</p>'+
+      '<p>一个人练时，先对齐机位。照片里只有你时，可以选「是我，5 秒后录」。回到照片里的位置站稳，核对通过才开录。下组机位没变时，还可以选「延时 5 秒」。</p>'+
       '<p>上衣和裤子颜色分明时更容易辨认。换衣服后请重拍。黄框出现时，确认是你再继续。录像仍会拍到旁人，请先征得同意。</p>'+
       '<p>照片只在手机或电脑上处理，不保存原图。同一场训练可沿用穿着信息，解除或结束训练后清除。单独拍摄时，关掉相机即清除。</p>'+
       '<p>关联训练后，开录第一秒仍能跟上你时，会把绿框位置和时间随这段录像保存在本机。拍完立即分析时，会先核对开录位置。对不上时请自己确认。删除录像时一起清除。</p>'+
@@ -137,12 +139,20 @@ const FitnessCamera = (() => {
     duration.style.setProperty('--elapsed',(seconds*100/180)+'%');
   }
 
+  function timedPosition(){
+    if(!openPage() || !owner() || history.state?.fitnessStationLink || !ClipCount.supports(exercise?.name) ||
+       !usable() || !verdict.ready || recorder || reviewing || !window.MediaRecorder || dialog.open)return null;
+    return gate?.positionKey?.() ?? null;
+  }
+
   function controls() {
     if (!openPage()) return;
     const recording = !!recorder;
     const linked=owner(), lost=!!history.state?.fitnessCameraSession && !linked;
     TrainingPhoto.sync({video:el('live'), input:stream, owner:linked, recording, reviewing:!!reviewing,
-      active:!!stream && usable() && !lost,refresh:controls});
+      active:!!stream && usable() && !lost,refresh:controls,position:timedPosition,confirmed,
+      repeatAllowed:()=>lastVideo?.owner===owner() && lastVideo?.verified && !!lastVideo.id,
+      startTimed:check=>record(check)});
     const remaining=el('station-remaining');
     if(remaining){
       const seconds=Math.max(0,Math.ceil((previewEnd-performance.now())/1000));
@@ -178,8 +188,9 @@ const FitnessCamera = (() => {
     }
     const approval=el('camera-confirm');
     if(approval){
-      approval.disabled=!usable()||!verdict.ready||recording||lost||TrainingPhoto.busy();
-      if(!verdict.ready||lost||TrainingPhoto.busy())approval.checked=false;
+      const choosingPhoto=el('training-photo').dataset.mode==='confirm';
+      approval.disabled=!usable()||!verdict.ready||recording||lost||(TrainingPhoto.busy() && !choosingPhoto);
+      if(!verdict.ready||lost)approval.checked=false;
     }
     if (TrainingPhoto.busy()) {
       el('camera-equipment').disabled=true;
@@ -320,7 +331,7 @@ const FitnessCamera = (() => {
     };
     const approval=el('camera-confirm');
     if(approval)approval.onchange=()=>{hint='';evaluate();};
-    el('camera-record').onclick=record;
+    el('camera-record').onclick=()=>record();
     el('camera-stop').onclick=()=>finishRecording();
     el('camera-analyze').onclick=()=>{
       if(el('camera-analyze').hidden || recorder?.state!=='recording' || !owner() || !usable())return;
@@ -421,11 +432,11 @@ const FitnessCamera = (() => {
     });
   }
 
-  function record() {
+  function record(check=null) {
     if(previewEnd && performance.now()>=previewEnd){expirePreview();return;}
     if (!openPage() || recorder || reviewing || !usable() || TrainingPhoto.busy() || !window.MediaRecorder) return;
     evaluate();
-    if (!verdict.ready || !confirmed() || lostWorkout()) return;
+    if (!verdict.ready || !confirmed() || lostWorkout() || (check && !check())) return;
     try {
       const input=stream, active=createRecorder(input), chunks=[], recordingOwner=owner(), label=exercise?.name||templates.find(t=>t.id===verdict.equipment)?.name||template.name;
       const source=history.state?.fitnessStationLink??null;

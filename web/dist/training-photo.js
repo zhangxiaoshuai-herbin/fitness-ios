@@ -24,7 +24,7 @@ const TrainingPhoto = (() => {
     session?.close();
     session=null;
   }
-  function mount({video,input,owner,refresh}) {
+  function mount({video,input,owner,refresh,position,confirmed,repeatAllowed,startTimed}) {
     close();
     const frame=el('camera-viewport'), row=el('training-photo'), layer=el('photo-overlay');
     const hint=el('photo-hint'), primary=el('photo-action'), other=el('photo-secondary');
@@ -32,14 +32,15 @@ const TrainingPhoto = (() => {
     let mode='idle',recording=false,cue=null,requesting=false,previousTime=-1;
     const alive=()=>!document.hidden && video.isConnected && video.srcObject===input &&
       input.getVideoTracks()[0]?.readyState==='live' && !input.getVideoTracks()[0]?.muted;
-    const verify=el('photo-verify');
+    const verify=el('photo-verify'),timed=el('photo-timed');
+    let place=null,waiting=null;
     let followed=false, confirmAgain=false, pendingStamp=-Infinity;
     let retry=null,lastSample=-Infinity,lastCount=0,opening=null,checking=null;
-    // Only compare a frozen selection with the first fresh frames of this camera.
-    // A later set may reuse the outfit, never this position or an earlier confirmation.
+    // The default live tracker never borrows a lane from an earlier set.
+    // Only the explicitly requested timer can check place, within a single hold.
     let anchor=null,approval=null,reviewing=false,resumedAt=-Infinity;
     let reserveTimer,spare;
-    const busy=()=>['loading','counting','reading','confirm'].includes(mode);
+    const busy=()=>['loading','counting','reading','confirm','waiting'].includes(mode);
     const status=text=>{if(hint.textContent!==text) hint.textContent=text;};
     // Keep a single local frame only while the previous inference is busy.
     // Never queue worker messages or assign an invented capture time.
@@ -79,7 +80,7 @@ const TrainingPhoto = (() => {
       frame.classList.remove('photo-freeze');
     }
     function stop(){
-      generation++;reviewing=false;resumedAt=-Infinity;
+      generation++;reviewing=false;resumedAt=-Infinity;place=waiting=null;
       clearInterval(tick);clearTimeout(loop);clearTimeout(deadline);clearTimeout(expiry);
       worker?.terminate();worker=null;anchor=null;approval=null;
       clearPicture();cue=null;requesting=false;previousTime=-1;
@@ -87,11 +88,11 @@ const TrainingPhoto = (() => {
     }
     function buttons(){
       row.hidden=recording && mode==='idle';
-      primary.hidden=recording || ['reading','loading','counting'].includes(mode);
+      primary.hidden=recording || ['reading','loading','counting','waiting'].includes(mode);
       primary.disabled=mode==='confirm' && !chosen;
       primary.textContent=mode==='confirm'?'是我，锁定本人':mode==='tracking'?'重拍':'拍照锁定本人';
       other.hidden=mode==='idle' || recording;
-      other.textContent=mode==='tracking'?'解除':'取消';
+      other.textContent=mode==='tracking'?'解除':mode==='waiting'?'取消开拍':'取消';
       row.dataset.mode=mode;
       if(mode!=='tracking')delete row.dataset.matched;
     }
@@ -133,7 +134,10 @@ const TrainingPhoto = (() => {
       };
       tick=setInterval(step,100);step();
     }
-    function choose(options){
+    function choose(options,solo,key){
+      if(key && solo && options.length===1 && options[0].cue){
+        place={key,box:options[0].box,w:video.videoWidth,h:video.videoHeight,track:input.getVideoTracks()[0]};
+      }
       clearTimeout(expiry);
       mode='confirm';
       const entries=options.map(o=>({...o,style:fits(o.box)})).filter(o=>o.style);
@@ -163,6 +167,91 @@ const TrainingPhoto = (() => {
       // Never leave an abandoned reference photo on screen.
       expiry=setTimeout(()=>reset('确认已超时，照片已清除。'),45000);
     }
+    // This opt-in shutter never follows a walking person. Only an explicit tap
+    // and three fresh solo observations back in the selected lane can fire it.
+    function available(){
+      if(!timed || !place || !owner || recording || reviewing || !alive() ||
+         place.key!==position() || place.track!==input.getVideoTracks()[0] ||
+         place.w!==video.videoWidth || place.h!==video.videoHeight)return false;
+      if(mode==='confirm')return !!chosen;
+      return mode==='tracking' && retained?.cue===cue && !approval && repeatAllowed();
+    }
+    function timerButton(){
+      if(!timed)return;
+      timed.hidden=!available();
+      if(mode==='confirm'){
+        const action=timed.hidden?'是我，锁定本人':'只锁定，稍后拍';
+        if(primary.textContent!==action)primary.textContent=action;
+      }
+      if(timed.hidden)return;
+      timed.disabled=!confirmed();
+      const label=mode==='confirm'?'是我，5 秒后录':'延时 5 秒';
+      if(timed.textContent!==label)timed.textContent=label;
+    }
+    function validShot(shot){
+      const now=performance.now();
+      return shot===waiting && place && !recording && !reviewing && alive() && confirmed() &&
+        retained?.lock===shot.lock && retained.owner===owner && retained.cue===cue &&
+        place.key===position() && place.track===input.getVideoTracks()[0] &&
+        place.track.enabled!==false && !video.paused && video.readyState>=2 &&
+        video.videoWidth===place.w && video.videoHeight===place.h &&
+        video.currentTime>=shot.clock && now<shot.until && now-shot.tick<750;
+    }
+    function cancelShot(text){
+      if(!waiting)return;
+      clearInterval(tick);waiting=null;
+      // An interrupted countdown must not turn an old lane into a live match.
+      confirmAgain=true;anchor=null;followed=false;
+      track();status(text || '已取消延时开拍。');
+    }
+    function arm(){
+      if(!available() || !confirmed())return;
+      if(mode==='confirm')acceptPhoto();
+      clearTimeout(expiry);clearTimeout(loop);clearPicture();
+      anchor=null;approval=null;confirmAgain=true;followed=false;
+      verify.hidden=true;mode='waiting';buttons();
+      const now=performance.now(),label=document.createElement('b');
+      label.className='photo-clock';layer.replaceChildren(label);
+      const shot=waiting={lock:retained.lock,clock:video.currentTime,after:now+5000,
+        until:now+8500,tick:now,clean:0,stamp:0,box:null};
+      const update=()=>{
+        if(shot!==waiting)return;
+        if(!validShot(shot)){
+          cancelShot('未开拍，请核对机位和本人位置。');return;
+        }
+        shot.tick=performance.now();
+        const left=Math.ceil((shot.after-shot.tick)/1000);
+        label.textContent=left>0?String(left):'…';
+        status(left>0?'回到照片里的位置站稳，确认是你才开录。':'正在核对本人，还没开录。');
+      };
+      tick=setInterval(update,100);update();refresh();
+      if(!requesting)next(0);
+    }
+    function checkReturn(data,stamp,clock){
+      const shot=waiting,now=performance.now();
+      const crowded=data.count>1 || data.crowded;
+      if(!validShot(shot) || crowded){
+        cancelShot(crowded?'有其他人入画，已取消开拍。':'未开拍，请核对机位和本人位置。');return;
+      }
+      if(stamp<shot.after){next(100);return;}
+      const box=data.match;
+      if(!data.solo || data.count!==1 || data.retry || !box || !fits(box) ||
+         !continuous(place.box,box) || now-stamp>=370 || clock<=shot.clock ||
+         clock>video.currentTime || stamp<=shot.stamp){
+        shot.clean=0;next(100);return;
+      }
+      const consecutive=shot.clean && stamp-shot.stamp<=550 && continuous(shot.box,box);
+      shot.clean=consecutive?shot.clean+1:1;
+      const prior=shot.box;shot.box=box;shot.stamp=stamp;shot.clock=clock;
+      if(shot.clean<3){next(110);return;}
+      clearInterval(tick);layer.replaceChildren();
+      mode='tracking';buttons();previous=prior;confirmAgain=false;
+      highlight(box,1,null,stamp,clock,false);
+      startTimed(()=>validShot(shot) && performance.now()-stamp<370 && row.dataset.matched==='yes');
+      if(!recording){cancelShot('未开拍，请检查取景。');return;}
+      waiting=null;
+    }
+    if(timed)timed.onclick=arm;
     function recheck(){
       verify.hidden=recording || !!approval;
       status(recording?'录像继续，先练完这组。停录后再核对黄框。':
@@ -406,6 +495,7 @@ const TrainingPhoto = (() => {
       const token=generation;
       requesting=true;
       try{
+        const key=freeze && position?.();
         const frameData=buffered || capture();
         const {canvas:snapshot,stamp,clock}=frameData;
         previousTime=clock;pendingStamp=stamp;
@@ -424,7 +514,8 @@ const TrainingPhoto = (() => {
           clearTimeout(deadline);requesting=false;
           if(data.failed){fail();return;}
           if(!freeze && (reviewing || stamp<=resumedAt)){next(0);return;}
-          if(freeze) choose(data.options);
+          if(freeze) choose(data.options,data.solo,key);
+          else if(waiting)checkReturn(data,stamp,clock);
           else {
             const age=performance.now()-stamp;
             if(data.refresh && canRefresh && sameSet(coach) && age<160 &&
@@ -508,21 +599,24 @@ const TrainingPhoto = (() => {
       verify.hidden=true;
       status('正在重新确认位置…');
     };
-    primary.onclick=()=>{
-      if(!alive() || recording)return;
-      if(mode==='confirm' && chosen && !primary.disabled){
+    function acceptPhoto(){
         cue=chosen;
         // Only this specific lock may authorize skipping the person picker.
         // Unlock, retake and workout changes discard the set, including proof
         // already attached to a saved clip. Closing the preview keeps it.
         if(owner)retained={owner,cue,lock:Symbol(),verified:new WeakSet()};
-        track();
+    }
+    primary.onclick=()=>{
+      if(!alive() || recording)return;
+      if(mode==='confirm' && chosen && !primary.disabled){
+        acceptPhoto();track();
       }else if(mode==='idle' || mode==='tracking'){
         retained=null;prepare();
       }
     };
     other.onclick=()=>{
       if(recording)return;
+      if(waiting){cancelShot();return;}
       reset();
     };
     status(owner?'倒计时 5 秒，本次训练拍一次。仅本机比对，不存照片。':'5 秒倒计时。只在本机比对，关相机即清除。');
@@ -548,7 +642,8 @@ const TrainingPhoto = (() => {
         next(16);
       }
     }
-    session={input,owner,video,busy,beginRecording,review,close(){
+    session={input,owner,video,busy,beginRecording,review,timerButton,close(){
+      if(timed){timed.onclick=null;timed.hidden=true;}
       stop();row.hidden=true;primary.onclick=null;other.onclick=null;verify.onclick=null;status('');
     },record(value){
       if(recording===value)return;
@@ -566,6 +661,7 @@ const TrainingPhoto = (() => {
     if(!session && options.active && !options.recording && options.video.readyState>=2)mount(options);
     session?.record(options.recording);
     session?.review(!!options.reviewing);
+    session?.timerButton();
   }
   window.addEventListener('pagehide',release);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)close();});

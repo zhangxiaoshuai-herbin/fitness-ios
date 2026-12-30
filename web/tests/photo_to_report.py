@@ -7,7 +7,7 @@ from playwright.sync_api import sync_playwright, expect
 import os
 
 
-def start_locked(browser,origin,android_camera=None,*,rack=False):
+def start_locked(browser,origin,android_camera=None,*,rack=False,before_lock=False):
     options={"user_agent":"Mozilla/5.0 (Linux; Android 15) Chrome/124.0 Mobile"} if android_camera else {}
     page=browser.new_page(viewport={'width':402,'height':874}, is_mobile=True,**options)
     page.set_default_timeout(12000)
@@ -35,7 +35,10 @@ def start_locked(browser,origin,android_camera=None,*,rack=False):
           const ctx=c.getContext('2d',{alpha:false});
           const v=window.fixture=document.createElement('video');v.muted=true;v.playsInline=true;
           await new Promise((ok,no)=>{v.onloadeddata=ok;v.onerror=no;v.src='/samples/squat-observed.mp4';});
-          function draw(){ctx.drawImage(v,0,0,c.width,c.height);}
+          function draw(){
+            ctx.drawImage(v,0,0,c.width,c.height);
+            if(window.away)ctx.fillRect(285,0,175,406);
+          }
           setInterval(draw,1000/30);draw();
           navigator.mediaDevices.getUserMedia=async()=>c.captureStream(24);
           if(rack){
@@ -52,6 +55,8 @@ def start_locked(browser,origin,android_camera=None,*,rack=False):
     q('#camera-start').click()
     q('#photo-action').click()
     expect(q('#training-photo')).to_have_attribute('data-mode','confirm',timeout=40000)
+    if before_lock:
+        return page, errors
     q('#photo-action').click()
     expect(q('#training-photo')).to_have_attribute('data-matched','yes')
     return page, errors
