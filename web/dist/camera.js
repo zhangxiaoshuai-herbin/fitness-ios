@@ -117,10 +117,15 @@ const FitnessCamera = (() => {
     const viewport=el('camera-viewport');
     const detected=templates.find(t=>t.id===(verdict.equipment||verdict.suggestion));
     const guide=template===automatic ? (detected||automatic) : template;
-    if(viewport.dataset.guide!==guide.id){
+    const reverse=!!guide.otherSide && !!verdict.reverse;
+    const label=guide.otherSide && !verdict.equipment && !verdict.suggestion && !reverse
+      ? '两侧都可拍' : reverse?guide.otherSide:guide.view;
+    const angle=viewport.querySelector('.angle-tag');
+    if(angle.textContent!==label)angle.textContent=label;
+    if(viewport.dataset.guide!==guide.id || viewport.dataset.reverse!==String(reverse)){
+      viewport.dataset.reverse=String(reverse);
       viewport.dataset.guide=guide.id;
-      viewport.querySelector('.machine-outline').innerHTML=renderOutline(guide.id);
-      viewport.querySelector('.angle-tag').textContent=guide.view;
+      viewport.querySelector('.machine-outline').innerHTML=renderOutline(guide.id,reverse);
       el('guide-title').textContent=guide===automatic?'三脚架怎么摆？':guide===free?'怎么拍全身？':guide.name+'怎么拍？';
       el('guide-text').textContent=guide.instruction;
     }

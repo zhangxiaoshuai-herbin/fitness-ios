@@ -107,6 +107,7 @@ if [[ "$suite" == all || "$suite" == timer ]]; then
 fi
 if [[ "$suite" == all || "$suite" == rack ]]; then
   run_test automaticTripodGuide
+  run_test towerOnEitherSide
   run_test rackCalibration
 fi
 echo "Trial $before -> $after preserved full report $last; legacy still installed" | tee upgrade-results/verified.txt

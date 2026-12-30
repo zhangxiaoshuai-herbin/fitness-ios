@@ -205,7 +205,10 @@ window.FitnessAlignment = (() => {
     if(missing>=0)return {rail:missing};
     // Search covers many offsets. Use a distinguishing feature as well as
     // the common rails, so e.g. a squat rack cannot supply a pulldown seat.
-    if(discovering && guide.discoveryEdges?.some(edge=>!followsRail(frame,map,edge)))return {};
+    if(discovering && guide.discoveryEdges){
+      const edge=guide.discoveryEdges.findIndex(line=>!followsRail(frame,map,line));
+      if(edge>=0)return {rail:guide.rails.length+edge};
+    }
     const centers=[];
     let corners=0;
     for(const p of guide.anchors){
@@ -277,37 +280,42 @@ window.FitnessAlignment = (() => {
     return '';
   }
 
-  function recognize(frame,expected) {
+  function recognize(frame,expected,previous) {
     const matches=[];
+    const preferred=expected && previous?.id===expected.id ? previous : expected;
     let miss;
-    for(const guide of FitnessEquipment.templates){
-      const hit=inspect(frame,guide,project,!expected);
+    for(const guide of FitnessEquipment.views){
+      const hit=inspect(frame,guide,project,guide.id!==expected?.id || !!guide.otherSide);
       if(hit.guide)matches.push(hit);
-      else if(guide===expected)miss=hit;
+      else if(guide===preferred)miss=hit;
     }
-    if(matches.length>1)return result('ambiguous','画面里有多种器械轮廓，只对准正在使用的这台。');
+    const ambiguous=()=>result('ambiguous','画面里有多种器械轮廓，只对准正在使用的这台。');
+    if(matches.length>1)return ambiguous();
     if(matches.length){
       const hit=matches[0];
-      if(expected && expected!==hit.guide)
+      if(expected && expected.id!==hit.guide.id)
         return result('other','画面更像'+hit.guide.name+'，请对准'+expected.name+'。');
       return hit;
     }
-    if(expected){
-      const direction=search(frame,expected);
-      if(direction)return result('position',direction);
-      if(miss?.rail!=null){
-        return {...result('outline',expected.rails[miss.rail][0]+'没对上。移开遮挡，让实物贴着橙色虚线。'),rail:miss.rail};
-      }
-      return result('edges','让'+expected.name+'的边角都入镜，避开遮挡和逆光。');
-    }
     let suggestion=null;
-    for(const guide of FitnessEquipment.templates){
-      const direction=search(frame,guide,true);
+    for(const guide of FitnessEquipment.views){
+      if(expected && guide.id!==expected.id)continue;
+      const direction=search(frame,guide,!expected || !!guide.otherSide);
       if(!direction)continue;
-      if(suggestion)return result('ambiguous','画面里有多种器械轮廓，只对准正在使用的这台。');
-      suggestion={...result('position',guide.name+' · '+direction),suggestion:guide.id};
+      if(suggestion)return ambiguous();
+      const hint=expected?direction:guide.name+' · '+direction;
+      suggestion={...result('position',hint),reverse:!!guide.reverse};
+      if(!expected)suggestion.suggestion=guide.id;
     }
-    return suggestion || result('search','把整台器械放进画面，或选器械查看取景虚线。');
+    if(suggestion)return suggestion;
+    if(preferred){
+      const reverse=!!preferred.reverse;
+      if(miss?.rail!=null){
+        return {...result('outline',[...preferred.rails,...(preferred.discoveryEdges||[])][miss.rail][0]+'没对上。移开遮挡，让实物贴着橙色虚线。'),rail:miss.rail,reverse};
+      }
+      return {...result('edges','让'+preferred.name+'的边角都入镜，避开遮挡和逆光。'),reverse};
+    }
+    return result('search','把整台器械放进画面，或选器械查看取景虚线。');
   }
 
   // Seek a coherent light-to-dark (or dark-to-light) boundary, not merely
@@ -345,7 +353,7 @@ window.FitnessAlignment = (() => {
     let key, source, dimensions, reference, start, count, lastSample, lastAdvance, lastTime;
     let locked, invalidated, verdict;
     let freePoints, freeTrack, lastPresented;
-    let priorHint=null, carried=false, positionKey;
+    let priorHint=null, carried=false, positionKey, lastView;
 
     function clearHold() {
       positionKey=Symbol();
@@ -356,7 +364,7 @@ window.FitnessAlignment = (() => {
       start = 0;
     }
     function reset() {
-      repeat=false;matched=null;
+      repeat=false;matched=lastView=null;
       key = '';
       source = null;
       dimensions = '';
@@ -417,19 +425,22 @@ window.FitnessAlignment = (() => {
       let frame;
       try{ frame=readFrame(context,video); }
       catch{ reset(); return result('frame','暂时无法读取摄像画面。'); }
-      const hit=recognize(frame,expected);
+      const hit=recognize(frame,expected,lastView);
       if(!hit.guide){
         const stable=hit.suggestion && hit.suggestion===priorHint?.suggestion &&
-          hit.message===priorHint.message && now>priorHint.at && now-priorHint.at<=650;
+          hit.reverse===priorHint.reverse && hit.message===priorHint.message && now>priorHint.at && now-priorHint.at<=650;
         clearHold();locked=repeat=false;matched=null;
         if(hit.suggestion){
-          priorHint={suggestion:hit.suggestion,message:hit.message,at:now};
+          priorHint={suggestion:hit.suggestion,reverse:hit.reverse,message:hit.message,at:now};
           if(!stable)return verdict=result('search','正在确认器械位置…');
         }
         return verdict=hit;
       }
       priorHint=null;
       const {guide,centers}=hit;
+      // Only remember which side to highlight during an obstruction.
+      // Reuse still requires a fresh recognized view and the original pixels.
+      lastView=guide;
       if(reference && (matched!==guide || !centers.every(c=>stillMatches(reference,frame,c)))){
         clearHold();locked=repeat=false;
       }
@@ -442,7 +453,7 @@ window.FitnessAlignment = (() => {
       if(reused)carried=true;
       const status=locked ? result('ready',carried?'机位没变，已沿用上组取景。':guide.name+'已对齐，可以开拍。',1)
         :result('holding','已找到'+guide.name+'，保持手机不动。',progress);
-      return verdict={...status,equipment:guide.id,reused};
+      return verdict={...status,equipment:guide.id,reverse:!!guide.reverse,reused};
     }
     function freeFailure(code, message) {
       clearHold();

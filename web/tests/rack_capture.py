@@ -12,6 +12,50 @@ ROOT = Path(__file__).resolve().parents[2]
 ASSET = ROOT / 'android/app/src/androidTest/assets/rack-camera.js'
 
 
+def check_tower(browser, origin):
+    p = browser.new_page(viewport={'width':402,'height':874},is_mobile=True,
+                         device_scale_factor=1,has_touch=True)
+    p.set_default_timeout(10000)
+    p.goto(origin+"#camera")
+    q = p.locator
+    expect(q('#camera-equipment')).to_have_value('auto')
+    p.evaluate(ASSET.read_text(encoding='utf8'))
+    p.evaluate("window.towerSide='right'")
+    q('#camera-start').click()
+    view=q('#camera-viewport')
+    record=q('#camera-record')
+    expect(record).to_be_enabled(timeout=10000)
+    expect(view).to_have_attribute('data-guide','pulldown')
+    expect(view).to_have_attribute('data-reverse','true')
+    expect(q('.angle-tag')).to_contain_text('配重塔在右')
+    expect(q('.machine-outline svg > g')).to_have_attribute('transform','translate(400 0) scale(-1 1)')
+    expect(q('#camera-confirm,#point-layer,.ref-marker')).to_have_count(0)
+    expect(q('#camera-equipment')).to_have_value('auto')
+    if folder:=os.getenv('FITNESS_CAMERA_SCREENSHOTS'):
+        p.screenshot(path=str(Path(folder)/'opposite.png'))
+    record.click()
+    expect(q('#camera-stop')).to_be_visible()
+    p.wait_for_timeout(1300)
+    q('#camera-stop').click()
+    expect(record).to_be_enabled(timeout=9000)
+    expect(q('#camera-status')).to_contain_text('沿用')
+    expect(view).to_have_attribute('data-reverse','true')
+    p.evaluate("window.towerSide='left'")
+    expect(view).to_have_attribute('data-reverse','false')
+    expect(record).to_be_disabled()
+    expect(q('.angle-tag')).to_contain_text('配重塔在左')
+    expect(q('.machine-outline svg > g[transform]')).to_have_count(0)
+    expect(record).to_be_enabled(timeout=10000)
+    expect(q('#camera-status')).not_to_contain_text('沿用')
+    q('#camera-equipment').select_option('pulldown')
+    p.evaluate("window.towerSide='right'")
+    expect(view).to_have_attribute('data-reverse','true')
+    expect(record).to_be_enabled(timeout=10000)
+    expect(q('#camera-equipment')).to_have_value('pulldown')
+    p.close()
+    print('PASS tower on right, repeat, change sides, preset',flush=True)
+
+
 def check_auto(browser, origin):
     # Start outside a plan and leave the menu alone throughout detection.
     p = browser.new_page(viewport={'width':402,'height':874}, is_mobile=True,
@@ -136,6 +180,7 @@ if __name__ == '__main__':
         try:
             with sync_playwright() as pw:
                 b = pw.chromium.launch(executable_path=os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE"))
+                check_tower(b, f'http://127.0.0.1:{srv.server_port}/')
                 check_auto(b, f'http://127.0.0.1:{srv.server_port}/')
                 for w in [412, 320, 402]:
                     check(b, f'http://127.0.0.1:{srv.server_port}/', w)

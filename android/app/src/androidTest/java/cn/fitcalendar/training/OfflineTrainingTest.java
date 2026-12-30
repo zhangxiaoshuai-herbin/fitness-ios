@@ -779,6 +779,46 @@ public class OfflineTrainingTest {
         tap("#camera-start");
     }
 
+    @Test public void towerOnEitherSide() throws Exception {
+        openPage();
+        js("location.hash='camera'");
+        String auto="document.querySelector('#camera-equipment')?.value==='auto'";
+        waitFor(auto,12);
+        installRackCamera();
+        js("window.towerSide='right'");
+        tap("#camera-start");
+        String view="document.querySelector('#camera-viewport').dataset";
+        String machine=view+".guide==='pulldown'";
+        String right=machine+" && "+view+".reverse==='true'";
+        waitFor(right+" && !rackState()[9]",20);
+        assertEquals("true",js(auto+" && document.querySelector('.angle-tag').innerText.includes('配重塔在右')"
+            +" && !!document.querySelector('.machine-outline svg>g[transform]')"
+            +" && !document.querySelector('#camera-confirm,#point-layer,.ref-marker')"));
+        screenshot("towerRight");
+        tap("#camera-record");
+        waitFor("!document.querySelector('#camera-stop').hidden",10);
+        SystemClock.sleep(1500);
+        tap("#camera-stop");
+        waitFor("document.querySelector('#camera-saved').innerText.includes('已保存')",20);
+        waitFor(right+" && !rackState()[9] && rackState()[6].includes('沿用')",15);
+        // The old alignment cannot immediately unlock the opposite view.
+        js("""
+            window.sawNewHold=false;
+            window.sideObserver=new MutationObserver(()=>{
+              if(document.querySelector('#camera-viewport').dataset.reverse==='false' &&
+                 rackState()[9] && rackState()[6].includes('保持手机不动'))window.sawNewHold=true;
+            });
+            sideObserver.observe(document.querySelector('#camera-viewport'),{attributes:true});
+            window.towerSide='left';
+            """);
+        waitFor(machine+" && "+view+".reverse==='false' && !rackState()[9]",20);
+        assertEquals("true",js("sawNewHold && "+auto+" && !rackState()[6].includes('沿用')"
+            +" && !document.querySelector('.machine-outline svg>g[transform]')"
+            +" && document.querySelector('.angle-tag').innerText.includes('配重塔在左')"));
+        js("sideObserver.disconnect()");
+        tap("#camera-start");
+    }
+
     @Test public void rackCalibration() throws Exception {
         openPage();
         assertEquals("A previous test left an active workout","true",js("!FitnessWorkout.id()"));

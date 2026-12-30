@@ -8,8 +8,8 @@
 
   const templates = [
     {
-      id: 'rack', name: '深蹲架', view: '正面略偏右',
-      instruction: '让前侧两根立柱保持竖直，同时看见右后立柱。请对准固定架体，露出立柱和横梁。',
+      id: 'rack', name: '深蹲架', view: '正面略偏右', otherSide:'正面略偏左',
+      instruction: '从正面略偏左或偏右拍，让两根前立柱竖直，露出一根后立柱和横梁。虚线会自动换边。',
       discoveryEdges: [["右后立柱",303,43,303,225]],
       rails: [["左前立柱",92,64,92,243],["右前立柱",258,64,258,243],["前横梁",92,64,258,64]],
       anchors: [
@@ -38,8 +38,9 @@
       detail: ['M110 192H282 M110 199H282']
     },
     {
-      id: 'bench', name: '平板训练凳', view: '长边侧面略偏凳尾',
-      instruction: '镜头朝向凳子长边，略转到能看见凳尾短边。保持两个支脚和整块凳垫入框。',
+      id: 'bench', name: '平板训练凳', view: '长边侧面，短边在右', otherSide:'长边侧面，短边在左',
+      instruction: '从长边侧面拍，稍微转到能看见一条短边。露出两个支脚和整块凳垫，虚线会自动换边。',
+      discoveryEdges: [["左支脚",110,169,103,222],["右支脚底座",256,235,309,235]],
       rails: [["凳垫长边",77,158,301,158],["右支脚",271,169,287,225]],
       anchors: [
         point('凳垫左侧近角', 77, 158),
@@ -55,8 +56,8 @@
       detail: ['M118 205H266 M116 211H268']
     },
     {
-      id: 'pulldown', name: '高位下拉机', view: '侧面，配重塔在左',
-      instruction: '沿侧面拍摄，让配重塔在画面左边、座椅在右边。对准固定塔架和坐垫，避开会摆动的下拉杆。',
+      id: 'pulldown', name: '高位下拉机', view: '侧面，配重塔在左', otherSide:'侧面，配重塔在右',
+      instruction: '从侧面拍，配重塔在左或右都行。露出横梁和坐垫，虚线会自动换边。',
       discoveryEdges: [["坐垫",222,184,287,184],["配重塔内侧",136,66,136,245]],
       rails: [["配重塔外沿",86,54,86,245],["上横梁",86,54,275,54]],
       anchors: [
@@ -77,8 +78,8 @@
       ]
     },
     {
-      id: 'legpress', name: '斜轨腿举机', view: '正侧面，靠背在左',
-      instruction: '从侧面拍摄，让固定斜轨向画面右上方延伸。用固定底架和导轨端头对线，踏板的位置随行程变化。',
+      id: 'legpress', name: '斜轨腿举机', view: '正侧面，靠背在左', otherSide:'正侧面，靠背在右',
+      instruction: '从正侧面拍，靠背在左或右都行。露出固定底架和整条斜轨，虚线会自动换边。',
       rails: [["底架下沿",63,242,331,242],["固定斜轨",126,234,303,61]],
       anchors: [
         point('底架左端下角', 63, 242),
@@ -116,18 +117,33 @@
     outline:['M34 64V24H86','M314 24H366V64','M34 236V276H86','M314 276H366V236']
   };
 
-  function renderOutline(id) {
+  // Keep one exercise/equipment ID on either side of the gym. Transform
+  // geometry once, in display coordinates, so directions are never reversed.
+  const switchSide = text => text.replace(/[左右]/g, side => side==='左'?'右':'左');
+  const reflected = ([label,x,y,u,v]) => [switchSide(label),width-x,y,width-u,v];
+  const views = templates.flatMap(guide=>{
+    if(!guide.otherSide)return [guide];
+    return [guide,{
+      ...guide,reverse:true,view:guide.otherSide,
+      rails:guide.rails.map(reflected),
+      discoveryEdges:guide.discoveryEdges?.map(reflected),
+      anchors:guide.anchors.map(p=>({...p,label:switchSide(p.label),x:1-p.x}))
+    }];
+  });
+
+  function renderOutline(id,reverse=false) {
     const template = id === free.id ? free : templates.find(item => item.id === id);
     if (!template) return '';
     const paths = pieces => pieces.map(d => '<path d="' + d + '"/>').join('');
     return '<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" ' +
       'viewBox="0 0 400 300" preserveAspectRatio="none" width="100%" height="100%" ' +
       'style="display:block;pointer-events:none" fill="none" stroke-linecap="round" stroke-linejoin="round">' +
+      (reverse && template.otherSide?'<g transform="translate(400 0) scale(-1 1)">':'<g>')+
       '<g stroke="#10160b" stroke-width="4" stroke-dasharray="8 6">' + paths(template.outline) + '</g>' +
       '<g class="guide-line" stroke="#d1ff6a" stroke-width="2" stroke-dasharray="8 6">' + paths(template.outline) + '</g>' +
-      (template.rails||[]).map(([,x,y,u,v],i)=>'<path data-rail="'+i+'" d="M'+x+' '+y+'L'+u+' '+v+'" />').join('')+
-      '<g stroke="#e8f7d5" stroke-width="1.4" stroke-dasharray="3 5">' + paths(template.detail) + '</g></svg>';
+      [...(template.rails||[]),...(template.discoveryEdges||[])].map(([,x,y,u,v],i)=>'<path data-rail="'+i+'" d="M'+x+' '+y+'L'+u+' '+v+'" />').join('')+
+      '<g stroke="#e8f7d5" stroke-width="1.4" stroke-dasharray="3 5">' + paths(template.detail) + '</g></g></svg>';
   }
 
-  globalThis.FitnessEquipment = {templates, free, renderOutline};
+  globalThis.FitnessEquipment = {templates, views, free, renderOutline};
 })();

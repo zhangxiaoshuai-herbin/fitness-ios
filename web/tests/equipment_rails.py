@@ -21,10 +21,12 @@ SIMULATE = """scenes=>{
     const {id,anchors:a,rails}=guide;
     const c=document.createElement('canvas'),g=c.getContext('2d');
     c.width=c.videoWidth=960;c.height=c.videoHeight=540;c.readyState=4;
+    let reverse=false;
     function draw(kind,dx=0,dy=0,angle=0,scale=1){
       g.resetTransform();g.fillStyle='#292927';g.fillRect(0,0,960,540);
       g.translate(120,0);g.scale(1.8,1.8);
       g.translate(200+dx,150+dy);g.rotate(angle);g.scale(scale,scale);g.translate(-200,-150);
+      if(reverse){g.translate(400,0);g.scale(-1,1);}
       g.lineWidth=6;g.strokeStyle='#dbdcda';g.fillStyle='#dbdcda';
       if(kind!=='corners'){
         for(const path of scenes[id])g.stroke(new Path2D(path));
@@ -73,7 +75,7 @@ SIMULATE = """scenes=>{
       const [,x,y,u,v]=edge;
       g.translate(x,y);g.rotate(Math.atan2(v-y,u-x));
       // Remove the full padded seat, not just the upper seam.
-      const thickness=id==='pulldown'?18:7;
+      const thickness=id==='pulldown'||id==='bench'?18:7;
       g.fillStyle='#292927';g.fillRect(-2,-thickness,Math.hypot(u-x,v-y)+4,2*thickness);
       const missing=Array.from({length:9},()=>read(null));
       check(missing.every(v=>!v.ready),'missing distinguishing edge',missing);
@@ -128,6 +130,44 @@ SIMULATE = """scenes=>{
     check(hold().at(-1).ready,'recover after movement');
     gate.resume();now+=20000;c.srcObject={};
     check(!read().ready,'new source');
+    if(guide.otherSide){
+      reverse=true;
+      start();draw('aligned');const backward=hold();
+      check(backward.at(-1).ready && backward.every(v=>v.reverse && v.equipment===id),'other side',backward.at(-1));
+      for(let i=0;i<rails.length;i++){
+        draw(i);
+        for(let frame=0;frame<3;frame++){
+          const lost=read();
+          check(!lost.ready && lost.reverse && lost.rail===i,'other side obstruction',lost);
+        }
+        draw('aligned');check(hold().at(-1).ready,'recover with same guide');
+      }
+      for(const sign of [-1,1]){
+        start();draw('aligned',sign*29);
+        const hint=read();
+        check(!hint.ready && hint.reverse && hint.message.includes(sign>0?'向右':'向左'),'reverse direction',hint);
+        read(null);const autoHint=read(null);
+        check(autoHint.reverse && autoHint.suggestion===id && autoHint.message.includes(sign>0?'向右':'向左'),'reverse auto direction',autoHint);
+        start();draw('aligned',0,0,sign*.108);
+        const tilt=read();
+        check(!tilt.ready && tilt.reverse && tilt.message.includes(sign>0?'右侧偏低':'左侧偏低'),'reverse tilt',tilt);
+      }
+      start();draw('aligned');
+      const auto=Array.from({length:9},()=>read(null)).at(-1);
+      check(auto.ready && auto.reverse && auto.equipment===id,'auto opposite side',auto);
+      const position=gate.positionKey();
+      check(gate.resume(),'resume other side');
+      now+=30000;
+      const again=read(null);
+      check(again.ready && again.reused && again.reverse && position===gate.positionKey(),'keep reversed',again);
+      check(gate.resume(),'before flip');
+      reverse=false;draw('aligned');
+      const first=read(null);
+      check(!first.ready && !first.reverse && !first.reused && position!==gate.positionKey(),'new side invalidates immediately',first);
+      const recovered=Array.from({length:9},()=>read(null)).at(-1);
+      check(recovered.ready && !recovered.reverse && !recovered.reused,'opposite requires a stable hold',recovered);
+      cases.push([id+'-opposite',rails.length]);
+    }
     start();c.webkitDecodedFrameCount=1;draw('aligned');
     check(!hold().some(r=>r.ready),'frozen preview');
     cases.push([id,rails.length]);
@@ -135,11 +175,12 @@ SIMULATE = """scenes=>{
   return cases;
 }"""
 
-REAL = """async ([src,id])=>{
+REAL = """async ([src,id,reverse])=>{
  const v=document.createElement('video');
  await new Promise((ok,no)=>{v.onloadeddata=ok;v.onerror=no;v.src=src;});
  const c=document.createElement('canvas'),ctx=c.getContext('2d');
  c.width=c.videoWidth=v.videoWidth;c.height=c.videoHeight=v.videoHeight;c.readyState=4;
+ if(reverse)ctx.setTransform(-1,0,0,1,c.width,0);
  const guide=FitnessEquipment.templates.find(t=>t.id===id);
  const gate=FitnessAlignment.create();
  const replies=[];
@@ -159,7 +200,7 @@ def check(page, dist):
     for script in ["equipment", "alignment"]:
         page.add_script_tag(content=(dist / f"{script}.js").read_text(encoding="utf8"))
     cases = page.evaluate(SIMULATE, SCENES)
-    assert set(dict(cases)) == set(SCENES)
+    assert set(dict(cases)) == set(SCENES) | {f'{name}-opposite' for name in ('rack','bench','pulldown','legpress')}
     print("Tested aligned, blocked, reset, tilt and isolated marks", cases)
     for clip, template in [
         ("bench-front-view","bench"), ("bench-occluded","bench"),
@@ -169,9 +210,10 @@ def check(page, dist):
         movie = (ROOT / "Tests/Fixtures" / (clip + ".mp4")).read_bytes()
         url = "data:video/mp4;base64," + base64.b64encode(movie).decode()
         for requested in [template, None]:
-            results = page.evaluate(REAL, [url, requested])
-            print(clip, requested or 'auto', sorted(set(results)))
-            assert "ready" not in results and len(results) == 12, (clip, requested, results)
+            for reverse in [False,True]:
+                results = page.evaluate(REAL, [url, requested, reverse])
+                print(clip, requested or 'auto', reverse, sorted(set(results)))
+                assert "ready" not in results and len(results) == 12, (clip, requested, reverse, results)
 
 
 if __name__ == "__main__":

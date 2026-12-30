@@ -6,7 +6,8 @@ for(const file of ['equipment','alignment']){
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../dist/'+file+'.js'),'utf8'),env);
 }
 const {correction}=env.FitnessAlignment;
-for(const {id,anchors} of env.FitnessEquipment.templates){
+for(const guide of env.FitnessEquipment.views){
+  const {anchors}=guide,id=guide.id+(guide.reverse?' opposite side':'');
   test(id+' gives specific guidance only for coherent offsets',()=>{
     const shift=(x,y,s=1)=>anchors.map(p=>({x:.5+(p.x-.5)*s+x,y:.5+(p.y-.5)*s+y}));
     assert.equal(correction(anchors,anchors),'');

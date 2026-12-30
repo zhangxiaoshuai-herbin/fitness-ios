@@ -16,6 +16,28 @@
   function paint(){
     const wall=g.createLinearGradient(0,0,380,210);
     wall.addColorStop(0,'#454843');wall.addColorStop(.42,'#77796f');wall.addColorStop(1,'#393f3e');
+    if(window.towerSide){
+      // Draw the machine in the camera stream. The label stays readable on
+      // both sides so a flipped preview cannot masquerade as a flipped guide.
+      rect(0,0,400,300,wall);
+      rect(0,244,400,56,'#363838');
+      g.fillStyle='#e6e6da';g.font='bold 14px sans-serif';g.fillText('PULL  04',164,38);
+      g.save();
+      if(window.towerSide==='right'){g.translate(400,0);g.scale(-1,1);}
+      rect(86,54,189,10,'#151c1c');rect(86,54,189,2,'#fffeec');
+      rect(86,54,10,191,'#222927');rect(86,54,2,191,'#fffeec');
+      rect(136,66,10,179,'#222927');rect(136,66,2,179,'#fffeec');
+      rect(102,140,28,99,'#1b2122');
+      for(let i=146;i<237;i+=9)rect(102,i,28,1,'#787e76');
+      rect(76,245,204,6,'#0b1312');
+      rect(247,194,11,51,'#151919');
+      rect(222,184,65,10,'#171c1b');rect(222,184,65,2,'#f0f2ed');
+      rect(197,172,10,73,'#1a2223');rect(178,163,43,12,'#171c1b');
+      rect(261,64,2,40,'#1a2223');rect(242,104,40,4,'#1a2223');
+      g.restore();
+      rect(12+(frame++%24)*4,273,12,10,'#fdf7d7');
+      return;
+    }
     rect(0,0,400,300,wall);
     rect(0,217,400,83,'#2b302e');rect(0,213,400,5,'#151919');
     for(let y=225;y<=300;y+=18)rect(0,y,400,1,'#434843');
