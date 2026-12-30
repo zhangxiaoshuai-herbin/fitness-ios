@@ -430,7 +430,7 @@ extension ClipPoseReader {
         var anchor: CGPoint?, appearance: BenchAppearance?
         var seatedSeed: SeatedAppearance?, seatedPrevious: SeatedAppearance?
         var previousPose: StationPose?
-        var lastConfirmedTorso = seed.time
+        var lastEvidence = seed.time
         trace?("station crop in source pixels=\(crop.rect), dimensions=\(seed.image.width)x\(seed.image.height), reflected=\(model.reflected)")
         var requested = seed.time
         var frames = frameBatch()
@@ -512,7 +512,7 @@ extension ClipPoseReader {
                                 center = recovered
                                 break
                             } else if let at = candidate.identityOnlyCenter(
-                                fixed: fixedPose, previous: previousPose, seed: seedPose, gap: time - lastConfirmedTorso
+                                fixed: fixedPose, previous: previousPose, seed: seedPose, gap: time - lastEvidence
                             ) {
                                 torsoOnly = (candidate, at)
                                 leftVerified = leftVerified || candidate.corroboratesLeg(of: fixedPose, left: true)
@@ -531,7 +531,7 @@ extension ClipPoseReader {
                 guard let torso = center else {
                     if let trace {
                         let core = [5,6,11,12].map { String(describing: pose.joints[$0]) }
-                        trace("station insufficient torso t=\(time), joints=\(core), gap=\(time-lastConfirmedTorso), previous=\([5,6,11,12].compactMap { previousPose?.joints[$0] }), seed=\([5,6,11,12].map { seedPose.joints[$0] })")
+                        trace("station insufficient torso t=\(time), joints=\(core), gap=\(time-lastEvidence), previous=\([5,6,11,12].compactMap { previousPose?.joints[$0] }), seed=\([5,6,11,12].map { seedPose.joints[$0] })")
                     }
                     return .personMissing
                 }
@@ -587,10 +587,11 @@ extension ClipPoseReader {
                 if overOwner.count > 1 { return .uncertainMatch }
                 if usesBench, let box = overOwner.first, box.maxY > owner.y + crop.rect.height/CGFloat(input.height)*0.45,
                    box.height > crop.rect.height/CGFloat(input.height)*0.8 { return .uncertainMatch }
-                if !identityOnly {
-                    previousPose = pose
-                    lastConfirmedTorso = time
-                }
+                // Keep the last clear torso as the anchor. A real knee
+                // measurement verified in two views ends a gap only after
+                // clothing, seat and full-image bystander checks all pass.
+                if !identityOnly { previousPose = pose }
+                if !identityOnly || left != nil || right != nil { lastEvidence = time }
                 movement.add(left: left, right: right, at: time, requestedTime: frameRequest)
                 samples += 1
                 end = time
