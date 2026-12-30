@@ -118,6 +118,15 @@ final class RecordedMotionTests: XCTestCase {
         XCTAssertNil(recover(pose(hipShift: 17), from: fixed))
         XCTAssertNil(recover(pose(hip: 0.21), from: fixed))
         XCTAssertNil(recover(pose(ankle: 0.32), from: fixed))
+        let hidden = pose(hip: 0.31, ankle: 0.29)
+        func identity(_ p: StationPose, gap: Double) -> CGPoint? {
+            p.identityOnlyCenter(fixed: fixed, previous: previous, seed: previous, gap: gap)
+        }
+        XCTAssertNotNil(identity(hidden, gap: 0.125))
+        XCTAssertNil(identity(hidden, gap: 0.375))
+        XCTAssertNil(identity(pose(shoulderShift: 14), gap: 0.125))
+        XCTAssertNil(identity(pose(hipShift: 14), gap: 0.125))
+        XCTAssertNil(identity(pose(hip: 0.16), gap: 0.125))
     }
 
     func testPreviewSearchHasNoAuthorityToPickAPersonOrCrossTheSelectedEnd() async throws {

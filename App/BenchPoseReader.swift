@@ -67,15 +67,9 @@ struct StationCrop {
     var unrotated: Self { StationCrop(rect: rect, rotation: 0) }
     var intermediateTilts: [Self] {
         guard abs(rotation) >= 0.1 else { return [] }
-        // A full thigh can obscure the hip. At a fixed center, sample
-        // tighter views only inside the selected region.
         let tilt = min(abs(rotation) * 0.65, 26 * CGFloat.pi / 180)
         let signed = rotation < 0 ? -tilt : tilt
-        let views: [(CGFloat, CGFloat)] = [(1, 0), (1, 0.05), (1, 0.025), (0.85, 0.05), (1.15, 0.025), (1, 0.075)]
-        return views.map { fraction, inset in
-            let inner = rect.insetBy(dx: inset * rect.width, dy: inset * rect.height)
-            return StationCrop(rect: inner, rotation: signed * fraction)
-        }
+        return [1.0, 1.15].map { StationCrop(rect: rect, rotation: signed * CGFloat($0)) }
     }
 
     func expandedForClippedJoints() -> Self {
@@ -105,12 +99,6 @@ struct StationCrop {
     func originalPoint(_ point: CGPoint) -> CGPoint {
         let dx = point.x-96, dy = point.y-128
         return CGPoint(x: 96 + cos(rotation)*dx - sin(rotation)*dy, y: 128 + sin(rotation)*dx + cos(rotation)*dy)
-    }
-
-    func mapped(_ point: CGPoint, toFixedCrop fixed: Self) -> CGPoint {
-        let original = originalPoint(point)
-        let scale = rect.width / fixed.rect.width
-        return CGPoint(x: 96 + (original.x - 96) * scale, y: 128 + (original.y - 128) * scale)
     }
 
     func normalized(_ point: CGPoint, image: CGImage) -> CGPoint {
@@ -172,6 +160,22 @@ struct StationPose {
     func recoveredLegPressCenter(fixed: Self, previous: Self, seed: Self) -> CGPoint? {
         guard fixed.shouldersMatch(previous), shouldersMatch(fixed), shouldersMatch(previous),
               sameTorso(as: previous), sameTorso(as: fixed), strongestLeg >= 0.35 else { return nil }
+        return torso(lockedTo: seed, previous: previous, legPress: true)
+    }
+
+    // A short knee dropout is not a lost identity if this frame still
+    // agrees on both shoulders and the pelvis. This path contributes NO
+    // angle to the counter. Appearance and bystander checks still run.
+    func identityOnlyCenter(fixed: Self, previous: Self, seed: Self, gap: Double) -> CGPoint? {
+        guard gap > 0, gap <= 0.25, fixed.shouldersMatch(previous),
+              shouldersMatch(previous), shouldersMatch(fixed), shouldersMatch(seed),
+              sameTorso(as: previous), sameTorso(as: fixed),
+              [11, 12].allSatisfy({ i in
+                  let hip = joints[i], prior = previous.joints[i], other = fixed.joints[i]
+                  return min(hip.score, prior.score, other.score) >= 0.2 &&
+                      hypot(hip.point.x - prior.point.x, hip.point.y - prior.point.y) <= 12 &&
+                      hypot(hip.point.x - other.point.x, hip.point.y - other.point.y) <= 12
+              }) else { return nil }
         return torso(lockedTo: seed, previous: previous, legPress: true)
     }
 
@@ -402,6 +406,7 @@ extension ClipPoseReader {
         var anchor: CGPoint?, appearance: BenchAppearance?
         var seatedSeed: SeatedAppearance?, seatedPrevious: SeatedAppearance?
         var previousPose: StationPose?
+        var lastConfirmedTorso = seed.time
         trace?("station crop in source pixels=\(crop.rect), dimensions=\(seed.image.width)x\(seed.image.height), reflected=\(model.reflected)")
         var requested = seed.time
         var frames = frameBatch()
@@ -446,13 +451,14 @@ extension ClipPoseReader {
             let issue: TrackingStop? = try autoreleasepool {
                 var pose = fixedPose
                 var limbPose = pose
+                var identityOnly = false
                 var center = pose.torso(lockedTo: samples == 0 ? nil : seedPose, previous: previousPose, legPress: usesLegPress)
                 if usesLegPress && time != seed.time && (pose.strongestLeg < 0.45 || center == nil) {
                     func measured(in view: StationCrop) throws -> StationPose {
                         try Task.checkCancellation()
                         let alternate = try model.pose(view.pixels(input))
                         return StationPose(joints: alternate.joints.map {
-                            StationJoint(point: view.mapped($0.point, toFixedCrop: crop), score: $0.score)
+                            StationJoint(point: view.originalPoint($0.point), score: $0.score)
                         })
                     }
                     let mapped = try measured(in: oriented)
@@ -469,6 +475,7 @@ extension ClipPoseReader {
                     // Only retry this same crop while both shoulders still
                     // match the last accepted frame. Never reuse an old knee.
                     if center == nil, let previousPose, fixedPose.shouldersMatch(previousPose) {
+                        var torsoOnly: (StationPose, CGPoint)?
                         for intermediate in oriented.intermediateTilts {
                             let candidate = try measured(in: intermediate)
                             if let recovered = candidate.recoveredLegPressCenter(
@@ -478,10 +485,18 @@ extension ClipPoseReader {
                                 limbPose = candidate
                                 center = recovered
                                 break
+                            } else if let at = candidate.identityOnlyCenter(
+                                fixed: fixedPose, previous: previousPose, seed: seedPose, gap: time - lastConfirmedTorso
+                            ) {
+                                torsoOnly = (candidate, at)
                             } else if let trace {
                                 let core = [5,6,11,12].map { String(describing: candidate.joints[$0]) }
                                 trace("station alternate rejected t=\(time) leg=\(candidate.strongestLeg) core=\(core) prior=\(candidate.shouldersMatch(previousPose))")
                             }
+                        }
+                        if center == nil, let torsoOnly {
+                            (pose, center) = torsoOnly
+                            identityOnly = true
                         }
                     }
                 }
@@ -496,8 +511,8 @@ extension ClipPoseReader {
                     let location = crop.normalized(point, image: input)
                     return CGPoint(x: location.x, y: 1 - location.y)
                 }
-                let left = limbPose.angle(left: true, leg: usesLegPress, inFrame: inFrame)
-                let right = limbPose.angle(left: false, leg: usesLegPress, inFrame: inFrame)
+                let left = identityOnly ? nil : limbPose.angle(left: true, leg: usesLegPress, inFrame: inFrame)
+                let right = identityOnly ? nil : limbPose.angle(left: false, leg: usesLegPress, inFrame: inFrame)
                 if let trace {
                     trace("station frame t=\(time) torso=\(torso), left=\(String(describing: left)), right=\(String(describing: right))")
                 }
@@ -544,7 +559,10 @@ extension ClipPoseReader {
                 if overOwner.count > 1 { return .uncertainMatch }
                 if usesBench, let box = overOwner.first, box.maxY > owner.y + crop.rect.height/CGFloat(input.height)*0.45,
                    box.height > crop.rect.height/CGFloat(input.height)*0.8 { return .uncertainMatch }
-                previousPose = pose
+                if !identityOnly {
+                    previousPose = pose
+                    lastConfirmedTorso = time
+                }
                 movement.add(left: left, right: right, at: time, requestedTime: frameRequest)
                 samples += 1
                 end = time
