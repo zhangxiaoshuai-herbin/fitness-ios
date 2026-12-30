@@ -587,11 +587,14 @@ extension ClipPoseReader {
                 if overOwner.count > 1 { return .uncertainMatch }
                 if usesBench, let box = overOwner.first, box.maxY > owner.y + crop.rect.height/CGFloat(input.height)*0.45,
                    box.height > crop.rect.height/CGFloat(input.height)*0.8 { return .uncertainMatch }
-                // Keep the last clear torso as the anchor. A real knee
-                // measurement verified in two views ends a gap only after
-                // clothing, seat and full-image bystander checks all pass.
-                if !identityOnly { previousPose = pose }
-                if !identityOnly || left != nil || right != nil { lastEvidence = time }
+                // The seat, shirt and initial torso stay anchored to the
+                // original selection. Advance the short-term comparison to
+                // the actual frame of the last corroborated measurement.
+                // A torso-only frame must not renew either reference.
+                if !identityOnly || left != nil || right != nil {
+                    previousPose = identityOnly ? fixedPose : pose
+                    lastEvidence = time
+                }
                 movement.add(left: left, right: right, at: time, requestedTime: frameRequest)
                 samples += 1
                 end = time
