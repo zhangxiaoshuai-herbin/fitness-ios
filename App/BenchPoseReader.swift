@@ -163,6 +163,14 @@ struct StationPose {
         return torso(lockedTo: seed, previous: previous, legPress: true)
     }
 
+    // Compare the fixed view to the fixed seed. A rotated shoulder
+    // estimate may drift when the near shoulder hides the far one.
+    private func shoulderCenterDistance(to other: Self) -> CGFloat {
+        let a = joints[5].point, b = joints[6].point
+        let c = other.joints[5].point, d = other.joints[6].point
+        return hypot(a.x + b.x - c.x - d.x, a.y + b.y - c.y - d.y) / 2
+    }
+
     // A short knee dropout is not a lost identity if this frame still
     // agrees on both shoulders and the pelvis. This path contributes NO
     // angle to the counter. Appearance and bystander checks still run.
@@ -170,14 +178,11 @@ struct StationPose {
         guard gap > 0, gap <= 0.25, fixed.shouldersMatch(previous),
               shouldersMatch(previous), shouldersMatch(fixed),
               sameTorso(as: previous), sameTorso(as: fixed),
-              [5, 6].allSatisfy({ i in
-                  let current = joints[i].point, initial = seed.joints[i].point
-                  return hypot(current.x - initial.x, current.y - initial.y) <= 22
-              }),
+              fixed.shoulderCenterDistance(to: seed) <= 22,
               [11, 12].allSatisfy({ i in
                   let hip = joints[i], prior = previous.joints[i], other = fixed.joints[i]
                   return min(hip.score, prior.score, other.score) >= 0.2 &&
-                      hypot(hip.point.x - prior.point.x, hip.point.y - prior.point.y) <= 12 &&
+                      hypot(other.point.x - prior.point.x, other.point.y - prior.point.y) <= 12 &&
                       hypot(hip.point.x - other.point.x, hip.point.y - other.point.y) <= 12
               }) else { return nil }
         return torso(lockedTo: seed, previous: previous, legPress: true)
