@@ -106,6 +106,9 @@ struct TrainingPhotoCamera: View {
     init(tripod: PhoneCamera? = nil, accept: @escaping (TrainingAppearance) -> Bool) {
         _camera = StateObject(wrappedValue: tripod ?? PhoneCamera())
         onTripod = tripod != nil
+        // Start with a single request, before either presentation task runs.
+        // A replaced task must never consume or clear the next shot's token.
+        _request = State(initialValue: tripod == nil ? nil : UUID())
         self.accept = accept
     }
 
@@ -148,7 +151,9 @@ struct TrainingPhotoCamera: View {
         }
         .presentationDetents(onTripod && still == nil && issue == nil ? [.height(260)] : [.large])
         .task(id: retry) { await openCamera() }
-        .task(id: request) { if let request { await snapshot(request) } }
+        .task(id: request) { [request] in
+            if let request { await snapshot(request) }
+        }
         .task(id: confirming) { if confirming { await confirm() } }
         .onChange(of: phase) { _, next in
             if next == .active {
@@ -193,7 +198,12 @@ struct TrainingPhotoCamera: View {
     @ViewBuilder private var controls: some View {
         if still != nil {
             HStack(spacing: 18) {
-                Button("重拍") { clear(); issue = nil; retry = UUID() }
+                Button("重拍") {
+                    clear()
+                    issue = nil
+                    if onTripod { request = UUID() }
+                    else { retry = UUID() }
+                }
                     .frame(minWidth: 54, minHeight: 44).disabled(confirming)
                     .accessibilityIdentifier("photo.again")
                 Button(confirming ? "正在确认…" : "是我，锁定本人") { confirming = true }
@@ -224,17 +234,12 @@ struct TrainingPhotoCamera: View {
     }
 
     private func openCamera() async {
-        guard phase == .active, still == nil else { return }
-        if onTripod {
-            guard usingSample || camera.state == .ready else { dismiss(); return }
-            request = UUID()
-        } else if !usingSample {
-            await camera.open()
-        }
+        guard !onTripod, !usingSample, phase == .active, still == nil else { return }
+        await camera.open()
     }
 
     private func snapshot(_ token: UUID) async {
-        guard phase == .active, request == token else { return }
+        guard !Task.isCancelled, phase == .active, request == token else { return }
         defer { if request == token { request = nil; remaining = 0 } }
         do {
             #if DEBUG && targetEnvironment(simulator)

@@ -1253,6 +1253,13 @@ final class TrainingFlowTests: XCTestCase {
         waitForVisibleAction(lock)
         attachPreview("取景页拍照锁定", in: app)
         lock.tap()
+        guard confirm.waitForExistence(timeout: 35) else {
+            attachPreview("取景页拍照启动失败", in: app)
+            let issue = app.staticTexts["photo.issue"]
+            XCTFail(issue.exists ? issue.label : (app.buttons["photo.take"].exists ?
+                "取景页点击锁定后仍然要求再拍照" : "取景页拍照未进入确认"))
+            return
+        }
         waitForVisibleAction(confirm)
         waitForVisibleAction(cancel)
         cancel.tap()
