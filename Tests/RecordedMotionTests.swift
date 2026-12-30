@@ -614,11 +614,9 @@ final class RecordedMotionTests: XCTestCase {
             let tap = ClipAnalysisSelection(requestedTime: requested, frameTime: seed.time, torso: targetTorso)
             let index = try XCTUnwrap(tap.selectedPerson(at: candidate.time, in: candidate.association))
             let canStart = await preview.canStart(candidate, index: index)
-            let joints = candidate.people[index].joints.compactMap { key, value -> String? in
-                let label = String(describing: key).lowercased()
-                guard ["hip", "shoulder", "knee", "ankle"].contains(where: { label.contains($0) }) else { return nil }
-                return "\(label)=\(value.location),\(value.confidence)"
-            }
+            let joints = candidate.people[index].joints.map { key, value in
+                "\(key)=\(value.location),\(value.confidence)"
+            }.sorted()
             print("FITNESS_LEG_SELECTION \(name) enabled=\(canStart) people=\(candidate.people.count) \(joints)")
             if !canStart && allowExplicitReview {
                 do {

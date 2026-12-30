@@ -251,6 +251,21 @@ struct ClipPoseReader {
                             }
                         }
                     }
+                    // Rotation can hide a knee or ankle against the seat. Retry
+                    // around the observed tilt only for a single unresolved
+                    // reflected torso. Never combine joints across observations.
+                    if reflected, people.count == 1, let person = people.first,
+                       !hasLegPressSetup(person, image: image) {
+                        for degrees: CGFloat in [-40, -50, -35, -55] {
+                            try Task.checkCancellation()
+                            guard let view = PoseInput(image, rotating: degrees * .pi / 180, reflected: true) else { continue }
+                            let observed = try Self.detectPeople(in: view)
+                            guard observed.count == 1, let pose = observed.first,
+                                  sameTorso(person, pose), hasLegPressSetup(pose, image: image) else { continue }
+                            people[0] = pose
+                            break
+                        }
+                    }
                 }
             }
             return PoseFrame(image: image, people: people.sorted { $0.torso.center.x < $1.torso.center.x }, time: time)
