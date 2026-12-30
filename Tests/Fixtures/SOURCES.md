@@ -35,6 +35,8 @@ Android 专用测试样本 squat-held.webm、squat-sparse.webm、squat-regular.w
 
 Android 测试目录中的 squat-thigh.webm 来自上文公有领域的 squat-observed.mp4。用桌面浏览器驱动安卓测试摄像头，开录约 1.69 秒后播放原片前 6.72 秒，再保留末帧 1 秒。原始 VP8 静音录制未剪辑。两次回位约在 4.94、7.94 秒。3.796 秒处识别器在大腿上重复检测到横向躯干。回归测试使用模拟的开录选人位置，在 46、85、111 毫秒处开始分析，不代表现场锁定表现。
 
+Android 测试目录中的 squat-turn.webm 来自 [v135 训练中回看测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52764495596)第一轮。安卓模拟器只使用上文公有领域的 squat-observed.mp4 驱动虚拟摄像头。原始 VP8 录像无声、未剪辑。三次回位约在 5.61、8.74、11.74 秒。原测试在 4.61 秒暂停核对本人。回放用模拟的 115 毫秒开录位置，检查同一份编码在不同解码器上的计次与中断处理。
+
 ## 模拟器连拍使用的关节点
 
 `squat-vision.json` 由[样片关节点任务](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52581636155)在 macOS 26 Intel 上运行 [Vision 导出程序](../../scripts/export_squat_observations.swift)生成。输入为上表的 `squat-observed.mp4`。保留全部 239 帧的显示时间、框内所有人的关节点位置与置信度、模型版本及原片摘要。按帧换行，数值保持不变。没有预选人物、标记次数或写入动作结论。

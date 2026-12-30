@@ -1,6 +1,11 @@
 name: 安卓内测版覆盖安装
 on:
   workflow_dispatch:
+    inputs:
+      turn_only:
+        description: 只复测深蹲回放和旁人穿过，发布前仍需运行全套
+        type: boolean
+        default: false
   push:
     branches: [ci/android-trial-v94, ci/android-focus-v100, ci/android-lock-v101]
     paths: ['android/**', '.github/workflows/trial-upgrade.yml']
@@ -74,7 +79,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [replay, pulldown, bench, capture, review, rack, weight, timer]
+        suite: ${{ fromJSON(inputs.turn_only && '["turn"]' || '["replay","pulldown","bench","capture","review","rack","weight","timer","turn"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 16
     steps:

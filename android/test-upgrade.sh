@@ -3,7 +3,7 @@
 set -euo pipefail
 suite="${1:-all}"
 case "$suite" in
-  all|replay|pulldown|bench|capture|review|rack|weight|timer) ;;
+  all|turn|replay|pulldown|bench|capture|review|rack|weight|timer) ;;
   *) echo "Unknown trial suite" >&2; exit 2 ;;
 esac
 [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
@@ -86,6 +86,10 @@ if [[ "$suite" == all || "$suite" == replay ]]; then
   run_test movedDuringPhotoConfirm
   run_test displacedOpeningReplay
   run_test preparedFrameReplay
+fi
+if [[ "$suite" == all || "$suite" == turn ]]; then
+  run_test turnReplay
+  run_test crossing
 fi
 if [[ "$suite" == all || "$suite" == capture ]]; then
   run_test recordedReport

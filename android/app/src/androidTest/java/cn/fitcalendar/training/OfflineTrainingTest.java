@@ -88,6 +88,7 @@ public class OfflineTrainingTest {
             case "squat-terminal": case "squat-held": return 120;
             case "squat-sparse": return 115;
             case "squat-thigh": return 85;
+            case "squat-turn": return 115;
             case "squat-regular": return 107;
             default: return 0;
         }
@@ -136,12 +137,12 @@ public class OfflineTrainingTest {
         js("FitnessWorkout.start('自由训练','" + movement + "')");
         waitFor("document.querySelector('#workout-camera')", 12);
         loadMovie(file);
-        boolean timing="held".equals(tag) || "sparse".equals(tag) || "regular".equals(tag);
+        boolean timing="turn".equals(tag) || "held".equals(tag) || "sparse".equals(tag) || "regular".equals(tag);
         if(timing){
             js("window.repeated=0;window.samples=0;window.rechecks=0;window.stopInfo=[];window.originalWorker=window.Worker;"
                 +"window.Worker=class extends originalWorker{constructor(path,...args){super(path,...args);"
                 +"if(String(path).includes('review-worker'))this.addEventListener('message',({data})=>{"
-                +"if(data.held)repeated++;if(data.ok)samples++;if(data.verifiedResume)rechecks++;if(data.stop || data.reason)stopInfo.push([data.reason,data.detected])})}}");
+                +"if(data.held)repeated++;if(data.ok)samples++;if(data.verifiedResume)rechecks++;if(data.stop || data.reason || data.retry)stopInfo.push([samples,data.reason,data.detected])})}}");
         }
         if ("terminal".equals(tag) || "oneTop".equals(tag)) {
             js("window.tailTrace=[];const originalReader=window.trainingSequence;"
@@ -233,7 +234,7 @@ public class OfflineTrainingTest {
                 if(timing){
                     android.util.Log.i("TestRunner",tag+" samples and holds "+js("[samples,repeated,rechecks,stopInfo]"));
                     assertTrue(Integer.parseInt(js("samples"))>50);
-                    if(!"regular".equals(tag))assertTrue(Integer.parseInt(js("repeated"))>0);
+                    if(!"regular".equals(tag) && !"turn".equals(tag))assertTrue(Integer.parseInt(js("repeated"))>0);
                 }
                 String expected=switch (tag) {
                     case "held" -> "[5,7.87]";
@@ -245,6 +246,7 @@ public class OfflineTrainingTest {
                     case "oneTop" -> "[5.48]";
                     case "terminal" -> "[4.74,7.87]";
                     case "thigh" -> "[4.94,7.94]";
+                    case "turn" -> "[5.61,8.74,11.74]";
                     default -> "[4.7,7.7,10.7]";
                 };
                 assertEquals("Expected full replay and correct return times for "+tag,"true",
@@ -1075,6 +1077,10 @@ public class OfflineTrainingTest {
     @Test public void crossing() throws Exception {
         openPage();
         extraReview("squat-crossing","杠铃背蹲","crossing");
+    }
+    @Test public void turnReplay() throws Exception {
+        openPage();
+        extraReview("squat-turn","徒手深蹲","turn");
     }
     @Test public void thighReplay() throws Exception {
         openPage();
