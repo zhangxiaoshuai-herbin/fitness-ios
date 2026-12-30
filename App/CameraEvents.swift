@@ -112,3 +112,74 @@ struct CameraSampleWindow {
         return now >= sampledAt && now - sampledAt < 1
     }
 }
+
+/// One explicit tap authorizes at most one take in this exact live preview.
+/// Boxes use normalized camera coordinates and exist only in the capture view.
+struct TripodShutter {
+    struct Scope: Equatable {
+        let workout: UUID
+        let photo: UUID
+        let framing: UUID
+        let movement: String
+    }
+
+    enum Observation { case empty, ambiguous, wearer(CGRect) }
+    enum Decision: Equatable { case wait, cancel, start }
+
+    let id = UUID()
+    let scope: Scope
+    let anchor: CGRect
+    let tapped: TimeInterval
+    private var last: (box: CGRect, time: TimeInterval)?
+    private var count = 0
+    private var consumed = false
+
+    init(scope: Scope, anchor: CGRect, tapped: TimeInterval) {
+        self.scope = scope
+        self.anchor = anchor
+        self.tapped = tapped
+    }
+
+    func active(_ current: Scope?, now: TimeInterval) -> Bool {
+        !consumed && current == scope && now >= tapped && now - tapped < 8.5
+    }
+
+    private func close(_ a: CGRect, _ b: CGRect) -> Bool {
+        let bounds = CGRect(x: 0, y: 0, width: 1, height: 1)
+        guard !a.isEmpty, !b.isEmpty, bounds.contains(a), bounds.contains(b) else { return false }
+        return abs(a.midX - b.midX) <= min(0.055, min(a.width, b.width) * 0.42)
+            && abs(a.midY - b.midY) <= min(0.09, min(a.height, b.height) * 0.42)
+            && min(a.width, b.width) >= max(a.width, b.width) * 0.60
+            && min(a.height, b.height) >= max(a.height, b.height) * 0.72
+    }
+
+    mutating func observe(_ result: Observation, current: Scope?,
+                          requested: TimeInterval, now: TimeInterval) -> Decision {
+        guard active(current, now: now), requested >= tapped, requested <= now else {
+            consumed = true
+            return .cancel
+        }
+        if case .ambiguous = result {
+            consumed = true
+            return .cancel
+        }
+        // A walk back to the machine may leave the camera empty. Do not let
+        // an in-flight image from the countdown count toward a start.
+        guard requested - tapped >= 5, now - requested < 0.55,
+              case let .wearer(box) = result, close(anchor, box) else {
+            last = nil
+            count = 0
+            return .wait
+        }
+        if let last, requested - last.time >= 0.08, requested - last.time < 0.75,
+           close(last.box, box) {
+            count += 1
+        } else {
+            count = 1
+        }
+        last = (box, requested)
+        guard count == 3 else { return .wait }
+        consumed = true
+        return .start
+    }
+}
