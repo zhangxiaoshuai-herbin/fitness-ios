@@ -150,16 +150,23 @@ struct StationPose {
 
     /// If the thighs hide both hips in the original view, a second angle may
     /// only recover the same lifter. Do not carry over the previous leg angle.
-    func shouldersMatch(_ other: Self) -> Bool {
+    func shouldersMatch(_ other: Self, limit: CGFloat = 12) -> Bool {
         [5, 6].allSatisfy { i in
             let a = joints[i], b = other.joints[i]
-            return min(a.score, b.score) >= 0.35 && hypot(a.point.x-b.point.x, a.point.y-b.point.y) <= 12
+            return min(a.score, b.score) >= 0.35 && hypot(a.point.x-b.point.x, a.point.y-b.point.y) <= limit
         }
     }
 
     func recoveredLegPressCenter(fixed: Self, previous: Self, seed: Self) -> CGPoint? {
-        guard fixed.shouldersMatch(previous), shouldersMatch(fixed), shouldersMatch(previous),
+        guard fixed.shouldersMatch(previous), shouldersMatch(fixed),
               sameTorso(as: previous), sameTorso(as: fixed), strongestLeg >= 0.35 else { return nil }
+        if !shouldersMatch(previous) {
+            // A far shoulder may shift once between frames and again in
+            // the rotated estimate. Require both shifts to be small, the
+            // shoulder midpoint to stay put, and a clear current limb.
+            guard fixed.shouldersMatch(previous, limit: 8), shouldersMatch(fixed, limit: 8),
+                  shoulderCenterDistance(to: previous) <= 8, strongestLeg >= 0.40 else { return nil }
+        }
         return torso(lockedTo: seed, previous: previous, legPress: true)
     }
 

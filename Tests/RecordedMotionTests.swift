@@ -118,6 +118,16 @@ final class RecordedMotionTests: XCTestCase {
         XCTAssertNil(recover(previous, from: pose(shoulder: 0.34, hip: 0.21)))
         XCTAssertNil(recover(previous, from: pose(hip: 0.19)))
         XCTAssertNil(recover(pose(shoulderShift: 15), from: fixed))
+        func farShoulder(_ shift: CGFloat, ankle: Double = 0.45) -> StationPose {
+            var joints = pose(ankle: ankle).joints
+            joints[6] = StationJoint(point: CGPoint(x: 46 + shift, y: 122), score: 0.6)
+            return StationPose(joints: joints)
+        }
+        XCTAssertNotNil(recover(farShoulder(13), from: farShoulder(6)))
+        XCTAssertNil(recover(farShoulder(13, ankle: 0.38), from: farShoulder(6)))
+        XCTAssertNil(recover(farShoulder(13), from: farShoulder(10)))
+        XCTAssertNil(recover(farShoulder(13), from: farShoulder(4)))
+        XCTAssertNil(recover(pose(shoulderShift: 13), from: pose(shoulderShift: 6)))
         XCTAssertNil(recover(pose(hipShift: 17), from: fixed))
         XCTAssertNil(recover(pose(hip: 0.21), from: fixed))
         XCTAssertNil(recover(pose(ankle: 0.32), from: fixed))
