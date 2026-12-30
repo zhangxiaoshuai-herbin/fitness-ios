@@ -196,7 +196,7 @@ struct HeadphoneCoachControls: View {
                     Button {
                         if coach.enabled { coach.disable() }
                         else if hasPhoto { coach.request() }
-                        else { coach.disable("请先返回上一页，点「拍照锁定本人」。") }
+                        else { coach.disable("先点「拍照锁定」，让我知道该跟谁。") }
                     } label: {
                         Label(coach.enabled ? "关闭语音" : "耳机语音教练", systemImage: "headphones")
                             .font(.subheadline.bold()).frame(minHeight: 44)

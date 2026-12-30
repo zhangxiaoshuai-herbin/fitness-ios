@@ -1226,6 +1226,64 @@ final class TrainingFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testTripodLocksAndReleasesPhotoWithoutLeavingThePreview() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["FITNESS_UI_TEST_ID"] = UUID().uuidString
+        app.launchEnvironment["FITNESS_UI_TEST_CAPTURE_SAVE"] = "1"
+        app.launchEnvironment["FITNESS_UI_TEST_PLANNED_TODAY"] = "1"
+        app.launchEnvironment["FITNESS_UI_TEST_CAPTURE_SQUAT"] = "1"
+        app.launchEnvironment["FITNESS_UI_TEST_PHOTO"] = "1"
+        app.launch()
+        let start = app.buttons["today.start"]
+        waitForVisibleAction(start, timeout: 55)
+        start.tap()
+        let capture = app.buttons["选择拍摄方式"]
+        XCTAssertTrue(capture.waitForExistence(timeout: 25))
+        if !capture.isHittable { app.swipeUp() }
+        waitForVisibleAction(capture)
+        capture.tap()
+        let phone = app.buttons["capture.source.手机三脚架"]
+        waitForVisibleAction(phone)
+        phone.tap()
+        let lock = app.buttons["capture.lockPhoto"]
+        let release = app.buttons["capture.releasePhoto"]
+        let confirm = app.buttons["photo.confirm"]
+        let cancel = app.buttons["photo.cancel"]
+        waitForVisibleAction(lock)
+        attachPreview("取景页拍照锁定", in: app)
+        lock.tap()
+        waitForVisibleAction(confirm)
+        waitForVisibleAction(cancel)
+        cancel.tap()
+        waitForVisibleAction(lock)
+        XCTAssertFalse(release.exists)
+        lock.tap()
+        waitForVisibleAction(confirm)
+        XCTAssertEqual(app.buttons["pose.person.1"].firstMatch.value as? String, "已选中")
+        confirm.tap()
+        waitForVisibleAction(release)
+        XCTAssertFalse(lock.exists)
+        attachPreview("锁定后留在三脚架取景", in: app)
+        release.tap()
+        waitForVisibleAction(lock)
+        XCTAssertFalse(release.exists)
+        lock.tap()
+        waitForVisibleAction(confirm)
+        confirm.tap()
+        waitForVisibleAction(release)
+        let save = app.buttons["capture.fixture"]
+        waitForVisibleAction(save)
+        save.tap()
+        let count = app.staticTexts["clip.countingHeadline"]
+        XCTAssertTrue(count.waitForExistence(timeout: 90))
+        XCTAssertEqual(count.label, "所选片段识别到 3 次完整往返")
+        XCTAssertFalse(app.buttons["clip.analyzeSelected"].exists)
+        XCTAssertTrue(app.buttons["clip.draftSave"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.staticTexts["clip.draftRecorded"].exists)
+    }
+
+    @MainActor
     func testFinishAndAnalyzeStartsEachLockedPhoneSetWithoutPickingAgain() {
         checkTrainingPhoto(laneChange: false, direct: true)
     }

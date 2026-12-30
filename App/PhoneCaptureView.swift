@@ -7,7 +7,14 @@ struct PhoneCaptureView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
     @StateObject private var camera = PhoneCamera()
-    @Environment(\.capturePhoto) private var standalonePhoto
+    @Binding private var standalonePhoto: TrainingPhotoLock?
+    @State private var photoRequest: TripodPhoto?
+
+    private struct TripodPhoto: Identifiable {
+        let id = UUID()
+        let workout: UUID?
+        let generation: UUID
+    }
     @StateObject private var voice = HeadphoneCoach()
     private let plan: CapturePlan
     @State private var exercise: ImportedExercise
@@ -39,7 +46,8 @@ struct PhoneCaptureView: View {
     private let initialWorkoutID: UUID?
     private var workoutID: UUID? { initialWorkoutID ?? store.data.workoutDraft?.id }
 
-    init(workoutID: UUID?, plan: CapturePlan, done: @escaping () -> Void) {
+    init(workoutID: UUID?, plan: CapturePlan, standalonePhoto: Binding<TrainingPhotoLock?>, done: @escaping () -> Void) {
+        _standalonePhoto = standalonePhoto
         self.done = done
         initialWorkoutID = workoutID
         self.plan = plan
@@ -70,9 +78,19 @@ struct PhoneCaptureView: View {
                 camera.muteCoach()
             }
             .onChange(of: phase) { _, next in
-                if next != .active { nextSet = nil; precedingClipID = nil; voice.disable(); recordingPhotoID = nil; requestedPhotoID = nil }
+                if next != .active { photoRequest = nil; nextSet = nil; precedingClipID = nil; voice.disable(); recordingPhotoID = nil; requestedPhotoID = nil }
             }
-            .onChange(of: workoutID) { _, _ in nextSet = nil; precedingClipID = nil; camera.select(preset, scan: scanning) }
+            .onChange(of: workoutID) { _, _ in photoRequest = nil; nextSet = nil; precedingClipID = nil; camera.select(preset, scan: scanning) }
+            .sheet(item: $photoRequest) { shot in
+                TrainingPhotoCamera(tripod: camera) { appearance in
+                    guard photoRequest?.id == shot.id, phase == .active, !busy,
+                          camera.previewGeneration == shot.generation, workoutID == shot.workout else { return false }
+                    let photo = TrainingPhotoLock(workoutID: shot.workout, appearance: appearance)
+                    if let id = shot.workout { return store.setTrainingLock(photo, for: id) }
+                    standalonePhoto = photo
+                    return true
+                }
+            }
             .onChange(of: trainingPhoto?.id) { _, _ in precedingClipID = nil; voice.disable() }
             .onChange(of: voice.recordingID) { old, new in
                 if old != nil && new == nil { camera.muteCoach() }
@@ -96,7 +114,7 @@ struct PhoneCaptureView: View {
     }
 
     private var canRecord: Bool {
-        camera.state == .ready && PhoneFraming.ready(
+        photoRequest == nil && camera.state == .ready && PhoneFraming.ready(
             station: station, level: camera.level, outlineReady: camera.outlineReady,
             confirmed: camera.fullBody.confirmed
         )
@@ -200,12 +218,47 @@ struct PhoneCaptureView: View {
         }
         #endif
         if !busy {
-            Picker("拍摄动作", selection: $exercise) {
-                ForEach(ImportedExercise.allCases) { Text(plan.title(for: $0)).tag($0) }
-            }.pickerStyle(.menu).frame(minHeight: 44).accessibilityIdentifier("capture.template")
+            ViewThatFits(in: .horizontal) {
+                HStack { movementChoice; Spacer(minLength: 6); photoAction }
+                VStack(alignment: .leading) { movementChoice; photoAction }
+            }
         }
         if exercise.cameraStation?.voiceStart != nil {
             HeadphoneCoachControls(coach: voice, busy: busy, hasPhoto: trainingPhoto != nil)
+        }
+    }
+
+    private var movementChoice: some View {
+        Picker("拍摄动作", selection: $exercise) {
+            ForEach(ImportedExercise.allCases) { Text(plan.title(for: $0)).tag($0) }
+        }.pickerStyle(.menu).frame(minHeight: 44).accessibilityIdentifier("capture.template")
+    }
+
+    private var canTakePhoto: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        if CaptureReceipt.testMovie != nil && ProcessInfo.processInfo.environment["FITNESS_UI_TEST_PHOTO"] == "1" {
+            return true
+        }
+        #endif
+        return camera.state == .ready
+    }
+
+    @ViewBuilder private var photoAction: some View {
+        if exercise != .other && exercise != .legPress {
+            if trainingPhoto == nil {
+                Button {
+                    guard canTakePhoto, phase == .active, !busy else { return }
+                    photoRequest = TripodPhoto(workout: workoutID, generation: camera.previewGeneration)
+                } label: {
+                    Label("拍照锁定 · 5 秒", systemImage: "person.crop.rectangle")
+                        .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                }.disabled(!canTakePhoto).accessibilityIdentifier("capture.lockPhoto")
+            } else {
+                Button("已锁定 · 解除") {
+                    if let id = workoutID { store.setTrainingLock(nil, for: id) }
+                    else { standalonePhoto = nil }
+                }.font(.subheadline).frame(minHeight: 44).accessibilityIdentifier("capture.releasePhoto")
+            }
         }
     }
 

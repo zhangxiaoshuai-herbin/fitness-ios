@@ -691,7 +691,7 @@ struct CaptureView: View {
             ForEach(CaptureSource.allCases) { source in
                 NavigationLink {
                     if source == .phone {
-                        PhoneCaptureView(workoutID: workoutID, plan: plan) { dismiss() }
+                        PhoneCaptureView(workoutID: workoutID, plan: plan, standalonePhoto: $standalonePhoto) { dismiss() }
                             .environment(\.capturePhoto, standalonePhoto)
                     } else {
                         ExternalCaptureView(source: source, workoutID: workoutID, plan: plan) { dismiss() }

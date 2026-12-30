@@ -86,11 +86,12 @@ private actor PortraitReader {
 }
 
 @MainActor
-private struct TrainingPhotoCamera: View {
+struct TrainingPhotoCamera: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
-    @StateObject private var camera = PhoneCamera()
+    @StateObject private var camera: PhoneCamera
+    private let onTripod: Bool
     @State private var still: PoseFrame?
     @State private var selection: Int?
     @State private var request: UUID?
@@ -99,6 +100,14 @@ private struct TrainingPhotoCamera: View {
     @State private var issue: String?
     @State private var retry = UUID()
     let accept: (TrainingAppearance) -> Bool
+
+    // The tripod already owns a running rear camera and its preview. Reuse
+    // that session for the still. Only the standalone sheet owns its lifecycle.
+    init(tripod: PhoneCamera? = nil, accept: @escaping (TrainingAppearance) -> Bool) {
+        _camera = StateObject(wrappedValue: tripod ?? PhoneCamera())
+        onTripod = tripod != nil
+        self.accept = accept
+    }
 
     var body: some View {
         NavigationStack {
@@ -111,6 +120,9 @@ private struct TrainingPhotoCamera: View {
                         selection = selection == index ? nil : index
                         issue = nil
                     }.disabled(confirming)
+                } else if onTripod {
+                    Text(remaining > 0 ? "\(remaining) 秒后拍照，肩膀和大腿都要入镜" : (request == nil ? "站到训练的位置，让肩膀和大腿入镜。" : "正在确认画面…"))
+                        .font(.headline).monospacedDigit()
                 } else {
                     Text("把手机架好，站到准备训练的位置。")
                         .font(.headline)
@@ -134,12 +146,17 @@ private struct TrainingPhotoCamera: View {
                 controls.padding(.horizontal, 20).padding(.vertical, 10).background(Ink.background)
             }
         }
+        .presentationDetents(onTripod && still == nil && issue == nil ? [.height(260)] : [.large])
         .task(id: retry) { await openCamera() }
         .task(id: request) { if let request { await snapshot(request) } }
         .task(id: confirming) { if confirming { await confirm() } }
         .onChange(of: phase) { _, next in
-            if next == .active { if still == nil { retry = UUID() } }
-            else { clear() }
+            if next == .active {
+                if !onTripod && still == nil { retry = UUID() }
+            } else {
+                clear()
+                if onTripod { dismiss() }
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: AVCaptureSession.wasInterruptedNotification,
             object: camera.session).receive(on: DispatchQueue.main)) { _ in interrupted() }
@@ -186,6 +203,7 @@ private struct TrainingPhotoCamera: View {
         } else if request != nil {
             Button(remaining > 0 ? "取消倒计时" : "取消这次拍摄") {
                 request = nil; remaining = 0
+                if onTripod { dismiss() }
             }.buttonStyle(ActionButton(prominent: false)).accessibilityIdentifier("photo.stop")
         } else if camera.state == .needsRestart || camera.state == .unavailable {
             Button("重新打开相机") { retry = UUID() }.buttonStyle(ActionButton())
@@ -206,8 +224,13 @@ private struct TrainingPhotoCamera: View {
     }
 
     private func openCamera() async {
-        guard !usingSample, phase == .active, still == nil else { return }
-        await camera.open()
+        guard phase == .active, still == nil else { return }
+        if onTripod {
+            guard usingSample || camera.state == .ready else { dismiss(); return }
+            request = UUID()
+        } else if !usingSample {
+            await camera.open()
+        }
     }
 
     private func snapshot(_ token: UUID) async {
@@ -246,7 +269,7 @@ private struct TrainingPhotoCamera: View {
     }
 
     private func present(_ frame: PoseFrame) {
-        camera.close()
+        if !onTripod { camera.close() }
         still = frame
         selection = frame.people.count == 1 && frame.association.isDistinct(0) ? 0 : nil
         if frame.people.isEmpty { issue = "往后站一点，让肩膀到膝盖都在画面里。" }
@@ -264,6 +287,7 @@ private struct TrainingPhotoCamera: View {
     }
 
     private func interrupted() {
+        if onTripod { clear(); dismiss(); return }
         guard still == nil, phase == .active else { return }
         request = nil
         remaining = 0
@@ -277,6 +301,6 @@ private struct TrainingPhotoCamera: View {
         remaining = 0
         still = nil
         selection = nil
-        camera.close()
+        if !onTripod { camera.close() }
     }
 }
