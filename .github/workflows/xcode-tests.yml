@@ -78,6 +78,8 @@ jobs:
             scope=(-only-testing:FitnessMotionMacTests/LiveRepCoachTests -only-testing:FitnessMotionMacTests/TrainingAppearanceTests -only-testing:FitnessMotionMacTests/SideViewFeedbackTests)
           elif [[ "${{ inputs.suite == '双向取景' }}" == "true" ]]; then
             scope=(
+              -only-testing:FitnessMotionMacTests/RecordedMotionTests/testAdditionalLegPressViewRequiresCurrentLimbAndContinuousIdentity
+              -only-testing:FitnessMotionMacTests/RecordedMotionTests/testLegPressSetupRejectsStandingSquatAndOffFrameCoordinates
               -only-testing:FitnessMotionMacTests/RecordedMotionTests/testRotatedLegPressPoseMapsBackToVideoCoordinates
               -only-testing:FitnessMotionMacTests/RecordedMotionTests/testLegPressDirectionAlwaysFollowsTheSameLimb
               -only-testing:FitnessMotionMacTests/RecordedMotionTests/testBenchStopsWhenAnotherExerciserCoversTheSelectedPerson

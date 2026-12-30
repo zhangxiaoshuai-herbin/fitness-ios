@@ -65,12 +65,15 @@ struct StationCrop {
 
     var seatOnRight: Bool { rotation > 0 }
     var unrotated: Self { StationCrop(rect: rect, rotation: 0) }
-    var intermediateTilt: Self? {
-        guard abs(rotation) >= 0.1 else { return nil }
-        // Limit the correction for a deep recline. Keep the pelvis and
-        // knees separated without turning the seat into a standing pose.
+    var intermediateTilts: [Self] {
+        guard abs(rotation) >= 0.1 else { return [] }
+        // Start at the established partial correction, then sample
+        // smaller tilts. The seat and the crop stay fixed throughout.
         let tilt = min(abs(rotation) * 0.65, 26 * CGFloat.pi / 180)
-        return StationCrop(rect: rect, rotation: rotation < 0 ? -tilt : tilt)
+        let signed = rotation < 0 ? -tilt : tilt
+        return [1, 0.5, 0.75, 0.25].map { fraction in
+            StationCrop(rect: rect, rotation: signed * CGFloat(fraction))
+        }
     }
 
     func expandedForClippedJoints() -> Self {
@@ -454,21 +457,23 @@ extension ClipPoseReader {
                             center = alternateCenter
                         }
                     }
-                    // Try one intermediate view of this very frame. The selected
-                    // crop never moves. Seat, appearance and bystander checks
-                    // below still apply before the frame can enter the count.
-                    if center == nil, let previousPose, fixedPose.shouldersMatch(previousPose),
-                       let intermediate = oriented.intermediateTilt {
-                        let candidate = try measured(in: intermediate)
-                        if let recovered = candidate.recoveredLegPressCenter(
-                            fixed: fixedPose, previous: previousPose, seed: seedPose
-                        ) {
-                            pose = candidate
-                            limbPose = candidate
-                            center = recovered
-                        } else if let trace {
-                            let core = [5,6,11,12].map { String(describing: candidate.joints[$0]) }
-                            trace("station alternate rejected t=\(time) leg=\(candidate.strongestLeg) core=\(core) prior=\(candidate.shouldersMatch(previousPose))")
+                    // At the bottom the thighs may hide the hips at one tilt.
+                    // Only retry this same crop while both shoulders still
+                    // match the last accepted frame. Never reuse an old knee.
+                    if center == nil, let previousPose, fixedPose.shouldersMatch(previousPose) {
+                        for intermediate in oriented.intermediateTilts {
+                            let candidate = try measured(in: intermediate)
+                            if let recovered = candidate.recoveredLegPressCenter(
+                                fixed: fixedPose, previous: previousPose, seed: seedPose
+                            ) {
+                                pose = candidate
+                                limbPose = candidate
+                                center = recovered
+                                break
+                            } else if let trace {
+                                let core = [5,6,11,12].map { String(describing: candidate.joints[$0]) }
+                                trace("station alternate rejected t=\(time) leg=\(candidate.strongestLeg) core=\(core) prior=\(candidate.shouldersMatch(previousPose))")
+                            }
                         }
                     }
                 }
