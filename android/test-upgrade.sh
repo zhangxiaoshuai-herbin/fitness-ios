@@ -3,7 +3,7 @@
 set -euo pipefail
 suite="${1:-all}"
 case "$suite" in
-  all|replay|pulldown|capture|review|rack) ;;
+  all|replay|pulldown|capture|review|rack|weight) ;;
   *) echo "Unknown trial suite" >&2; exit 2 ;;
 esac
 [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
@@ -89,6 +89,9 @@ fi
 if [[ "$suite" == all || "$suite" == review ]]; then
   run_test reviewBeforeFinishingWorkout
   run_test crossing
+fi
+if [[ "$suite" == all || "$suite" == weight ]]; then
+  run_test consecutiveWeightedReviews
 fi
 if [[ "$suite" == all || "$suite" == rack ]]; then
   run_test automaticTripodGuide

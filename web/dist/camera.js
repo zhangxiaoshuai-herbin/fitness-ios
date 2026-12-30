@@ -12,6 +12,9 @@ const FitnessCamera = (() => {
   // One explicit stop action may open only this recorder's saved movie.
   const analyzeOnStop=new WeakSet();
   let reviewing=null,startedAt=0;
+  // One continuous preview, one following take. Never persist the lock or
+  // transfer a weight via the video library, a shared station or a new tab.
+  let precedingSet=null;
   const stationPreviewMs=90000;
   const finishStation='工位已断开。';
   function clearPreviewLimit(){
@@ -292,6 +295,7 @@ const FitnessCamera = (() => {
       const chosen=[automatic,...templates].find(item=>item.id===event.target.value)||
         (event.target.value===free.id&&!history.state?.fitnessStationLink&&(!exercise||exercise.station===free.id)?free:null);
       if(!chosen||history.state?.fitnessStationPreset||!Array.from(event.target.options).some(o=>o.value===chosen.id))return;
+      precedingSet=null;
       template=chosen;
       if(!retainName)exercise=null;
       history.replaceState({...history.state,fitnessCameraEquipment:template.id,fitnessCameraExercise:exercise?.name??null},'');
@@ -310,6 +314,7 @@ const FitnessCamera = (() => {
     el('camera-start').onclick=()=>stream?close():start();
     el('camera-attach').onchange=event=>{
       if (event.target.disabled || lostWorkout()) { controls(); return; }
+      precedingSet=null;
       history.replaceState({...history.state,fitnessCameraSession:event.target.checked?FitnessWorkout.id():null},'');
       controls();
     };
@@ -362,7 +367,7 @@ const FitnessCamera = (() => {
 
   function close(message='') {
     CoachVoice.close();
-    ++request; pending=false;reviewing=null;
+    ++request; pending=false;reviewing=null;precedingSet=null;
     TrainingPhoto.close();
     clearPreviewLimit();
     if (recorder?.state==='recording') {
@@ -424,6 +429,10 @@ const FitnessCamera = (() => {
     try {
       const input=stream, active=createRecorder(input), chunks=[], recordingOwner=owner(), label=exercise?.name||templates.find(t=>t.id===verdict.equipment)?.name||template.name;
       const source=history.state?.fitnessStationLink??null;
+      const lock=TrainingPhoto.lockFor(recordingOwner);
+      const previous=!source && lock && precedingSet?.lock===lock && precedingSet.name===label &&
+        precedingSet.owner===recordingOwner && precedingSet.id===lastVideo?.id && lastVideo.verified ? precedingSet : null;
+      precedingSet=null;
       let encoderFailed=false;
       active.onerror=()=>{encoderFailed=true;};
       active.ondataavailable=e=>{if(e.data.size) chunks.push(e.data);};
@@ -459,11 +468,13 @@ const FitnessCamera = (() => {
               const current=()=>lastVideo===local && openPage() && stream===input && !recorder &&
                 owner()===savedOwner && usable();
               if(current() && !dialog.open){
-                FitnessWorkout.reviewTake(local,current,amount=>{
+                FitnessWorkout.reviewTake(local,current,(amount,kg,name,direct)=>{
                   local.reviewedMovement=label;
-                  local.message='已记入本次训练 · '+label+' '+amount+' 次。';
+                  local.message='已记入本次训练 · '+name+' '+amount+' 次'+(kg>0?' · '+kg+' kg':'')+'。';
+                  if(direct && current() && name===label && kg>0 && local.verified && lock && lock===TrainingPhoto.lockFor(savedOwner))
+                    precedingSet={id,owner:savedOwner,name,lock};
                   if(current())controls();
-                }).then(video=>{
+                },previous).then(video=>{
                   if(!video || !current() || !dialog.open || !dialog.contains(video))return;
                   reviewing=video;
                   controls();

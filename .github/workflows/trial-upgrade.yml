@@ -74,7 +74,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [replay, pulldown, capture, review, rack]
+        suite: [replay, pulldown, capture, review, rack, weight]
     runs-on: ubuntu-latest
     timeout-minutes: 16
     steps:

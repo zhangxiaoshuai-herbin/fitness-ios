@@ -808,6 +808,59 @@ public class OfflineTrainingTest {
         tap("#camera-start");
     }
 
+    @Test public void consecutiveWeightedReviews() throws Exception {
+        checkTrialVersion(false);
+        openPage();
+        assertEquals("true",js("!FitnessWorkout.id()"));
+        js("FitnessWorkout.start('自由训练','杠铃背蹲')");
+        tap("#workout-camera");
+        waitFor("document.querySelector('#camera-start')",15);
+        loadMovie("squat-recorded");
+        // Only the confirmed identity and camera receipt are supplied here.
+        // Real WebM decode, pose tracking, reports and persistence run offline.
+        js("window.sessionOwner=FitnessWorkout.id();window.photoToken=Symbol();"
+            +"TrainingPhoto.lockFor=id=>id===sessionOwner?photoToken:null;"
+            +"window.repeatTest=async()=>{const owner=sessionOwner,name='杠铃背蹲';"
+            +"const hint={owner,subjectHintMs:66,subjectHint:{x:.52,y:.3,width:.18,height:.3}};"
+            +"const id=await FitnessClips.save(movie,owner,name,'webm',false,hint);"
+            +"await FitnessWorkout.reviewTake({id,owner,verified:true},()=>true,(amount,kg,label,direct)=>{"
+            +"window.prev=direct && label===name && kg===42.5 ? {id,owner,name,lock:photoToken}:null;"
+            +"},window.prev)}");
+        String draft="JSON.parse(localStorage.getItem('fitness-workout-draft-v1'))";
+        for (int i=0;i<2;i++) {
+            js("repeatTest().catch(e=>window.testError=e.message)");
+            waitFor("document.querySelector('dialog[open] #count-save')",235);
+            assertEquals("true",js("!document.querySelector('#count-confirm') && "+draft+
+                ".entries.filter(e=>e.videoClipID).length==="+i));
+            assertEquals("true",js("document.querySelector('dialog [name=kg]').value===''"));
+            if (i==0) {
+                assertEquals("true",js("document.querySelector('#count-save').textContent==='保存这组 · 3 次'"));
+                tap("#count-apply");
+                js("document.querySelector('dialog [name=kg]').value='42.5'");
+                tap(".clip-verification [type=submit]");
+            } else {
+                assertEquals("true",js("document.querySelector('#count-save').textContent==='沿用上组 42.5 kg，记 3 次'"));
+                js("document.querySelector('#count-save').scrollIntoView({block:'nearest'})");
+                screenshot("repeatWeight");
+                tap("#count-save");
+            }
+            waitFor("!document.querySelector('dialog[open]') && !!window.prev && "+draft+
+                ".entries.filter(e=>e.videoClipID).length==="+(i+1),15);
+        }
+        tap("#camera-back");
+        waitFor("document.querySelector('#recorded-summary')?.textContent.includes('已记 2 组')",20);
+        js("location.reload()");
+        SystemClock.sleep(1500);
+        waitFor("document.querySelector('#recorded-summary')?.textContent.includes('已记 2 组')",20);
+        tap(".workout-actions button[type=submit].primary");
+        waitFor("document.querySelectorAll('.motion-summary').length===2",25);
+        assertEquals("true",js("((log)=>log.sets===2 && log.total===6 && log.entries.length===2 && "
+            +"log.entries[0].videoClipID!==log.entries[1].videoClipID && log.entries.every(e=>"
+            +"e.name==='杠铃背蹲' && e.kg===42.5 && e.amount===3 && e.motionReview.cycles.length===3))"
+            +"(JSON.parse(localStorage.getItem(storageKey)).logs[0])"));
+        screenshot("weightedHistory");
+    }
+
     @Test public void reviewBeforeFinishingWorkout() throws Exception {
         startLockedCamera();
         tap("#camera-confirm");

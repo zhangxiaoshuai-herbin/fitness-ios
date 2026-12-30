@@ -1311,7 +1311,10 @@ const FitnessWorkout = (() => {
     return {inside,read:()=>bounds?.slice()??null,stop};
   }
 
-  function returnMarkers(video,form,old,row){
+  // Track only in-memory results from a verified opening. Changing the
+  // person, range, marks or count must not seed the next automatic offer.
+  const directReviews=new WeakSet();
+  function returnMarkers(video,form,old,row,repeatLoad){
     const marks=(Array.isArray(old?.returnMarksMs)?old.returnMarksMs:[])
       .filter(v=>Number.isSafeInteger(v)&&v>=0).slice(0,999);
     const bar=document.createElement('section');
@@ -1376,12 +1379,13 @@ const FitnessWorkout = (() => {
     const canReplace=()=>old?.videoClipID===row.id && !!row.id && !analysis &&
       !old.reviewRangeMs && !range.read() && form.elements.movement.value===old.name &&
       marks.length>0 && JSON.stringify(marks)===JSON.stringify(old.returnMarksMs);
-    assist=ClipCount.mount({video,form,bar,range,clock,row,hasMarks:()=>included().length>0,canReplace,
-      apply:(review,replace)=>{
+    assist=ClipCount.mount({video,form,bar,range,clock,row,repeatLoad,hasMarks:()=>included().length>0,canReplace,
+      apply:(review,replace,direct)=>{
         if(replace){
           if(!canReplace() || review.range || review.cycles.length>999)return false;
           marks.length=0;
         }else if(included().length || marks.length+review.cycles.length>999)return false;
+        if(direct && !review.range)directReviews.add(review);
         analysis=review;
         marks.push(...review.cycles.map(c=>c.end));draw();use.click();
         hint.textContent='点时间回看。删标记不会改动已填次数。';
@@ -1416,7 +1420,7 @@ const FitnessWorkout = (() => {
     if(matches[0]===latest)return latest;
   }
 
-  async function reviewTake(clip,live,onSaved) {
+  async function reviewTake(clip,live,onSaved,previous=null) {
     const source=current(),snapshot=draftSnapshot;
     if(!source || !live() || source.id!==clip.owner || !clip.id || clip.source ||
        source.entries.some(e=>e.videoClipID===clip.id))return;
@@ -1464,16 +1468,32 @@ const FitnessWorkout = (() => {
       try{localStorage.setItem(draftKey,raw);}
       catch{notice.textContent='本机空间不足，未记组。请腾出空间后再试。';return;}
       draft=next;draftSnapshot=raw;temporaryOnly=false;saveSession(draftKey,null);
-      dialog.close();onSaved(entry.amount);
+      dialog.close();onSaved(entry.amount,entry.kg,entry.name,directReviews.has(entry.motionReview));
       alertText('已记 '+entry.amount+' 次，可以继续拍下一组');
     }
     const active=source.entries[source.selected];
     const pending=active.pendingSet && {name:active.name,...active.pendingSet};
-    const review=videoReview({id:source.id,entries},commit,pending);
+    // Only an explicitly saved, adjacent camera set can suggest a load.
+    // Read the actual recorded row, never a plan, pending set or model output.
+    const priorWeight=()=>{
+      if(!previous || !unchanged() || !clip.verified || !previous.lock || previous.owner!==source.id ||
+         TrainingPhoto.lockFor(source.id)!==previous.lock || previous.id===clip.id || pending ||
+         !['杠铃背蹲','高位下拉'].includes(previous.name) || active.name!==previous.name ||
+         active!==reviewedSet(source.id,previous.name,previous.id))return null;
+      try{if(localStorage.getItem(draftKey)!==snapshot)return null;}catch{return null;}
+      const kg=Number(active.kg);
+      return kg>0 && kg<=1000 && Math.round(kg*100)/100===kg ? kg : null;
+    };
+    let repeatLoad=null;
+    if(priorWeight()!==null && await FitnessClips.belongsTo(previous.id,source.id)){
+      repeatLoad={name:previous.name,read:priorWeight,priorID:previous.id};
+    }
+    if(!unchanged())return;
+    const review=videoReview({id:source.id,entries},commit,pending,repeatLoad);
     return FitnessClips.reviewTake(clip,review,unchanged);
   }
 
-  function videoReview(log,commitDraft=null,pending=null) {
+  function videoReview(log,commitDraft=null,pending=null,repeatLoad=null) {
     const entries=Array.isArray(log.entries)?log.entries:[];
     const linked=id=>entries.find(e=>e.videoClipID===id);
     function open(row,video,order) {
@@ -1496,7 +1516,7 @@ const FitnessWorkout = (() => {
       video.style.maxHeight='32vh';
       dialog.append(form);
       const {movement,target,reps,kg}=form.elements;
-      const readMarks=returnMarkers(video,form,old,row);
+      const readMarks=returnMarkers(video,form,old,row,repeatLoad);
       const submit=form.querySelector('[type=submit]'), notice=form.querySelector('[role=status]');
       // Carry only a clip ID into the following dialog. Never transfer
       // marks, identity, weight or an automatic save between clips.
@@ -1555,8 +1575,15 @@ const FitnessWorkout = (() => {
            (weight!==null && (!Number.isFinite(weight)||weight<0||weight>1000)))return;
         submit.disabled=true;
         try{
+          const reuse=repeatLoad?.confirming===true;
           const owns=await FitnessClips.belongsTo(row.id,log.id);
+          const priorExists=!reuse || await FitnessClips.belongsTo(repeatLoad.priorID,log.id);
           if(!dialog.open || !dialog.contains(form))return;
+          if(reuse && (!priorExists || name!==repeatLoad.name || weight!==repeatLoad.read())){
+            kg.value='';
+            notice.textContent='上组记录已变化，请重新核对重量。';
+            return;
+          }
           if(!owns){notice.textContent='本机录像已移除，请关闭后重新查看。';return;}
           if(commitDraft){
             if(page()!=='camera' || old)return;

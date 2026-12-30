@@ -217,7 +217,7 @@ const ClipCount=(()=>{
       return {name:entry.name,info,panel,replay:()=>seek(info.at,true)};
   }
 
-  function mount({video,form,bar,range,clock,row,hasMarks,canReplace=()=>false,apply}){
+  function mount({video,form,bar,range,clock,row,repeatLoad,hasMarks,canReplace=()=>false,apply}){
     const panel=element('section','clip-count'),note=element('p','count-note');
     note.setAttribute('role','status');
     const movement=form.elements.movement;
@@ -429,23 +429,33 @@ const ClipCount=(()=>{
         !movement.disabled && target.options.length===1 && target.value==='new' &&
         !reps.value && !kg.value && !hasMarks() && !form.querySelector('[type=submit]').disabled;
       const simple=quick();
-      const adopt=button('count-apply',simple?'改次数或填重量':(replacing?'替换旧标记，采用 ':'采用 ')+n+' 次',()=>save(false));
+      const previous=simple && job.direct && repeatLoad?.name===job.name ? repeatLoad.read() : null;
+      const adopt=button('count-apply',simple?(previous===null?'改次数或填重量':'改次数或重量'):(replacing?'替换旧标记，采用 ':'采用 ')+n+' 次',()=>save(false));
       function save(now){
         if(now && !quick()){reset('这组已有改动，请核对后保存。');return;}
-        if(movement.value!==job.name || !apply(review,replacing)){
+        if(previous!==null && (!quick() || repeatLoad.read()!==previous)){
+          reset('上组记录已变化，请重新核对次数和重量。');return;
+        }
+        if(movement.value!==job.name || !apply(review,replacing,job.direct===true)){
           adopt.disabled=true;note.textContent='已保留原标记，请手动核对。';return;
         }
+        if(previous!==null)kg.value=String(previous);
         reset('核对动作和组别后保存。');
         title.textContent='已采用 '+n+' 次';
         start.textContent='重新分析';
         form.scrollIntoView({block:'nearest'});
-        if(now)form.requestSubmit();
+        if(now){
+          if(previous!==null)repeatLoad.confirming=true;
+          try { form.requestSubmit(); }
+          finally { if(previous!==null)repeatLoad.confirming=false; }
+        }
         else reps.focus({preventScroll:true});
       }
       if(simple){
         panel.classList.add('quick-review');
         const onward=form.querySelector('#review-next');
-        const action=button('count-save',onward?'保存这组，继续下一段':'保存这组 · '+n+' 次',()=>{
+        const label=previous!==null?'沿用上组 '+previous+' kg，记 '+n+' 次':onward?'保存这组，继续下一段':'保存这组 · '+n+' 次';
+        const action=button('count-save',label,()=>{
           if(onward)onward.checked=true;
           save(true);
         });

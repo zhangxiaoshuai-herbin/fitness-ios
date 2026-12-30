@@ -7,7 +7,7 @@ from playwright.sync_api import sync_playwright, expect
 import os
 
 
-def start_locked(browser,origin,android_camera=None):
+def start_locked(browser,origin,android_camera=None,*,rack=False):
     options={"user_agent":"Mozilla/5.0 (Linux; Android 15) Chrome/124.0 Mobile"} if android_camera else {}
     page=browser.new_page(viewport={'width':402,'height':874}, is_mobile=True,**options)
     page.set_default_timeout(12000)
@@ -30,7 +30,7 @@ def start_locked(browser,origin,android_camera=None):
         assert not page.evaluate('window.testError'), page.evaluate('window.testError')
         assert not page.evaluate('window.delivery || window.finishedSet || window.testError')
     else:
-        page.evaluate("""async()=>{
+        page.evaluate("""async rack=>{
           const c=document.createElement('canvas');c.width=720;c.height=406;
           const ctx=c.getContext('2d',{alpha:false});
           const v=window.fixture=document.createElement('video');v.muted=true;v.playsInline=true;
@@ -38,8 +38,16 @@ def start_locked(browser,origin,android_camera=None):
           function draw(){ctx.drawImage(v,0,0,c.width,c.height);}
           setInterval(draw,1000/30);draw();
           navigator.mediaDevices.getUserMedia=async()=>c.captureStream(24);
-          FitnessWorkout.start('自由训练','徒手深蹲');
-        }""")
+          if(rack){
+            // The public video does not match the guide. Isolate review and
+            // accounting here; rack_capture.py exercises real alignment.
+            const create=FitnessAlignment.create;
+            FitnessAlignment.create=()=>({...create(),sampleMachine:()=>({
+              ready:true,code:'ready',equipment:'rackSide',progress:1,message:'模拟测试取景'
+            })});
+          }
+          FitnessWorkout.start('自由训练',rack?'杠铃背蹲':'徒手深蹲');
+        }""", rack)
         q('#workout-camera').click()
     q('#camera-start').click()
     q('#photo-action').click()
