@@ -47,7 +47,8 @@ jobs:
     name: ${{ matrix.scheme }}
     runs-on: ${{ matrix.scheme == 'FitnessMotionMac' && (inputs.motion_runner || 'macos-15') || inputs.release_runner || 'macos-26' }}
     # Allow extra time for the Intel simulator to boot and run UI tests.
-    timeout-minutes: ${{ matrix.scheme == 'Fitness' && inputs.release_runner == 'macos-26-intel' && 75 || 45 }}
+    # The complete native suite includes multiple timed decodes per clip.
+    timeout-minutes: ${{ matrix.scheme == 'FitnessMotionMac' && (inputs.suite == '原生录像' || inputs.suite == '全部') && 100 || matrix.scheme == 'Fitness' && inputs.release_runner == 'macos-26-intel' && 75 || 45 }}
     strategy:
       fail-fast: false
       matrix:
@@ -84,6 +85,9 @@ jobs:
               -only-testing:FitnessMotionMacTests/RecordedMotionTests/testInclinedLegPressAgainstOneObservedReturn
               -only-testing:FitnessMotionMacTests/RecordedMotionTests/testOppositeSideLegPress
               -only-testing:FitnessMotionMacTests/RecordedMotionTests/testLegPressOnANonOverlappingLaterReturn
+              -only-testing:FitnessMotionMacTests/RecordedMotionTests/testLegPressOnASeparateEarlierSet
+              -only-testing:FitnessMotionMacTests/RecordedMotionTests/testObliqueLegPressCountsOnlyObservedReturnsOrRequestsReview
+              -only-testing:FitnessMotionMacTests/RecordedMotionTests/testNextPoseDefaultsOnlyForSquats
             )
           elif [[ "${{ inputs.suite == '双向取景' }}" == "true" ]]; then
             scope=(

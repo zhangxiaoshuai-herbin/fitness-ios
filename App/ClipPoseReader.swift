@@ -150,15 +150,14 @@ struct ClipPoseReader {
             ? SimulatorPoseSample.forUITest(movie: (asset as? AVURLAsset)?.url) : nil
         #endif
         self.streamFrames = streamFrames
-        // One second at 8 Hz. The ordered buffer is shared by the fixed crop and
-        // full-frame trackers. The leg press has its own rotated pose checks.
-        let batchDecode = GymStation(rawValue: station)?.usesBatchedFrames == true
+        // Keep at most one second of requested frames at 8 Hz. Reclined
+        // pose retries reuse the current image, never another timestamp.
+        let batchDecode = GymStation(rawValue: station) != nil
         self.batchSize = batchSize ?? (batchDecode ? 8 : 1)
         usesBench = station == GymStation.bench.rawValue
         usesPulldown = station == GymStation.cable.rawValue
         let legPress = station == GymStation.legPress.rawValue
         usesLegPress = legPress
-        parallelStationChecks = !legPress
         usesKnee = station == GymStation.rack.rawValue || station == GymStation.airSquat.rawValue || legPress
         usesPushup = station == GymStation.pushup.rawValue
         // Trial default for the shared squat reader. Two runs improved and

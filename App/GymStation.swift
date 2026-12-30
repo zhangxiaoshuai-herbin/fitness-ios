@@ -9,8 +9,6 @@ enum GymStation: String, CaseIterable, Identifiable {
         }
     }
 
-    // Keep the independently checked per-frame decoder for the reclined view.
-    var usesBatchedFrames: Bool { self != .legPress }
     var guide: String {
         switch self {
         case .airSquat: "从侧面拍，站直后再下蹲。让头、肩、髋、膝和双脚全程留在四角虚线内。"

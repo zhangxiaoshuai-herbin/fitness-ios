@@ -11,6 +11,9 @@ final class RecordedMotionTests: XCTestCase {
         for station in GymStation.allCases {
             let reader = ClipPoseReader(asset: asset, station: station.rawValue)
             XCTAssertEqual(reader.prepareNextPose, station == .rack || station == .airSquat)
+            XCTAssertEqual(reader.batchSize, 8)
+            XCTAssertTrue(reader.streamFrames)
+            XCTAssertTrue(reader.parallelStationChecks)
         }
         XCTAssertFalse(ClipPoseReader(asset: asset, station: "未指定").prepareNextPose)
     }
@@ -547,7 +550,10 @@ final class RecordedMotionTests: XCTestCase {
             let start = ProcessInfo.processInfo.systemUptime
             let asset = AVURLAsset(url: url)
             let duration = try await asset.load(.duration).seconds
-            var reader = ClipPoseReader(asset: asset, station: station.rawValue)
+            // Leg press previously decoded one image per request and ran
+            // both checks serially. Other stations already streamed frames.
+            let size: Int? = station == .legPress && !concurrent ? 1 : nil
+            var reader = ClipPoseReader(asset: asset, station: station.rawValue, batchSize: size)
             reader.parallelTracking = concurrent
             reader.parallelStationChecks = concurrent
             var result = try await reader.analyze(selection: selection, duration: duration) { _ in }
@@ -619,7 +625,8 @@ final class RecordedMotionTests: XCTestCase {
         var steps = [String]()
         let review: MotionReview
         if station == .legPress {
-            XCTAssertEqual(reader.batchSize, 1)
+            XCTAssertEqual(reader.batchSize, 8)
+            XCTAssertTrue(reader.streamFrames && reader.parallelStationChecks)
             let preview = ClipPreviewReader(url: url, station: station.rawValue)
             let still = try await preview.decode(at: requested)
             let candidate = try await preview.identify(still)
@@ -712,7 +719,27 @@ final class RecordedMotionTests: XCTestCase {
         add(attachment)
         print("FITNESS_RECORDED_MOTION \(name) expected=\(completionWindows.count) \(String(decoding: encoded, as: UTF8.self))")
         #if os(macOS)
-        if station.usesBatchedFrames {
+        if station == .legPress {
+            // Use the original saved selection even when it starts after
+            // zero. Compare the complete review and the order of all checks.
+            let saved = ClipAnalysisSelection(requestedTime: requested, frameTime: seed.time,
+                                              torso: seed.people[chosen.index].torso)
+            var expected = review
+            expected.processingSeconds = nil
+            var sequential = ClipPoseReader(asset: AVURLAsset(url: url), station: station.rawValue, batchSize: 1)
+            sequential.parallelStationChecks = false
+            var serialSteps = [String]()
+            var serial = try await sequential.analyze(selection: saved, duration: duration,
+                                                       trace: { serialSteps.append($0) }) { _ in }
+            let serialTime = serial.processingSeconds ?? 0
+            serial.processingSeconds = nil
+            XCTAssertEqual(serial, expected, "读帧加速不能改变腿举的次数、动作画面或中断位置")
+            XCTAssertEqual(serialSteps, observedSteps, "须逐帧跟住同一个训练者，保留遮挡和复核顺序")
+            print("FITNESS_DECODE_COMPARISON \(name) sequential=\(serialTime) batch=\(review.processingSeconds ?? 0)")
+            if name == "legpress-observed" || name == "legpress-opposite" {
+                try await compareFrameChecks(name, url: url, station: station, selection: saved, expected: expected)
+            }
+        } else {
             XCTAssertGreaterThan(reader.batchSize, 1, "对比测试必须实际使用批量读帧")
             XCTAssertTrue(reader.streamFrames)
             var buffered = ClipPoseReader(asset: asset, station: station.rawValue, streamFrames: false)
