@@ -30,9 +30,19 @@
 
 # 接手时已有的产品和缺口
 
-[打开网页试用](https://fitness-calendar-training.zhw445611.chatgpt.site/)　[查看 GitHub 仓库](https://github.com/zhangxiaoshuai-herbin/fitness-ios)　[查看本轮安卓测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52708358079)
+[打开网页试用](https://fitness-calendar-training.zhw445611.chatgpt.site/)　[查看 GitHub 仓库](https://github.com/zhangxiaoshuai-herbin/fitness-ios)　[查看本轮安卓测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52734097764)
 
-网页第 107 版已上线，[安卓 v128 测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52708358079)对应提交 `faaa0b6`，安装包与 v124 内测版签名一致。已有 v92 或 v93 的用户请保留旧应用，按[内测说明](android/TRIAL.md)另装新版。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
+网页第 110 版已上线，[安卓 v132 测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52734097764)对应提交 `dbd34fb`，安装包与 v128 内测版签名一致。已有 v92 或 v93 的用户请保留旧应用，按[内测说明](android/TRIAL.md)另装新版。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
+
+### 安卓 v132 和网页第 110 版 · 一个人延时开拍
+
+在本次训练打开手机三脚架，支持杠铃背蹲、徒手深蹲、俯卧撑和高位下拉。器械虚线变绿后拍照，照片里只有本人且取景有效时，点「是我，5 秒后录」就有时间走回去。也可选「只锁定，稍后拍」。全身取景需先试做并确认完整入镜。停录用「结束并分析」，确认记组后不关相机。上一组开头核对通过、本人锁定和机位都没变时，下一组可点「延时 5 秒」。离开训练、扫码共享工位或换相机不沿用倒计时。
+
+- 倒计时结束后最多再等 3.5 秒，连续三次确认单人、衣着特征和位置。校准中断、多人入镜、画面冻结或退出时不会凭旧结果开拍。衣着比对无法证明身份，录像仍可能拍到旁人。
+- [第一次安卓测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52730926415)中模拟器单帧识别约需 0.6 秒，倒计时结束后未开录。新版在识别期间额外比对全画面。耗时达到 370 毫秒时，必须有至少三帧新画面与输入一致，最近一次比对距结果返回不足 120 毫秒。总耗时达到 900 毫秒、消息排队过久或画面有明显变化时不采信这次慢结果。取景小图只在本机短暂使用。
+- [第二次测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52732645424)有两处失败。一次固定机位停录后重新对齐，另一次延时开拍成功后又要求确认本人。现在停录时记录当时的预览进度，等新画面到达后比对原机位。识别较慢的延时录像，开头一秒单独抽取三帧核对，要求每帧为单人且与原锁定特征和位置连续。三帧核对只用于这段录像，不能据此恢复过期的实时跟踪或语音提示。
+- [最终构建](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52734097764)七组安卓测试通过。延时测试第一次未能在 8.5 秒内启动，单独重跑同一构建后在 6.71 秒开拍并得到 3 次报告，取消下一组未开拍。倒计时给用户 5 秒回位，之后仍需等录制计时开始。较慢设备超时后可核对本人并手动开始录像。
+- [两组实录流程](web/tests/timed_tripod.py)使用预录样片模拟相机，确认两段分别得到 3 次并能重新打开。[开拍条件测试](web/tests/timed_tripod_guards.py)用合成深蹲架和受控的识别结果覆盖移动、取消、遮挡、换人、识别耗时和回调延迟等情况。线下还需核对不同机型的实际等待时间、健身房镜面反光、相似衣着及路人穿行。
 
 ### iPhone 三脚架取景时拍照锁定
 
