@@ -188,6 +188,20 @@ struct StationPose {
         return torso(lockedTo: seed, previous: previous, legPress: true)
     }
 
+    // A torso-only recovery cannot supply an angle. Independently verify
+    // a visible limb in the fixed frame against a second projection of
+    // that very frame. Require agreement of every joint on the same side.
+    func corroboratesLeg(of fixed: Self, left: Bool) -> Bool {
+        guard let original = fixed.angle(left: left, leg: true),
+              let check = angle(left: left, leg: true),
+              abs(original.angle - check.angle) <= 12 else { return false }
+        let first = left ? 11 : 12
+        return [first, first + 2, first + 4].allSatisfy { i in
+            let p = fixed.joints[i].point, q = joints[i].point
+            return hypot(p.x - q.x, p.y - q.y) <= 12
+        }
+    }
+
     func matchesSelectedLimb(_ person: PosePerson, crop: StationCrop, image: CGImage, leg: Bool) -> Bool {
         let first = leg ? 11 : 5
         for (side, names) in (leg ? legJointNames : armJointNames).enumerated() {
@@ -462,6 +476,7 @@ extension ClipPoseReader {
                 var pose = fixedPose
                 var limbPose = pose
                 var identityOnly = false
+                var leftVerified = false, rightVerified = false
                 var center = pose.torso(lockedTo: samples == 0 ? nil : seedPose, previous: previousPose, legPress: usesLegPress)
                 if usesLegPress && time != seed.time && (pose.strongestLeg < 0.45 || center == nil) {
                     func measured(in view: StationCrop, flip: Bool = false) throws -> StationPose {
@@ -500,6 +515,8 @@ extension ClipPoseReader {
                                 fixed: fixedPose, previous: previousPose, seed: seedPose, gap: time - lastConfirmedTorso
                             ) {
                                 torsoOnly = (candidate, at)
+                                leftVerified = leftVerified || candidate.corroboratesLeg(of: fixedPose, left: true)
+                                rightVerified = rightVerified || candidate.corroboratesLeg(of: fixedPose, left: false)
                             } else if let trace {
                                 let core = [5,6,11,12].map { String(describing: candidate.joints[$0]) }
                                 trace("station alternate rejected t=\(time) leg=\(candidate.strongestLeg) core=\(core) prior=\(candidate.shouldersMatch(previousPose))")
@@ -522,8 +539,8 @@ extension ClipPoseReader {
                     let location = crop.normalized(point, image: input)
                     return CGPoint(x: location.x, y: 1 - location.y)
                 }
-                let left = identityOnly ? nil : limbPose.angle(left: true, leg: usesLegPress, inFrame: inFrame)
-                let right = identityOnly ? nil : limbPose.angle(left: false, leg: usesLegPress, inFrame: inFrame)
+                let left = identityOnly && !leftVerified ? nil : limbPose.angle(left: true, leg: usesLegPress, inFrame: inFrame)
+                let right = identityOnly && !rightVerified ? nil : limbPose.angle(left: false, leg: usesLegPress, inFrame: inFrame)
                 if let trace {
                     trace("station frame t=\(time) torso=\(torso), left=\(String(describing: left)), right=\(String(describing: right))")
                 }

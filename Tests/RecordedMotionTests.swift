@@ -127,6 +127,10 @@ final class RecordedMotionTests: XCTestCase {
         XCTAssertNil(identity(pose(shoulderShift: 14), gap: 0.125))
         XCTAssertNil(identity(pose(hipShift: 14), gap: 0.125))
         XCTAssertNil(identity(pose(hip: 0.16), gap: 0.125))
+        XCTAssertTrue(hidden.corroboratesLeg(of: pose(hip: 0.29), left: true))
+        XCTAssertFalse(hidden.corroboratesLeg(of: pose(hip: 0.21), left: true))
+        XCTAssertFalse(hidden.corroboratesLeg(of: pose(ankle: 0.1), left: true))
+        XCTAssertFalse(hidden.corroboratesLeg(of: pose(hipShift: 20), left: false))
     }
 
     func testPreviewSearchHasNoAuthorityToPickAPersonOrCrossTheSelectedEnd() async throws {
@@ -660,6 +664,9 @@ final class RecordedMotionTests: XCTestCase {
                     return "\(person.torso.center) L=\(left.map { Int($0) } ?? -1) R=\(right.map { Int($0) } ?? -1)"
                 }
                 steps.append("probe time=\(frame.time) poses=\(observed)")
+            }
+            if station == .legPress {
+                for sample in steps where sample.hasPrefix("station frame") { print("FITNESS_LEG_FRAME \(name) \(sample)") }
             }
             if let crop = steps.first(where: { $0.hasPrefix("station crop") }) { print("FITNESS_CROP \(name) " + crop) }
             if station != .rack { print("FITNESS_STATION_TRACK \(name) " + steps.filter { $0.hasPrefix("station") }.suffix(6).joined(separator: " | ")) }
