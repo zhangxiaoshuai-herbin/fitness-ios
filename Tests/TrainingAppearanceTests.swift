@@ -297,6 +297,43 @@ final class TrainingAppearanceTests: XCTestCase {
     }
 
     #if os(macOS)
+    func testTimedShutterChecksRecordedFramesWithNativeVision() async throws {
+        let single = ClipPreviewReader(url: try movie("squat-observed").url, station: GymStation.rack.rawValue)
+        let pair = ClipPreviewReader(url: try movie("squat-two-lanes").url, station: GymStation.rack.rawValue)
+        let first = try await single.decode(at: 0)
+        let still = try ClipPoseReader.trainingPortrait(first.image)
+        let photo = try XCTUnwrap(TrainingAppearance(frame: still, person: 0))
+        let person = try XCTUnwrap(still.people.first)
+        let reader = TripodReader()
+        let scope = TripodShutter.Scope(workout: UUID(), photo: UUID(), framing: UUID(), movement: "杠铃背蹲")
+        // Exercise real Vision and fixed source timestamps. This does not
+        // measure iPhone capture latency or substitute for the gym trial.
+        for twoLanes in [false, true] {
+            var gate = TripodShutter(scope: scope, anchor: person.box, tapped: 0)
+            var previous = -1.0
+            var decisions = [TripodShutter.Decision]()
+            for t in [0.08, 0.20, 0.33] {
+                let frame = try await (twoLanes ? pair : single).decode(at: t)
+                XCTAssertGreaterThan(frame.time, previous)
+                previous = frame.time
+                let observation: TripodShutter.Observation
+                do {
+                    observation = try await reader.read(frame.image, matching: photo)
+                } catch is ClipSelectionLost {
+                    observation = .ambiguous
+                }
+                decisions.append(gate.observe(observation, current: scope,
+                    requested: 5 + frame.time, now: 5.06 + frame.time))
+            }
+            if twoLanes {
+                XCTAssertFalse(decisions.contains(.start))
+                XCTAssertTrue(decisions.contains(.cancel))
+            } else {
+                XCTAssertEqual(decisions, [.wait, .wait, .start])
+            }
+        }
+    }
+
     func testFirstVisionFrameMatchesTheStandingLifterWithoutSkippingTheOpening() async throws {
         let movie = try self.movie("squat-observed")
         let reader = ClipPoseReader(asset: movie, station: GymStation.rack.rawValue)

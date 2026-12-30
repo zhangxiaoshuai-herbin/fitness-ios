@@ -95,6 +95,8 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 <option id="autoGuideCase">自由拍摄识别器械</option><option id="crowdedGuideCase">多种器械同时入画</option><option id="bodyGuideCase">全身取景后器械入画</option>
 <option id="offsetCase">偏移方向提示</option><option id="recordCase">开拍按钮和录像计时</option>
 <option id="changeGuideCase">自由拍摄换器械</option>
+<option id="delayFirst">拍照后延时开录</option><option id="delayNext">原机位延时再拍</option>
+<option id="delayStop">取消延时开拍</option><option id="delayMoved">倒计时中挪动机位</option>
 </select></label>
 <p class="hint" id="cameraHint">建议在空场地测试。只测相机时，跟踪结果可选「没有做分析」。</p>
 <label id="cameraAnswer" hidden>实际结果<select id="cameraResult" disabled>
@@ -104,6 +106,10 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 <option data-guide="recordCase">要滚动才能开拍或停止</option><option data-guide="recordCase">取景框被操作区遮住</option><option data-guide="recordCase">录像时计时不走</option><option data-guide="recordCase">第二组计时没有归零</option>
 <option data-guide="changeGuideCase">换器械后仍显示原来的虚线</option><option data-guide="changeGuideCase">新器械未对齐就能开录</option><option data-guide="changeGuideCase">必须重开相机才能换器械</option>
 <option data-confirm>需要再次点确认</option><option data-confirm>一直停在黄框</option><option data-confirm>确认前就变绿</option><option data-confirm>误锁旁人</option><option data-confirm>再换位置仍沿用绿框</option>
+<option data-timer="delayFirst delayNext">没有延时入口</option><option data-timer="delayFirst delayNext">倒计时结束前就开录</option>
+<option data-timer="delayFirst delayNext">站回原位仍未开录</option><option data-timer="delayFirst delayNext">未回位却开录</option>
+<option data-timer="delayNext">下一组又要拍照或校准</option><option data-timer="delayStop">取消后仍开录</option>
+<option data-timer="delayMoved">挪动机位后仍开录</option>
 </select></label>
 <label id="confirmClock" hidden>点「框里是我」到变绿（秒）<input id="confirmWait" type="number" min="0" max="86400" step="any" inputmode="decimal" placeholder="仅一次通过时填写，没计时留空" disabled></label>
 <label id="guideClock" hidden><span id="guideLabel"></span>（秒）<input id="guideWait" type="number" min="0" max="86400" step="any" inputmode="decimal" placeholder="没计时可留空" disabled></label>
@@ -323,12 +329,28 @@ const cameraInstructions = [
   "从自由拍摄确认全身入镜，手机保持不动。让已对齐的器械从遮挡后露出。系统不应自动把全身取景换成器械取景。",
   "先让单台器械对齐。镜头稍向左转，使画面里的器械偏右，保持一秒。按提示调整后应更靠近虚线，偏移时不能开录。再向另一侧试一次。只在手机固定后观察，不要在训练中挪动。",
   "竖屏保持三脚架不动。取景框和开拍按钮应同时可见，无需滚动。录 5 秒，确认计时在走，直接点停止。回到取景页再拍一组，计时应从 00:00 重新开始。",
-  "从自由拍摄进入，不选动作。先让深蹲架虚线变绿。保持相机打开，在未录像时把镜头转向训练凳。只让一台器械入画。从训练凳完整入镜开始计时，直到凳子的虚线变绿。没有对齐时不能开录。再转回深蹲架，检查能否自动切回来。"
+  "从自由拍摄进入，不选动作。先让深蹲架虚线变绿。保持相机打开，在未录像时把镜头转向训练凳。只让一台器械入画。从训练凳完整入镜开始计时，直到凳子的虚线变绿。没有对齐时不能开录。再转回深蹲架，检查能否自动切回来。",
+  "在本次训练打开三脚架。先对齐机位，徒手深蹲要先确认全身入镜。拍照后点「是我，5 秒后录」，回到原位。计时从点按钮到录像计时出现，包括 5 秒倒计时。若少于 5 秒，选「倒计时结束前就开录」。",
+  "第一组点「结束并分析」，确认记组，保持相机和三脚架不动。回到取景后点「延时 5 秒」，回到原位站稳。计时从点按钮到新录像计时出现，包括倒计时。取景恢复耗时另测「原机位连拍」。",
+  "空手试拍，倒计时期间点「取消开拍」。等 10 秒，检查录像没有启动、没有多出新片段。再点一次延时按钮应能重新倒计时。",
+  "在空场地试拍，倒计时期间把镜头转到旁边再转回来。等 10 秒，确认旧倒计时不能开录。再次开拍应由本人主动发起。"
 ];
 const fields = ["model","os","build","exercise","source","scene","state","actual","auto","report","delay","video","saved",...followUp];
 const numeric = ["guideWait","confirmWait","pickerWait","directWait","voiceWait",...appTimes,"pairDelay","duration","processing","actual","auto","delay","video","before","after"];
 const choice = (name, i) => $(name).options[i].text;
 const selected = (name, i) => $(name).selectedIndex === i;
+const timerCases=["delayFirst","delayNext","delayStop","delayMoved"];
+const timerCase=value=>timerCases.find(id=>$(id).value===value);
+function canTimeShot(exercise,model) {
+  return [0,2,3,5].some(i=>exercise===choice("exercise",i)) ||
+    (model!=="Android 手机" && exercise===choice("exercise",1));
+}
+function timerOutcome(value,which){
+  if (!value) return !which;
+  const option=Array.from($("cameraResult").options).find(o=>o.value===value);
+  if(!which) return !option?.dataset.timer;
+  return [1,7].some(i=>value===choice("cameraResult",i)) || !!option?.dataset.timer?.split(" ").includes(which);
+}
 const complete = row => row.state === choice("state",1);
 const paused = row => row.state === choice("state",2);
 const fmt = x => x === null ? "未测" : String(x);
@@ -365,6 +387,13 @@ function update() {
   }
   const handoff = station && stationFields.some(id=>$(id).value);
   if (handoff && !$("state").value) $("state").selectedIndex = 6;
+  for(const id of timerCases){
+    const disabled=!canTimeShot($("exercise").value,$("model").value);
+    if(disabled && $(id).selected)$("cameraCase").value="";
+    $(id).disabled=$(id).hidden=disabled;
+  }
+  const delayed=timerCase($("cameraCase").value);
+  if(delayed && !$("state").value)$("state").selectedIndex=6;
   const guideTest=!manual && selected("source",0) &&
     ["autoGuideCase","crowdedGuideCase","bodyGuideCase","offsetCase","recordCase","changeGuideCase"].some(id=>$(id).selected);
   if (guideTest && !$("state").value) $("state").selectedIndex = 6;
@@ -397,16 +426,18 @@ function update() {
   if (!testing) $("cameraResult").value="";
   const confirming=testing && $("confirmCase").selected;
   Array.from($("cameraResult").options).forEach((option,i)=>{
-    const other=i!==0 && i!==1 && i!==7 && (confirming!==option.hasAttribute("data-confirm") ||
+    const other=!timerOutcome(option.value,delayed) && i!==0 ||
+      (!delayed && i!==0 && i!==1 && i!==7 && (confirming!==option.hasAttribute("data-confirm") ||
       guideTest!==option.hasAttribute("data-guide") ||
       (option.dataset.guide && !$(option.dataset.guide).selected) ||
-      ($("recordCase").selected && !option.dataset.guide));
+      ($("recordCase").selected && !option.dataset.guide)));
     option.disabled=option.hidden=other;
     if(other && option.selected)$("cameraResult").value="";
   });
   const guideTime=guideTiming($("cameraCase").value);
   $("guideClock").hidden=$("guideWait").disabled=!testing || !guideTime || !selected("cameraResult",1);
   $("guideLabel").textContent=guideTime;
+  checkShutterTime();
   $("confirmClock").hidden=$("confirmWait").disabled=!confirming || !selected("cameraResult",1);
   if($("confirmWait").disabled)$("confirmWait").value="";
   $("pickerClock").hidden=$("pickerWait").disabled=!testing || !canTimePicker($("cameraCase").value,$("cameraResult").value);
@@ -493,6 +524,8 @@ function update() {
   numeric.forEach(id => { if ($(id).disabled) $(id).value=""; });
 }
 function guideTiming(scenario) {
+  if(scenario===$("delayFirst").value)return "确认照片到开录";
+  if(scenario===$("delayNext").value)return "延时再拍到开录";
   if(scenario===$("autoGuideCase").value)return "首帧到器械对齐";
   if(scenario===$("changeGuideCase").value)return "换器械到新虚线变绿";
   if(scenario===choice("cameraCase",11))return "再拍一组到可开录";
@@ -514,6 +547,9 @@ function canTimeDirect(r) {
     r.photoPick===choice("photoPick",8) && !photoIssues(r).length;
 }
 const validRow = row => row &&
+  timerOutcome(row.cameraResult,timerCase(row.cameraCase)) &&
+  (!timerCase(row.cameraCase) || (row.source===choice("source",0) && canTimeShot(row.exercise,row.model) &&
+    (row.guideWait==null || row.guideWait>=5))) &&
   (row.model==="Android 手机" ? typeof row.androidModel==="string" && !!row.androidModel.trim() &&
     row.androidModel.length<=36 && !/[\r\n]/.test(row.androidModel) : row.androidModel==null) &&
   (row.confirmWait==null || (row.source===choice("source",0) && row.cameraCase===$("confirmCase").value &&
@@ -780,7 +816,7 @@ function captureSummary(rows) {
       " 次 · 需再点 "+count("需要再次点确认")+" 次 · 停在黄框 "+count("一直停在黄框")+
       " 次 · 误锁旁人 "+count("误锁旁人")+" 次");
   }
-  for (const scenario of [$("autoGuideCase").value,$("changeGuideCase").value,choice("cameraCase",11),$("crowdedGuideCase").value,$("bodyGuideCase").value,$("offsetCase").value,$("recordCase").value]) {
+  for (const scenario of [$("autoGuideCase").value,$("changeGuideCase").value,choice("cameraCase",11),$("crowdedGuideCase").value,$("bodyGuideCase").value,$("offsetCase").value,$("recordCase").value,...timerCases.map(id=>$(id).value)]) {
     const attempts=rows.filter(r=>r.cameraCase===scenario && r.cameraResult);
     if(!attempts.length)continue;
     const pass=attempts.filter(r=>r.cameraResult===choice("cameraResult",1)).length;
@@ -1004,6 +1040,11 @@ function feedback() {
     r.state===choice("state",6) ? "" : "重启复查 "+r.saved].filter(Boolean).join("\n"))].join("\n\n");
 }
 $("model").addEventListener("change",update);
+function checkShutterTime(){
+  const early=!$("guideWait").disabled && timerCase($("cameraCase").value) && $("guideWait").valueAsNumber<5;
+  $("guideWait").setCustomValidity(early?"少于 5 秒请改选「倒计时结束前就开录」。":"");
+}
+$("guideWait").addEventListener("input",checkShutterTime);
 $("guideWait").addEventListener("invalid",()=>{ $("cameraCheck").open=true; });
 $("confirmWait").addEventListener("invalid",()=>{ $("cameraCheck").open=true; });
 $("pickerWait").addEventListener("invalid",()=>{ $("cameraCheck").open=true; });

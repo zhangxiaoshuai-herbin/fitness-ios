@@ -1041,11 +1041,17 @@ def check_consecutive_and_voice(browser, width):
         ("自由拍摄识别器械", "不选动作", "首帧到器械对齐", "1.47"),
         ("自由拍摄换器械", "保持相机打开", "换器械到新虚线变绿", "1.92"),
         ("原机位连拍", "保持不动", "再拍一组到可开录", "0.63"),
+        ("拍照后延时开录", "回到原位", "确认照片到开录", "6.23"),
+        ("原机位延时再拍", "记组", "延时再拍到开录", "5.92"),
     ]:
         choose("cameraCase",case)
         expect(q("#cameraHint")).to_contain_text(tip)
         choose("cameraResult","符合预期")
         expect(q("#guideClock")).to_contain_text(label)
+        if case in ("拍照后延时开录","原机位延时再拍"):
+            q("#guideWait").fill("3.8")
+            assert not q("#guideWait").evaluate("e=>e.checkValidity()")
+            expect(q("#cameraResult option[data-timer=delayStop]")).to_be_disabled()
         q("#guideWait").fill(seconds)
         save()
         expect(q("#result")).to_contain_text(label)
@@ -1058,6 +1064,10 @@ def check_consecutive_and_voice(browser, width):
         ("全身取景后器械入画","确认全身后被换成器械"),
         ("偏移方向提示","方向提示相反"),
         ("开拍按钮和录像计时","第二组计时没有归零"),
+        ("拍照后延时开录","站回原位仍未开录"),
+        ("原机位延时再拍","下一组又要拍照或校准"),
+        ("取消延时开拍","取消后仍开录"),
+        ("倒计时中挪动机位","挪动机位后仍开录"),
     ]:
         choose("cameraCase",case)
         choose("cameraResult","符合预期")
@@ -1098,6 +1108,16 @@ def check_consecutive_and_voice(browser, width):
         expect(q("#reviewList")).to_contain_text(problem)
     page.reload()
     expect(q("#result")).to_contain_text("中位数 0.63 秒")
+    expect(q("#result")).to_contain_text("确认照片到开录")
+    expect(q("#result")).to_contain_text("中位数 6.23 秒")
+    expect(q("#result")).to_contain_text("中位数 5.92 秒")
+    expect(q("#result")).to_contain_text("取消延时开拍 · 符合预期 0 次 · 异常 1 次")
+    assert page.evaluate("""() => {
+        const row=rows.find(r=>r.guideWait===6.23);
+        return !!row && validRow(row) && !validRow({...row,guideWait:3.2}) &&
+            !validRow({...row,cameraCase:"原机位连拍",cameraResult:"取消后仍开录",guideWait:null}) &&
+            !validRow({...row,source:"自购设备"});
+    }""")
     expect(q("#result")).to_contain_text("中位数 1.47 秒")
     expect(q("#result")).to_contain_text("中位数 1.92 秒")
     expect(q("#result")).to_contain_text("自由拍摄换器械 · 符合预期 1 次 · 异常 1 次 · 未验证 0 次")

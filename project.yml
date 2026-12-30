@@ -30,6 +30,8 @@ targets:
       - Tests/SideViewFeedbackTests.swift
       - App/ClipPreviewReader.swift
       - App/TrainingAppearance.swift
+      - App/CameraEvents.swift
+      - App/TripodReader.swift
       - Tests/TrainingAppearanceTests.swift
       - App/BenchPoseReader.swift
       - path: App/BenchLandmarks.mlpackage
