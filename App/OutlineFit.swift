@@ -106,6 +106,7 @@ struct OutlineFit {
 struct EquipmentHint: Equatable {
     let station: GymStation
     let text: String
+    var mirrored = false
 }
 
 struct EquipmentMatch {
@@ -114,42 +115,61 @@ struct EquipmentMatch {
     let ambiguous: Bool
     let missingEdge: String?
     var hint: EquipmentHint? = nil
+    var mirrored = false
 
-    static func missingEdge(for guide: GymStation, in fit: OutlineFit) -> String? {
-        guide.requiredEdges.first { edge in
+    static func missingEdge(for guide: GymStation, in fit: OutlineFit, mirrored: Bool = false) -> String? {
+        guard let missing = guide.requiredEdges.first(where: { edge in
             !fit.offsets.indices.contains(edge.index) || fit.offsets[edge.index] == 99
-        }?.name
+        }) else { return nil }
+        if mirrored && guide == .bench {
+            if missing.index == 4 { return "右侧支脚" }
+            if missing.index == 5 { return "左侧支脚" }
+        }
+        return missing.name
     }
 
     static func detect(expected: GymStation?, luma: UnsafeBufferPointer<UInt8>,
                        width: Int, height: Int, stride: Int) -> Self {
         var target = OutlineFit(matched: 0, total: 0, coverage: 0)
-        var candidates: [GymStation] = []
-        var unaligned: [(GymStation, OutlineFit)] = []
+        var targetMirrored = false
+        var candidates: [(GymStation, Bool, OutlineFit)] = []
+        var unaligned: [(GymStation, Bool, OutlineFit)] = []
         for guide in GymStation.allCases where guide != .airSquat {
-            let fit = OutlineFit.measure(lines: guide.outline, luma: luma, width: width, height: height, stride: stride)
-            if guide == expected { target = fit }
-            if fit.accepted && missingEdge(for: guide, in: fit) == nil {
-                if expected == nil { target = fit }
-                candidates.append(guide)
-            } else if expected == nil && !fit.accepted {
-                unaligned.append((guide, fit))
-            }
-        }
-        var hint: EquipmentHint?
-        if candidates.isEmpty {
-            for (guide, fit) in unaligned {
-                if let text = fit.adjustment(lines: guide.outline, luma: luma, width: width,
-                                             height: height, stride: stride, discovering: guide) {
-                    // Never let enumeration order choose between two displaced machines.
-                    if hint != nil { hint = nil; break }
-                    hint = EquipmentHint(station: guide, text: text)
+            for mirrored in guide.viewDirections {
+                let lines = guide.lines(mirrored: mirrored)
+                let fit = OutlineFit.measure(lines: lines, luma: luma, width: width, height: height, stride: stride)
+                if guide == expected && (!mirrored || fit.coverage > target.coverage) {
+                    target = fit
+                    targetMirrored = mirrored
+                }
+                if fit.accepted && missingEdge(for: guide, in: fit) == nil {
+                    candidates.append((guide, mirrored, fit))
+                } else if (expected == nil || guide == expected) && !fit.accepted {
+                    unaligned.append((guide, mirrored, fit))
                 }
             }
         }
-        return Self(station: candidates.count == 1 ? candidates.first : nil,
+        // A frame matching both sides is ambiguous, even on a preset.
+        if candidates.count == 1, let (guide, mirrored, fit) = candidates.first,
+           expected == nil || guide == expected {
+            target = fit
+            targetMirrored = mirrored
+        }
+        var hint: EquipmentHint?
+        if candidates.isEmpty && (expected == nil || target.coverage < 0.55) {
+            for (guide, mirrored, fit) in unaligned {
+                if let text = fit.adjustment(lines: guide.lines(mirrored: mirrored), luma: luma,
+                                             width: width, height: height, stride: stride, discovering: guide) {
+                    if hint != nil { hint = nil; break }
+                    hint = EquipmentHint(station: guide, text: text, mirrored: mirrored)
+                }
+            }
+        }
+        if expected != nil, let hint { targetMirrored = hint.mirrored }
+        return Self(station: candidates.count == 1 ? candidates.first?.0 : nil,
                     expected: target, ambiguous: candidates.count > 1,
-                    missingEdge: expected.flatMap { missingEdge(for: $0, in: target) }, hint: hint)
+                    missingEdge: expected.flatMap { missingEdge(for: $0, in: target, mirrored: targetMirrored) },
+                    hint: hint, mirrored: targetMirrored)
     }
 }
 
@@ -173,8 +193,8 @@ struct EquipmentHintHold {
         let stable: Bool
         if let station = frame.match.station {
             // Keep the same orange outline while exact matches accumulate.
-            current = EquipmentHint(station: station, text: "保持手机不动")
-            stable = continuous && prior?.station == station
+            current = EquipmentHint(station: station, text: "保持手机不动", mirrored: frame.match.mirrored)
+            stable = continuous && prior?.station == station && prior?.mirrored == current.mirrored
         } else if let suggestion = frame.match.hint {
             current = suggestion
             stable = continuous && prior == current
@@ -196,6 +216,7 @@ struct EquipmentRescan {
     private var last = -1.0
     private var from: GymStation?
     private var candidate: GymStation?
+    private var candidateMirrored = false
     private var width = 0, height = 0, count = 0
 
     mutating func needsSearch(_ frame: EquipmentFrame, for guide: GymStation, automatic: Bool,
@@ -213,11 +234,12 @@ struct EquipmentRescan {
             self = Self()
             return false
         }
-        let continuous = from == guide && candidate == match.station &&
+        let continuous = from == guide && candidate == match.station && candidateMirrored == match.mirrored &&
             width == frame.width && height == frame.height && time > last && time - last <= 0.65
         count = continuous ? count + 1 : 1
         from = guide
         candidate = match.station
+        candidateMirrored = match.mirrored
         last = time
         width = frame.width
         height = frame.height
@@ -233,6 +255,7 @@ struct EquipmentHold {
     private var offsets: [Int] = []
     private var last = -1.0
     private(set) var reused = false
+    private(set) var mirrored = false
 
     // Discover a guide only. A bench says nothing about the exercise or person.
     mutating func discover(_ frame: EquipmentFrame?, at time: Double, confirmedBody: Bool) -> GymStation? {
@@ -251,13 +274,14 @@ struct EquipmentHold {
             return false
         }
         let current = match.expected.offsets
-        let continuous = station == guide && width == w && height == h && now > last &&
+        let continuous = station == guide && mirrored == match.mirrored && width == w && height == h && now > last &&
             now - last <= (resumed && frames == 3 ? 300 : 0.65) &&
             offsets.count == current.count && !current.isEmpty &&
             zip(offsets, current).allSatisfy { abs($0.0 - $0.1) <= 2 }
         if !continuous || (resumed && frames < 3) {
             reused = false
             station = guide
+            mirrored = match.mirrored
             width = w
             height = h
             offsets = current

@@ -15,9 +15,9 @@ enum GymStation: String, CaseIterable, Identifiable {
         switch self {
         case .airSquat: "从侧面拍，站直后再下蹲。让头、肩、髋、膝和双脚全程留在四角虚线内。"
         case .rack: "三脚架放在深蹲架侧面，将立柱和底座对准虚线，确认头、髋、脚都在画面内。"
-        case .bench: "从卧推凳侧面把凳面和支架对准虚线。试推一次，确认握杠的手、肘和肩从下放到伸直都在画面里。"
-        case .cable: "从侧面将顶梁、配重立柱和坐垫对准虚线。先试拉一次，确认靠镜头一侧的肩、肘、手腕全程可见，拉杆到最高点也在画面内。"
-        case .legPress: "正侧面取景，靠背在左，让固定斜轨朝画面右上方。将底架、固定斜轨和靠背边缘对齐虚线，试做一次确认同侧髋、膝、脚踝与踏板全程可见。"
+        case .bench: "从卧推凳任一侧拍，让凳面和支架贴合虚线。试推一次，确认握杠的手、肘和肩从下放到伸直都在画面里。"
+        case .cable: "配重塔在左或右都可以。侧拍时让顶梁、立柱和坐垫贴合虚线。先试拉一次，确认靠镜头一侧的肩、肘、手腕全程可见，拉杆到最高点也在画面内。"
+        case .legPress: "从正侧面拍，靠背在左或右都可以。将底架、固定斜轨和靠背边缘对齐虚线，试做一次确认同侧髋、膝、脚踝与踏板全程可见。"
         case .pushup: "用低机位从侧面拍。把训练垫的边缘对齐虚线，确认头、双手和双脚完整入画，同侧肩、肘、手腕在下放和撑起时都可见。"
         }
     }
@@ -40,6 +40,20 @@ enum GymStation: String, CaseIterable, Identifiable {
         case .legPress: return [(0,"底架"), (1,"固定斜轨"), (2,"靠背边缘")]
         case .pushup: return [(1,"训练垫远边"), (3,"训练垫近边")]
         }
+    }
+
+    // Keep the same station ID in workout records. Only asymmetric
+    // equipment needs a second view. Never flip the recording itself.
+    var viewDirections: [Bool] {
+        switch self {
+        case .bench, .cable, .legPress: [false, true]
+        case .airSquat, .rack, .pushup: [false]
+        }
+    }
+
+    func lines(mirrored: Bool) -> [[CGPoint]] {
+        guard mirrored, viewDirections.contains(true) else { return outline }
+        return outline.map { line in line.map { CGPoint(x: 1 - $0.x, y: $0.y) } }
     }
 
     var outline: [[CGPoint]] {

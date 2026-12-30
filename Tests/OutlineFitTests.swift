@@ -81,6 +81,73 @@ final class OutlineFitTests: XCTestCase {
         } }
     }
 
+    func testOppositeStationViewSwitchesWithoutReusingThePreviousTripod() {
+        for guide in [GymStation.bench, .cable, .legPress] {
+            let lines = guide.lines(mirrored: true)
+            let left = scan(guide.outline), right = scan(lines)
+            XCTAssertEqual(right.match.station, guide)
+            XCTAssertTrue(right.match.mirrored)
+            XCTAssertFalse(left.match.mirrored)
+            var hints = EquipmentHintHold()
+            var hold = EquipmentHold()
+            for n in 0..<6 {
+                let frame = n % 2 == 0 ? left : right, t = Double(n) / 4
+                XCTAssertNil(hints.update(frame, at: t, now: t, confirmedBody: false))
+                XCTAssertNil(hold.discover(frame, at: t, confirmedBody: false))
+            }
+            XCTAssertEqual(hints.update(right, at: 1.5, now: 1.5, confirmedBody: false)?.mirrored, true)
+            XCTAssertNil(hold.discover(right, at: 1.5, confirmedBody: false))
+            XCTAssertEqual(hold.discover(right, at: 1.75, confirmedBody: false), guide)
+            func check(_ frame: EquipmentFrame, _ t: Double, _ resumed: Bool) -> Bool {
+                hold.check(frame.match, for: guide, width: width, height: height, now: t, resumed: resumed)
+            }
+            XCTAssertTrue(check(right, 30, true))
+            XCTAssertTrue(hold.reused && hold.mirrored)
+            XCTAssertFalse(check(left, 60, true))
+            XCTAssertFalse(hold.reused)
+            XCTAssertFalse(check(left, 60.25, false))
+            XCTAssertTrue(check(left, 60.5, false))
+            XCTAssertFalse(hold.reused || hold.mirrored)
+            let conflict = scan(guide.outline + lines)
+            XCTAssertTrue(conflict.match.ambiguous, guide.rawValue)
+            XCTAssertFalse(check(conflict, 75, true))
+        }
+    }
+
+    func testMirrorDirectionsUseScreenCoordinatesAndEveryRequiredRail() {
+        for guide in [GymStation.bench, .cable, .legPress] {
+            let lines = guide.lines(mirrored: true)
+            let segments = lines.flatMap { line in zip(line, line.dropFirst()).map { [$0.0, $0.1] } }
+            func detect(_ paths: [[CGPoint]]) -> EquipmentMatch {
+                silhouette(paths).withUnsafeBufferPointer {
+                    EquipmentMatch.detect(expected: guide, luma: $0, width: width, height: height, stride: rowBytes)
+                }
+            }
+            XCTAssertEqual(detect(lines).station, guide)
+            XCTAssertTrue(detect(lines).mirrored)
+            for edge in guide.requiredEdges {
+                var partial = segments
+                partial.remove(at: edge.index)
+                let missing = detect(partial)
+                XCTAssertNotEqual(missing.station, guide, "\(guide) \(edge.name)")
+                XCTAssertTrue(missing.mirrored, "\(guide) \(edge.name)")
+                let name = guide == .bench && edge.index == 4 ? "右侧支脚" :
+                    guide == .bench && edge.index == 5 ? "左侧支脚" : edge.name
+                XCTAssertEqual(missing.missingEdge, name, guide.rawValue)
+            }
+            for displacement in [-0.08, 0.08] {
+                let shifted = lines.map { $0.map { CGPoint(x: $0.x + displacement, y: $0.y) } }
+                let label = "\(guide) \(displacement)"
+                for match in [scan(shifted).match, detect(shifted)] {
+                    XCTAssertNil(match.station, label)
+                    XCTAssertEqual(match.hint?.station, guide, label)
+                    XCTAssertEqual(match.hint?.mirrored, true, label)
+                    XCTAssertTrue(match.hint?.text.contains(displacement > 0 ? "向右" : "向左") == true, label)
+                }
+            }
+        }
+    }
+
     func testDisplacedEquipmentOffersADirectionWithoutApprovingCapture() {
         for station in GymStation.allCases where station != .airSquat {
             for sign in [-1.0, 1.0] {
