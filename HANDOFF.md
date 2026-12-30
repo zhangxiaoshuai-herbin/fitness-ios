@@ -30,9 +30,18 @@
 
 # 接手时已有的产品和缺口
 
-[打开网页试用](https://fitness-calendar-training.zhw445611.chatgpt.site/)　[查看 GitHub 仓库](https://github.com/zhangxiaoshuai-herbin/fitness-ios)　[查看本轮安卓测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52734097764)
+[打开网页试用](https://fitness-calendar-training.zhw445611.chatgpt.site/)　[查看 GitHub 仓库](https://github.com/zhangxiaoshuai-herbin/fitness-ios)　[查看本轮安卓测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52755749970)
 
-网页第 110 版已上线，[安卓 v132 测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52734097764)对应提交 `dbd34fb`，安装包与 v128 内测版签名一致。已有 v92 或 v93 的用户请保留旧应用，按[内测说明](android/TRIAL.md)另装新版。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
+网页第 111 版已上线，[安卓 v134 测试](https://github.com/zhangxiaoshuai-herbin/fitness-ios/actions/runs/52755749970)对应提交 `69163cb`，安装包与 v132 内测版签名一致。已有 v92 或 v93 的用户请保留旧应用，按[内测说明](android/TRIAL.md)另装新版。原生 iOS 独立开发。动作库有 520 项，录像分析只覆盖其中一部分。
+
+### 安卓 v134 和网页第 111 版 · 单人照片只留绿框
+
+同一训练内用手机三脚架，单人照片不显示数字，也不用点框。系统按画面核对器械虚线。器械取景点「是我，5 秒后录」。全身取景先试做，确认全程入镜后点「是我，已入镜 · 5 秒后录」，省去单独勾选。选「只锁定，稍后拍」或取消不会确认取景。检测到多人时，即使有人被预览裁掉，也要先选人，不提供延时开录。
+
+保持同一相机预览，拍完、分析并记组，原机位核对通过后可点「延时 5 秒」。回原位站稳，等录像计时开始再练。5 秒是准备时间，随后还要核对人和机位。挪动三脚架、画面冻结、人员不明确时不沿用旧确认开录。
+
+- 浏览器用训练样片连拍两组，各 3 次，刷新后保留两份记录。19 个受控案例覆盖多人、裁切、移动、遮挡、延迟和撤销等情况。用模拟深蹲架分别在 320、402、412 像素宽的页面验证对齐、接拍和遮挡恢复。真实器械反光、背光和拥挤场地仍待现场验证。
+- 安卓模拟器从 v94 覆盖升级，七组共 16 项不同检查通过。延时用例点击后约 7.91 秒开录，保存 1 组 3 次，第二组取消后无额外录像。请用实体手机复测，不把模拟器耗时当作真机承诺。
 
 ### iPhone · 一个人回到器械旁再开拍
 
