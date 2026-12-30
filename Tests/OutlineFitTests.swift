@@ -146,6 +146,71 @@ final class OutlineFitTests: XCTestCase {
         XCTAssertNil(observe(rack, 5.25))
     }
 
+    func testAutomaticCameraCanLeaveRackButPlanNeverChangesItsGuide() {
+        let rack = scan(GymStation.rack.outline)
+        let bench = scan(GymStation.bench.outline)
+        let tower = scan(GymStation.cable.outline)
+        let both = scan(GymStation.rack.outline + GymStation.bench.outline)
+        var rescan = EquipmentRescan()
+        func observe(_ frame: EquipmentFrame, _ t: Double, auto: Bool = true, delay: Double = 0) -> Bool {
+            rescan.needsSearch(frame, for: .rack, automatic: auto, at: t, now: t + delay)
+        }
+        for n in 0...5 { XCTAssertFalse(observe(bench, Double(n) * 0.3, auto: false)) }
+        XCTAssertFalse(observe(bench, 2))
+        XCTAssertFalse(observe(rack, 2.3))
+        XCTAssertFalse(observe(bench, 2.6))
+        XCTAssertFalse(observe(both, 2.9))
+        XCTAssertFalse(observe(bench, 3.2))
+        XCTAssertFalse(observe(tower, 3.5))
+        XCTAssertFalse(observe(tower, 3.5))
+        XCTAssertFalse(observe(tower, 4.3))
+        XCTAssertFalse(observe(tower, 4.6, delay: 0.5))
+        XCTAssertFalse(observe(tower, 5.2))
+        let resized = EquipmentFrame(match: tower.match, width: 360, height: 640, adjustment: nil)
+        XCTAssertFalse(observe(resized, 5.5))
+        XCTAssertFalse(observe(bench, 5.8))
+        XCTAssertTrue(observe(bench, 6.1))
+        var next = EquipmentHold()
+        XCTAssertNil(next.discover(bench, at: 6.4, confirmedBody: false))
+        XCTAssertNil(next.discover(bench, at: 6.7, confirmedBody: false))
+        XCTAssertEqual(next.discover(bench, at: 7, confirmedBody: false), .bench)
+        XCTAssertTrue(next.check(bench.match, for: .bench, width: width, height: height, now: 7.3))
+        XCTAssertFalse(next.reused)
+        XCTAssertTrue(next.check(bench.match, for: .bench, width: width, height: height, now: 85, resumed: true))
+        XCTAssertTrue(next.reused)
+        XCTAssertFalse(next.check(tower.match, for: .bench, width: width, height: height, now: 90, resumed: true))
+        XCTAssertFalse(next.reused)
+    }
+
+    func testBriefObstructionAndActiveCorrectionsDoNotDiscardTheGuide() {
+        var rescan = EquipmentRescan()
+        let blank = scan([])
+        var rails = GymStation.rack.outline
+        rails[0].removeLast()
+        let partial = recognize(silhouette(rails))
+        let covered = EquipmentFrame(match: partial, width: width, height: height, adjustment: "右立柱没对上")
+        func lost(_ frame: EquipmentFrame, _ n: Int) -> Bool {
+            let time = Double(n) * 0.25
+            return rescan.needsSearch(frame, for: .rack, automatic: true, at: time, now: time)
+        }
+        for n in 0...2 { XCTAssertFalse(lost(blank, n)) }
+        for n in 3...8 { XCTAssertFalse(lost(covered, n)) }
+        for n in 9...11 { XCTAssertFalse(lost(blank, n)) }
+        XCTAssertTrue(lost(blank, 12))
+    }
+
+    func testDiscoveredGuideMustMatchAgainBeforeRecording() {
+        let rack = scan(GymStation.rack.outline)
+        for gap in [0.3, 1.0] {
+            var hold = EquipmentHold()
+            for t in [1.0, 1.3, 1.6] { _ = hold.discover(rack, at: t, confirmedBody: false) }
+            var changed = hold
+            XCTAssertFalse(changed.check(rack.match, for: .rack, width: 720, height: 1280, now: 1.6 + gap))
+            XCTAssertEqual(hold.check(rack.match, for: .rack, width: width, height: height, now: 1.6 + gap), gap < 0.65)
+            XCTAssertFalse(hold.reused)
+        }
+    }
+
     func testCannotReuseAQueuedImageFromBehindTheReport() {
         var time = EquipmentFrameTime(after: 45)
         XCTAssertNil(time.captureTime(frame: 44.98, clock: 45.1, uptime: 130))

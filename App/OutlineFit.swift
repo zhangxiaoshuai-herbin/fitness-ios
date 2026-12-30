@@ -190,6 +190,41 @@ struct EquipmentHintHold {
     }
 }
 
+// Only automatic capture may release its current guide. Seeing a different
+// machine can restart discovery, never authorize a recording.
+struct EquipmentRescan {
+    private var last = -1.0
+    private var from: GymStation?
+    private var candidate: GymStation?
+    private var width = 0, height = 0, count = 0
+
+    mutating func needsSearch(_ frame: EquipmentFrame, for guide: GymStation, automatic: Bool,
+                              at time: Double, now: Double) -> Bool {
+        let match = frame.match
+        guard automatic, time.isFinite, now >= time, now - time < 0.45,
+              !match.ambiguous, match.station != guide,
+              frame.width > 0, frame.height > 0 else {
+            self = Self()
+            return false
+        }
+        // Keep a useful alignment instruction while the expected machine
+        // is still visible. Covering a rail shouldn't immediately hide it.
+        if match.station == nil && (frame.adjustment != nil || match.expected.coverage >= 0.55) {
+            self = Self()
+            return false
+        }
+        let continuous = from == guide && candidate == match.station &&
+            width == frame.width && height == frame.height && time > last && time - last <= 0.65
+        count = continuous ? count + 1 : 1
+        from = guide
+        candidate = match.station
+        last = time
+        width = frame.width
+        height = frame.height
+        return count >= (candidate == nil ? 4 : 2)
+    }
+}
+
 // One per camera view. A repeat set may skip the initial hold, never the live
 // measurement. Reusing a fixed baseline also prevents accumulated slow drift.
 struct EquipmentHold {

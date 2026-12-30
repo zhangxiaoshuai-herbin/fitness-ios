@@ -26,6 +26,7 @@ final class PhoneCamera: ObservableObject {
     @Published private(set) var automaticGuide: GymStation?
     @Published private(set) var previewHint: EquipmentHint?
     private var hintHold = EquipmentHintHold()
+    private var rescan = EquipmentRescan()
 
     private func clearPreviewHint() {
         hintHold = EquipmentHintHold()
@@ -103,8 +104,9 @@ final class PhoneCamera: ObservableObject {
         if fullBody.confirmed { clearPreviewHint() }
     }
 
-    private func startFraming() {
+    private func startFraming(discovered: EquipmentHold? = nil) {
         clearPreviewHint()
+        rescan = EquipmentRescan()
         let station = displayedStation
         equipment = EquipmentHold()
         reusedEquipment = false
@@ -114,7 +116,10 @@ final class PhoneCamera: ObservableObject {
         let request = outline.reset()
         guard state == .ready, lifecycle.intent == .running else { return }
         fullBody = FullBodyFraming(repeating: nextSet?.body)
-        equipment = nextSet?.equipment ?? EquipmentHold()
+        // Discovery already established three consistent frames. Require
+        // one fresh, matching frame on the selected guide, not another hold.
+        let returning = nextSet?.equipment != nil
+        equipment = discovered ?? nextSet?.equipment ?? EquipmentHold()
         nextSet = nil
         if usesFullBody {
             driver.selectFullBody(scan: scanForEquipment) { [weak self] edges, frame, time in
@@ -128,8 +133,10 @@ final class PhoneCamera: ObservableObject {
                 if let found = self.equipment.discover(
                     now - time < 0.45 ? frame : nil, at: time, confirmedBody: self.fullBody.confirmed
                 ) {
-                    // Switch to the same live alignment checks as a planned movement.
-                    self.select(found, scan: true)
+                    self.automaticGuide = found
+                    self.displayedStation = found
+                    self.usesFullBody = false
+                    self.startFraming(discovered: self.equipment)
                 }
             }
             return
@@ -140,9 +147,16 @@ final class PhoneCamera: ObservableObject {
             let first = self.outline.sampledAt == nil
             guard now - sampledAt < 0.45, self.outline.accept(request, sampledAt: sampledAt, now: now) else { return }
             let ready = self.equipment.check(frame.match, for: station, width: frame.width,
-                                             height: frame.height, now: sampledAt, resumed: first)
+                                             height: frame.height, now: sampledAt, resumed: first && returning)
+            let automatic = self.scanForEquipment
+            if self.rescan.needsSearch(frame, for: station, automatic: automatic && self.level,
+                                       at: sampledAt, now: now) {
+                self.select(nil, scan: true)
+                return
+            }
             let percent = Int((frame.match.expected.coverage * 100).rounded())
-            let hint = frame.adjustment
+            let other = frame.match.station.map { $0 != station } ?? false
+            let hint = automatic && other ? "正在核对新器械…" : frame.adjustment
             if self.reusedEquipment != self.equipment.reused { self.reusedEquipment = self.equipment.reused }
             if self.framingHint != hint { self.framingHint = hint }
             if self.fitPercent != percent { self.fitPercent = percent }
@@ -166,6 +180,7 @@ final class PhoneCamera: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self, self.state == .ready,
                       self.tilt.accept(request, sampledAt: sampledAt, now: ProcessInfo.processInfo.systemUptime) else { return }
+                if !aligned { self.rescan = EquipmentRescan() }
                 if !aligned && self.usesFullBody {
                     self.fullBody = FullBodyFraming()
                     self.equipment = EquipmentHold()
@@ -199,6 +214,7 @@ final class PhoneCamera: ObservableObject {
             clearPreviewHint()
         }
         if !outline.fresh(at: now) {
+            rescan = EquipmentRescan()
             if outlineReady { outlineReady = false }
             if fitPercent != 0 { fitPercent = 0 }
             if framingHint != nil { framingHint = nil }
