@@ -67,12 +67,14 @@ struct StationCrop {
     var unrotated: Self { StationCrop(rect: rect, rotation: 0) }
     var intermediateTilts: [Self] {
         guard abs(rotation) >= 0.1 else { return [] }
-        // Start at the established partial correction, then sample
-        // smaller tilts. The seat and the crop stay fixed throughout.
+        // A full thigh can obscure the hip. At a fixed center, sample
+        // tighter views only inside the selected region.
         let tilt = min(abs(rotation) * 0.65, 26 * CGFloat.pi / 180)
         let signed = rotation < 0 ? -tilt : tilt
-        return [1, 0.5, 0.75, 0.25].map { fraction in
-            StationCrop(rect: rect, rotation: signed * CGFloat(fraction))
+        let views: [(CGFloat, CGFloat)] = [(1, 0), (1, 0.05), (1, 0.025), (0.85, 0.05), (1.15, 0.025), (1, 0.075)]
+        return views.map { fraction, inset in
+            let inner = rect.insetBy(dx: inset * rect.width, dy: inset * rect.height)
+            return StationCrop(rect: inner, rotation: signed * fraction)
         }
     }
 
@@ -103,6 +105,12 @@ struct StationCrop {
     func originalPoint(_ point: CGPoint) -> CGPoint {
         let dx = point.x-96, dy = point.y-128
         return CGPoint(x: 96 + cos(rotation)*dx - sin(rotation)*dy, y: 128 + sin(rotation)*dx + cos(rotation)*dy)
+    }
+
+    func mapped(_ point: CGPoint, toFixedCrop fixed: Self) -> CGPoint {
+        let original = originalPoint(point)
+        let scale = rect.width / fixed.rect.width
+        return CGPoint(x: 96 + (original.x - 96) * scale, y: 128 + (original.y - 128) * scale)
     }
 
     func normalized(_ point: CGPoint, image: CGImage) -> CGPoint {
@@ -444,7 +452,7 @@ extension ClipPoseReader {
                         try Task.checkCancellation()
                         let alternate = try model.pose(view.pixels(input))
                         return StationPose(joints: alternate.joints.map {
-                            StationJoint(point: view.originalPoint($0.point), score: $0.score)
+                            StationJoint(point: view.mapped($0.point, toFixedCrop: crop), score: $0.score)
                         })
                     }
                     let mapped = try measured(in: oriented)
