@@ -866,8 +866,9 @@ public class OfflineTrainingTest {
         startFrozenCamera();
         String row="document.querySelector('#training-photo')";
         waitFor("!document.querySelector('#photo-timed').hidden",10);
-        assertEquals("true",js("document.querySelector('#photo-timed').disabled"));
-        tap("#camera-confirm");
+        assertEquals("\"是我，已入镜 · 5 秒后录\"",js("document.querySelector('#photo-timed').textContent"));
+        assertEquals("true",js("!!document.querySelector('.photo-solo') && !document.querySelector('#photo-overlay button')"
+            +" && !document.querySelector('#camera-confirm').checked"));
         js("window.timerStarts=[];window.originalStart=MediaRecorder.prototype.start;"
             +"MediaRecorder.prototype.start=function(...args){timerStarts.push(performance.now()-timerTap);"
             +"return originalStart.apply(this,args)};"

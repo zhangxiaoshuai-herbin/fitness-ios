@@ -14,8 +14,11 @@ def run(browser, origin):
     try:
         shot('offer')
         expect(q('#photo-timed')).to_be_visible()
-        expect(q('#photo-timed')).to_be_disabled()
-        q('#camera-confirm').check()
+        expect(q('#photo-timed')).to_have_text('是我，已入镜 · 5 秒后录')
+        expect(q('#camera-confirm')).to_be_hidden()
+        expect(q('#camera-confirm')).not_to_be_checked()
+        expect(q('#photo-overlay button')).to_have_count(0)
+        expect(q('.photo-solo')).to_be_visible()
         p.evaluate("""()=>{
           window.livePreview=document.querySelector('#live').srcObject;
           window.starts=[];
@@ -34,6 +37,7 @@ def run(browser, origin):
             p.evaluate('window.away=true;window.startTap=performance.now()')
             q('#photo-timed').click()
             expect(q('#training-photo')).to_have_attribute('data-mode','waiting')
+            expect(q('#camera-confirm')).to_be_checked()
             p.wait_for_timeout(1200)
             assert p.evaluate('starts.length')==i
             shot('countdown')

@@ -100,7 +100,7 @@ async function camera(owner='one',startFresh=false) {
   tick();
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(worker.last.allowRetry,false);
-  worker.onmessage({data:{options:[{box:person().box,cue}]}});
+  worker.onmessage({data:{solo:true,options:[{box:person().box,cue}]}});
   assert.equal(row.dataset.mode,'confirm');
   action.onclick();
   async function frame(data,age=40,delay=0,beforeReply) {

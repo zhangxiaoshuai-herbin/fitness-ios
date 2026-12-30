@@ -97,7 +97,7 @@ const FitnessCamera = (() => {
       '<details class="photo-guide"><summary>怎样让镜头跟着我？</summary>'+
       '<p>需要动作分析时，从本次训练的动作进入拍摄。锁定本人后，支持分析的动作会显示「结束并分析」。网页提供文字提醒，安卓内测版可连接耳机。</p>'+
       '<p>打开摄像头，点「拍照锁定本人」。站到训练位置，让肩膀和膝盖都入镜。倒计时 5 秒后拍一张，确认绿框里是你。</p>'+
-      '<p>一个人练时，先对齐机位。照片里只有你时，可以选「是我，5 秒后录」。回到照片里的位置站稳，核对通过才开录。下组机位没变时，还可以选「延时 5 秒」。</p>'+
+      '<p>一个人练时，先对齐机位。全身取景先试做一次，确认全程入镜。照片里只有你时，确认绿框后可选 5 秒后录。回到照片里的位置站稳，核对通过才开录。下组机位没变时，还可以选「延时 5 秒」。</p>'+
       '<p>上衣和裤子颜色分明时更容易辨认。换衣服后请重拍。黄框出现时，确认是你再继续。录像仍会拍到旁人，请先征得同意。</p>'+
       '<p>照片只在手机或电脑上处理，不保存原图。同一场训练可沿用穿着信息，解除或结束训练后清除。单独拍摄时，关掉相机即清除。</p>'+
       '<p>关联训练后，开录第一秒仍能跟上你时，会把绿框位置和时间随这段录像保存在本机。拍完立即分析时，会先核对开录位置。对不上时请自己确认。删除录像时一起清除。</p>'+
@@ -151,6 +151,12 @@ const FitnessCamera = (() => {
     const linked=owner(), lost=!!history.state?.fitnessCameraSession && !linked;
     TrainingPhoto.sync({video:el('live'), input:stream, owner:linked, recording, reviewing:!!reviewing,
       active:!!stream && usable() && !lost,refresh:controls,position:timedPosition,confirmed,
+      confirmFrame:key=>{
+        const field=el('camera-confirm');
+        if(template!==free || !key || key!==timedPosition() || !field || field.disabled)return false;
+        field.checked=true;
+        return true;
+      },
       repeatAllowed:()=>lastVideo?.owner===owner() && lastVideo?.verified && !!lastVideo.id,
       startTimed:check=>record(check)});
     const remaining=el('station-remaining');

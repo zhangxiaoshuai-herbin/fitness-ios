@@ -24,7 +24,7 @@ const TrainingPhoto = (() => {
     session?.close();
     session=null;
   }
-  function mount({video,input,owner,refresh,position,confirmed,repeatAllowed,startTimed}) {
+  function mount({video,input,owner,refresh,position,confirmed,confirmFrame,repeatAllowed,startTimed}) {
     close();
     const frame=el('camera-viewport'), row=el('training-photo'), layer=el('photo-overlay');
     const hint=el('photo-hint'), primary=el('photo-action'), other=el('photo-secondary');
@@ -152,7 +152,16 @@ const TrainingPhoto = (() => {
         status('绿框里是你吗？确认后按这身衣服找你。');
         buttons();
       };
-      entries.forEach((entry,i)=>{
+      // A solo outline only shows who will be locked. Never infer "solo"
+      // just because a bystander falls outside the visible camera crop.
+      if(solo && options.length===1){
+        const marker=document.createElement('i');
+        marker.className='photo-person photo-solo';
+        marker.setAttribute('aria-hidden','true');
+        Object.assign(marker.style,entries[0].style);
+        layer.append(marker);
+        pick(entries[0],null);
+      }else entries.forEach((entry,i)=>{
         const button=document.createElement('button');
         button.className='photo-person';Object.assign(button.style,entry.style);
         button.type='button';button.textContent=String(i+1);
@@ -160,7 +169,6 @@ const TrainingPhoto = (() => {
         button.disabled=!entry.cue;
         button.onclick=e=>{e.stopPropagation();if(mode==='confirm' && entry.cue)pick(entry,button);};
         layer.append(button);
-        if(entries.length===1)pick(entry,button);
       });
       if(!chosen)status('点一下照片里自己的编号。');
       buttons();refresh();
@@ -176,6 +184,7 @@ const TrainingPhoto = (() => {
       if(mode==='confirm')return !!chosen;
       return mode==='tracking' && retained?.cue===cue && !approval && repeatAllowed();
     }
+    const combined='是我，已入镜 · 5 秒后录';
     function timerButton(){
       if(!timed)return;
       timed.hidden=!available();
@@ -183,9 +192,15 @@ const TrainingPhoto = (() => {
         const action=timed.hidden?'是我，锁定本人':'只锁定，稍后拍';
         if(primary.textContent!==action)primary.textContent=action;
       }
+      const first=mode==='confirm', needsFrame=!timed.hidden && !confirmed();
+      if(first && chosen && place){
+        status(timed.hidden?'机位有变化。先锁定本人，等画面稳定再录。':
+          needsFrame?'绿框里是你吗？试做时全程都在画面内，再确认开录。':
+          '绿框里是你吗？确认后按这身衣服找你。');
+      }
       if(timed.hidden)return;
-      timed.disabled=!confirmed();
-      const label=mode==='confirm'?'是我，5 秒后录':'延时 5 秒';
+      timed.disabled=needsFrame && !first;
+      const label=first?(needsFrame?combined:'是我，5 秒后录'):'延时 5 秒';
       if(timed.textContent!==label)timed.textContent=label;
     }
     function validShot(shot){
@@ -242,7 +257,11 @@ const TrainingPhoto = (() => {
       }catch{shot.scene=null;}
     }
     function arm(){
-      if(!available() || !confirmed())return;
+      if(!available() || timed.hidden || timed.disabled)return;
+      // Only the explicitly labelled first-shot action can confirm framing.
+      // A normal timer tap (including a second set) cannot restore consent.
+      if(!confirmed() && (mode!=='confirm' || timed.textContent!==combined ||
+          !confirmFrame(place.key) || !confirmed()))return;
       if(mode==='confirm')acceptPhoto();
       clearTimeout(expiry);clearTimeout(loop);clearPicture();
       anchor=null;approval=null;confirmAgain=true;followed=false;

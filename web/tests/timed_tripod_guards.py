@@ -23,6 +23,9 @@ POSE="""()=>{
       let data=!image?{ready:true}:!check?
         {solo:true,options:[{box,cue:{}}]}:
         {count:1,solo:true,match:box};
+      if(image && !check && ['pair','cropped'].includes(phase)){
+        data={solo:false,options:[{box,cue:{}},{box:{...box,x:phase==='pair'?.69:1.2},cue:{}}]};
+      }
       if(check){
         if(phase==='empty')data={count:0,solo:false};
         if(phase==='different')data.match=null;
@@ -62,9 +65,27 @@ def run(browser, origin, case):
     p.evaluate("window.rackMode='ready'")
     q('#camera-start').click()
     expect(q('#camera-record')).to_be_enabled(timeout=11000)
+    if case in ('pair','cropped'):
+        p.evaluate('s=>window.observation=s',case)
     q('#photo-action').click()
     timed=q('#photo-timed')
+    if case in ('pair','cropped'):
+        expect(q('#training-photo')).to_have_attribute('data-mode','confirm',timeout=12000)
+        expect(q('button.photo-person')).to_have_count(2 if case=='pair' else 1)
+        expect(q('#photo-action')).to_be_disabled()
+        expect(timed).to_be_hidden()
+        expect(q('.photo-solo')).to_have_count(0)
+        q('button.photo-person').last.click()
+        expect(q('#photo-action')).to_be_enabled()
+        expect(timed).to_be_hidden()
+        assert p.evaluate('starts')==0 and not errors,errors
+        p.close()
+        print('PASS',case,flush=True)
+        return
     expect(timed).to_be_visible(timeout=12000)
+    expect(timed).to_have_text('是我，5 秒后录')
+    expect(q('.photo-solo')).to_be_visible()
+    expect(q('#photo-overlay button')).to_have_count(0)
     assert p.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
     p.evaluate('s=>window.observation=s',case)
     timed.click()
@@ -118,7 +139,7 @@ if __name__=='__main__':
         try:
             with sync_playwright() as pw:
                 b=pw.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_CHROMIUM_EXECUTABLE'))
-                for case in os.getenv('CASES','cancel move leave end freeze crowd partial empty different otherLane uncertain stale slow swap moving late overdue').split():
+                for case in os.getenv('CASES','pair cropped cancel move leave end freeze crowd partial empty different otherLane uncertain stale slow swap moving late overdue').split():
                     run(b,f'http://127.0.0.1:{server.server_port}/',case)
                 b.close()
         finally:

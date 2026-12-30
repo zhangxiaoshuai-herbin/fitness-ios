@@ -522,9 +522,9 @@ body[data-screen=camera] .page-head .muted,.camera-grid h3{overflow-wrap:anywher
 #photo-overlay{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:3}
 #photo-overlay canvas{display:block;width:100%;height:100%;object-fit:cover}
 .photo-freeze #photo-overlay{pointer-events:auto;background:#111}
-#photo-overlay button.photo-person,#photo-overlay .photo-follow{position:absolute;display:grid;place-items:center;pointer-events:auto;min-width:0;min-height:0;padding:0;border:2px solid #fff;background:#0002;border-radius:6px;color:white;font:700 1.15rem/1 system-ui;text-shadow:0 1px 3px black;box-shadow:0 0 0 1px #0008}
-#photo-overlay button[aria-pressed=true],#photo-overlay i.photo-follow{border:3px solid var(--lime);background:#d7f85b0d}
-#photo-overlay i.photo-follow{pointer-events:none}
+#photo-overlay .photo-person,#photo-overlay .photo-follow{position:absolute;display:grid;place-items:center;pointer-events:auto;min-width:0;min-height:0;padding:0;border:2px solid #fff;background:#0002;border-radius:6px;color:white;font:700 1.15rem/1 system-ui;text-shadow:0 1px 3px black;box-shadow:0 0 0 1px #0008}
+#photo-overlay .photo-solo,#photo-overlay button[aria-pressed=true],#photo-overlay i.photo-follow{border:3px solid var(--lime);background:#d7f85b0d}
+#photo-overlay .photo-solo,#photo-overlay i.photo-follow{pointer-events:none}
 #photo-overlay button:disabled,#photo-overlay i.photo-check{border-color:#ffbe63;border-style:dashed}
 .photo-clock{display:grid;place-items:center;position:absolute;inset:0;margin:auto;width:76px;height:76px;color:var(--lime);background:#10140fbb;border-radius:50%;font:bold 2.75rem/1 system-ui;font-variant-numeric:tabular-nums}
 .workout-reference{display:flex;gap:10px;align-items:center;justify-content:space-between;color:var(--muted);font-size:.88rem;line-height:1.4}
@@ -714,7 +714,9 @@ dialog:has(.quick-review) video{max-height:24vh!important}
 .camera-actions .quiet {background:var(--panel);border-color:transparent;color:#d9d8ce}
 .camera-deck.offer-lock:not(.is-filming) .camera-actions #camera-record {background:var(--panel2);color:var(--ink)}
 .camera-deck.is-choosing .camera-actions {justify-content:center}
-.camera-deck:has(#training-photo[data-mode=confirm]):has(#photo-timed:not([hidden])) .framing-confirm {display:flex}
+.camera-deck #training-photo[data-mode=confirm] #photo-hint {color:var(--ink);margin-top:8px}
+.camera-deck.is-choosing:has(#photo-timed:not([hidden])) .camera-actions {flex-wrap:wrap}
+.camera-deck.is-choosing .camera-actions #photo-timed {flex:1 0 auto}
 .camera-deck #photo-timed {font-size:.93rem;min-width:0;padding-inline:10px;white-space:nowrap;background:#31352d;color:var(--lime)}
 .camera-deck.is-choosing #photo-timed {flex:1;background:var(--lime);color:var(--bg);font-weight:700}
 .camera-deck:has(#photo-timed:not([hidden])) #photo-action {background:var(--panel2);color:var(--ink)}
