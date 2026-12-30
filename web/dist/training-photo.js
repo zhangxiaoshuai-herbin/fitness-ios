@@ -301,7 +301,9 @@ const TrainingPhoto = (() => {
       const steady=scene && scene.stamp===stamp && scene.seen>=3 && now-scene.at<120 &&
         age<900 && Number.isFinite(data.inferenceMs) && data.inferenceMs<=age+2 &&
         age-data.inferenceMs<150;
-      const checked=age<370 ? stamp : steady ? scene.at : null;
+      // A fresh, independently checked scene is useful even when the
+      // detector finishes just inside the ordinary 370 ms window.
+      const checked=steady ? scene.at : age<370 ? stamp : null;
       if(age>=250)shot.slow=true;
       const box=data.match;
       if(!data.solo || data.count!==1 || data.retry || !box || !fits(box) ||
@@ -312,7 +314,9 @@ const TrainingPhoto = (() => {
       const consecutive=shot.clean && stamp-shot.checked<=370 && stamp-shot.reply<=370 && continuous(shot.box,box);
       shot.clean=consecutive?shot.clean+1:1;
       const prior=shot.box;shot.box=box;shot.reply=now;shot.checked=checked;shot.stamp=stamp;shot.clock=clock;
-      if(shot.clean<3){next(age>=370?16:110);return;}
+      // Space samples by capture time. Adding a fixed 110 ms after a
+      // 300 ms reply would break every pair of otherwise fresh samples.
+      if(shot.clean<3){next(Math.max(16,Math.min(110,170-age)));return;}
       clearInterval(tick);layer.replaceChildren();
       mode='tracking';buttons();previous=prior;confirmAgain=false;
       highlight(box,1,null,stamp,clock,false);

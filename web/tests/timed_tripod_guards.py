@@ -37,7 +37,7 @@ POSE="""()=>{
       const slow=['slow','swap','moving','late','overdue'].includes(phase);
       if(slow)data.inferenceMs=phase==='late'?60:phase==='overdue'?980:585;
       setTimeout(()=>{if(!this.closed)this.onmessage({data})},
-        phase==='stale'?480:phase==='overdue'?985:slow?590:20);
+        phase==='medium'?305:phase==='stale'?480:phase==='overdue'?985:slow?590:20);
     }
   };
 }"""
@@ -90,14 +90,14 @@ def run(browser, origin, case):
     p.evaluate('s=>window.observation=s',case)
     timed.click()
     row=q('#training-photo')
-    if case in ('slow','swap'):
+    if case in ('medium','slow','swap'):
         expect(q('#camera-analyze')).to_be_visible(timeout=10500)
         assert p.evaluate('starts')==1
         p.wait_for_function('window.samples===3')
         p.wait_for_timeout(1500)
         q('#camera-stop').click()
         p.wait_for_function('!!FitnessCamera.videoFor(FitnessWorkout.id())')
-        assert p.evaluate('FitnessCamera.videoFor(FitnessWorkout.id()).verified')==(case=='slow')
+        assert p.evaluate('FitnessCamera.videoFor(FitnessWorkout.id()).verified')==(case!='swap')
         assert not errors,errors
         p.close()
         print('PASS',case,flush=True)
@@ -139,7 +139,7 @@ if __name__=='__main__':
         try:
             with sync_playwright() as pw:
                 b=pw.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_CHROMIUM_EXECUTABLE'))
-                for case in os.getenv('CASES','pair cropped cancel move leave end freeze crowd partial empty different otherLane uncertain stale slow swap moving late overdue').split():
+                for case in os.getenv('CASES','pair cropped cancel move leave end freeze crowd partial empty different otherLane uncertain stale medium slow swap moving late overdue').split():
                     run(b,f'http://127.0.0.1:{server.server_port}/',case)
                 b.close()
         finally:
