@@ -1297,6 +1297,7 @@ final class TrainingFlowTests: XCTestCase {
         }
     }
 
+    @MainActor
     func testTripodLocksAndReleasesPhotoWithoutLeavingThePreview() {
         continueAfterFailure = false
         let app = XCUIApplication()
