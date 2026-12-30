@@ -52,3 +52,25 @@ test('static and one-frame dips never complete a set',()=>{
     assert.equal(tr.finish().partial,true);
   }
 });
+
+test('a single dim shaft between clear frames preserves tracking but cannot set a bottom',()=>{
+  const dim=()=>{
+    const g=picture(0,false,0,true);
+    // Same fixed background and a short low-contrast central segment.
+    g.set(picture().subarray(0,w*40));
+    g.fill(155,40*w);
+    for(let i=0;i<4;i++)g.fill(139,(100+i)*w+110,(100+i)*w+210);
+    return g;
+  };
+  const tr=start();
+  [1,10,20,30,null,28,18,8,1,0].forEach((d,i)=>{
+    assert.ok(tr.sample(d===null?dim():picture(d),(i+1)/8).ok);
+  });
+  const data=tr.finish();
+  assert.equal(data.partial,false);
+  assert.equal(data.cycles[0].bottom,500);
+  const uncertain=start();
+  [1,10,20,30,null,null].forEach((d,i)=>uncertain.sample(d===null?dim():picture(d),(i+1)/8));
+  assert.ok(uncertain.sample(picture(29),7/8).stop);
+  assert.deepEqual(uncertain.finish().marks,[]);
+});

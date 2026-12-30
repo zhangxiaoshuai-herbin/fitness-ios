@@ -73,7 +73,7 @@ globalThis.BenchTrack=(()=>{
     const guide=[bar.x0/w,yAt(bar.x0),bar.x1/w,yAt(bar.x1)];
     const depth=Math.max(h*.078,width*.095);
     const cycles=[];
-    let still=0,previous=first;
+    let still=0,previous=first,weak=false;
     let top=Math.round(time*1000),stable=1,last=bar,down=null,ended='',pts=null;
     const stop=reason=>({stop:ended=reason});
     function sample(g,t,stamp){
@@ -91,12 +91,20 @@ globalThis.BenchTrack=(()=>{
       if(still>=3)return stop('画面停顿，已停止计次。');
       const lines=find(g,w,h,last);
       const hit=lines[0];
-      if(!hit || hit.score<3 || (hit.score<5 && hit.x1-hit.x0<.60*width) || Math.abs(hit.tilt-bar.tilt)>.11 ||
+      if(!hit || hit.score<3 || (hit.score<5 && hit.x1-hit.x0<.48*width) || Math.abs(hit.tilt-bar.tilt)>.11 ||
           hit.x0>bar.x0+.38*width || hit.x1<bar.x1-.38*width ||
           hit.x1-hit.x0<.42*width || hit.y<bar.y-.06*h ||
           lines.some(l=>Math.abs(l.y-hit.y)>.043*h && l.score>hit.score*.9))return stop(uncertain);
       const now=Math.round(t*1000),dy=hit.y-bar.y;
       last={...bar,y:hit.y,tilt:hit.tilt};
+      // A single low-contrast shaft between two clearer pictures may
+      // keep the search window moving. Never use it to establish a low
+      // point, a top or the second sample supporting a repetition.
+      if(hit.score<5){
+        if(weak || dy<=depth*.30)return stop(uncertain);
+        weak=true;return {ok:true};
+      }
+      weak=false;
       if(dy<=depth*.30){
         if(down){
           if(down.samples<2 || down.max<depth || now-top<500 ||
@@ -115,7 +123,7 @@ globalThis.BenchTrack=(()=>{
       return {ok:true};
     }
     function finish(){
-      const pending=!!down || stable<2,partial=!!ended || pending || !cycles.length;
+      const pending=weak || !!down || stable<2,partial=!!ended || pending || !cycles.length;
       const reason=ended || (pending?'片尾未确认推起回位。':!cycles.length?'没有找到完整的杠铃往返。':'');
       return {cycles,marks:cycles.map(c=>c.end),partial,reason};
     }
