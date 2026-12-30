@@ -151,40 +151,6 @@ public class OfflineTrainingTest {
                 +"const wrap=async t=>{let f=await read(t);if(t>args[2]-.3)tailTrace.push([t,args[0].duration,!!f]);return f};"
                 +"wrap.stamp=read.stamp;wrap.terminal=async t=>{let f=await read.terminal(t);tailTrace.push([t,f?.time]);return f};return wrap}");
         }
-        if ("turn".equals(tag)) {
-            js("""
-                window.turnFrames=[];
-                window.Worker=class extends Worker {
-                  postMessage(msg,...args){
-                    if(msg.type==='sample' && msg.time>4.25 && msg.time<4.94){
-                      const c=new OffscreenCanvas(msg.image.width,msg.image.height);
-                      c.getContext('2d',{alpha:false}).drawImage(msg.image,0,0);
-                      turnFrames.push([msg.time,msg.stamp?.pts,c.transferToImageBitmap()]);
-                    }
-                    return super.postMessage(msg,...args);
-                  }
-                };
-                window.checkTurn=async()=>{
-                  const w=new originalWorker('./review-worker.js');
-                  const send=msg=>new Promise(resolve=>{w.onmessage=e=>resolve(e.data);w.postMessage(msg)});
-                  await send({type:'init'});
-                  for(const [time,pts,image] of turnFrames){
-                    const x=image.width,y=image.height;
-                    for(const s of [1,.87,.96,-.87,-.72]){
-                      const c=new OffscreenCanvas(Math.round(x*Math.abs(s)),Math.round(y*Math.abs(s)));
-                      const ctx=c.getContext('2d',{alpha:false,willReadFrequently:true});
-                      if(s<0)ctx.setTransform(-1,0,0,1,c.width,0);
-                      ctx.drawImage(image,0,0,c.width,c.height);
-                      const r=await send({type:'infer',time,image:c.transferToImageBitmap()});
-                      console.log('TURNPTS'+JSON.stringify([time,pts,s,x,y,r.poses.map(p=>[11,12,23,24,25,26,27,28].map(i=>{
-                        const v=p[s>0?i:i%2?i+1:i-1];return [Math.round((s>0?v.x:1-v.x)*x*100)/100,Math.round(v.y*y*100)/100,Math.round(v.visibility*100)];
-                      }))]));
-                    }
-                  }
-                  w.terminate();
-                };
-                """);
-        }
         int start=recordingStart(file);
         boolean moved="displacedOpening".equals(tag);
         String x=moved?".17":".52";
@@ -244,12 +210,6 @@ public class OfflineTrainingTest {
             js("document.querySelector('.clip-count').scrollIntoView({block:'center'})");
             screenshot(tag);
             android.util.Log.i("TestRunner",tag+" "+js("document.querySelector('.clip-count').innerText"));
-            if ("turn".equals(tag)) {
-                js("window.snapshots=[];console.log=(s)=>snapshots.push(s);checkTurn().then(()=>window.tdone=true).catch(e=>window.testError=e.message)");
-                waitFor("window.tdone",45);
-                int size=Integer.parseInt(js("snapshots.length"));
-                for(int i=0;i<size;i++)android.util.Log.i("TestRunner",js("snapshots["+i+"]"));
-            }
             if ("crossing".equals(tag)) {
                 assertEquals("true", js("!!document.querySelector('#count-break') && !document.querySelector('#count-apply')"
                      + " && document.querySelectorAll('.count-times button').length<=1"));
@@ -1121,6 +1081,40 @@ public class OfflineTrainingTest {
     @Test public void turnReplay() throws Exception {
         openPage();
         extraReview("squat-turn","徒手深蹲","turn");
+        // The normal eight-Hz grid can skip the double detection at 4.693 s
+        // by looking at a neighbour. Also force that exact decoded picture
+        // through the final-retry path, without modifying the model output.
+        js("""
+            (async()=>{
+              const v=document.createElement('video'),c=document.createElement('canvas');
+              v.muted=true;c.width=720;c.height=406;
+              const w=new originalWorker('./review-worker.js');
+              const abort=new AbortController();
+              const ask=msg=>new Promise(resolve=>{w.onmessage=e=>resolve(e.data);w.postMessage(msg)});
+              try{
+                await new Promise((ok,no)=>{v.onloadeddata=ok;v.onerror=no;v.src=URL.createObjectURL(movie)});
+                await ask({type:'init'});
+                const read=trainingSequence(v,c,5,abort.signal,movie,4.16);
+                const frame=async time=>{
+                  const image=await read(time);
+                  return {time,image,stamp:read.stamp(image),kind:'squat'};
+                };
+                const first=await frame(4.285);
+                await ask({type:'preview',...first});
+                await ask({type:'select',kind:'squat',index:0});
+                for(const t of [4.410,4.535]){
+                  if(!(await ask({type:'sample',...await frame(t)})).ok)throw Error('setup '+t);
+                }
+                (await read(4.660)).close();
+                const last=await frame(4.700);
+                const result=await ask({type:'sample',...last,retryLast:true});
+                window.checkedTurn=[Math.round(last.stamp.pts*1000),result.ok===true,result.reason??''];
+              }finally{w.terminate();abort.abort();URL.revokeObjectURL(v.src)}
+            })().catch(e=>window.testError=e.message);
+            """);
+        waitFor("window.checkedTurn",45);
+        android.util.Log.i("TestRunner","turn final frame "+js("checkedTurn"));
+        assertEquals("[4693,true,\"\"]",js("checkedTurn"));
     }
     @Test public void thighReplay() throws Exception {
         openPage();

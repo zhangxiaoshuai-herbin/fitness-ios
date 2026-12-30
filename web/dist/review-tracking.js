@@ -235,6 +235,45 @@ globalThis.ReviewTracking = (() => {
     }
     return sharedStance(a,small,b,other,history,w,h)?[a,b]:null;
   }
+  // At depth the two ordinary views can both hide one ankle. Do not
+  // infer it from a reflection. Require the full pair to repeat at a
+  // third scale and both stationary feet to reappear on the main body.
+  function repeatedWaist(views,history,w,h,mirrors,readPair){
+    const sorted=waistPair(views,w,h);
+    if(!sorted || history?.length!==3 || mirrors?.length!==2)return null;
+    const [a,x,b,y]=sorted;
+    const hidden=[27,28].filter(i=>!visible(a.pose[i]) && !visible(b.pose[i]));
+    if(hidden.length!==1 || !sameSquat([a,b,...mirrors],w,h))return null;
+    for(const i of [27,28]){
+      if(history.filter(p=>visible(p[i])).length<2 ||
+          !mirrors.every(m=>visible(m.pose[i]) && m.pose[i].visibility>=.85 &&
+            (m.pose[i].presence??1)>=.85))return null;
+    }
+    if(!mirrors.every(m=>sharedStance(m,x,m,y,history,w,h)))return null;
+    const extra=readPair();
+    if(extra?.length!==2)return null;
+    const third=waistPair([a,x,...extra],w,h);
+    if(!third)return null;
+    const [,,c,z]=third;
+    if(!sameSquat([a,b,c,...mirrors],w,h))return null;
+    // A new body, a different short torso or an independent leg vetoes
+    // this check. No landmarks are copied into the counting skeleton.
+    const near=(p,q,r)=>visible(p) && visible(q) &&
+      Math.hypot((p.x-q.x)*w,(p.y-q.y)*h)<r*a.body.span;
+    const nearKnee=hidden[0]===28?25:26;
+    for(const v of [x,y]){
+      if(changed(v.body.shirt,z.body.shirt) ||
+         ![11,12,23,24,27,28,nearKnee].every(i=>near(v.pose[i],z.pose[i],.2)))return null;
+      const knee=hidden[0]-2;
+      if(visible(v.pose[knee]) && visible(z.pose[knee]) && !near(v.pose[knee],z.pose[knee],.2))return null;
+    }
+    for(const i of [27,28]){
+      if(!mirrors.every(m=>near(m.pose[i],c.pose[i],.15)) ||
+         !history.every(p=>!visible(p[i]) || near(p[i],c.pose[i],.15)))return null;
+      for(const v of [a,b])if(visible(v.pose[i]) && !near(v.pose[i],c.pose[i],.15))return null;
+    }
+    return [a,b,c];
+  }
   function sharedStance(a,small,b,other,history,w,h){
     const near=(p,q,r)=>visible(p) && visible(q) &&
       Math.hypot((p.x-q.x)*w,(p.y-q.y)*h)<r;
@@ -405,5 +444,5 @@ globalThis.ReviewTracking = (() => {
       return {...p,x:1-p.x};
     });
   }
-  return {facingLeft,unflip,body,selectable,create,agrees,sameSide,sameSquat,waistPair,nestedSquat,stanceGrid,stillSquat,thighCandidate};
+  return {facingLeft,unflip,body,selectable,create,agrees,sameSide,sameSquat,waistPair,nestedSquat,repeatedWaist,stanceGrid,stillSquat,thighCandidate};
 })();

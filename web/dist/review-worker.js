@@ -99,6 +99,19 @@ function observe(image,time,prepared,sourceHeight=image.height,pull=false) {
   const bodies=poses.map((pose,i)=>ReviewTracking.body(pose,people[i],w,h));
   return {poses,bodies,w,h,time,pixels};
 }
+function pairAtScale(image,raw,scale){
+  const {w,h,pixels}=raw;
+  const canvas=new OffscreenCanvas(Math.round(w*scale),Math.round(h*scale));
+  const g=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
+  g.drawImage(image,0,0,canvas.width,canvas.height);
+  const sample=canvas.transferToImageBitmap();
+  try{
+    const poses=landmarks(sample);
+    if(poses.length!==2)return null;
+    const people=OutfitMatcher.people(pixels,poses);
+    return poses.map((pose,i)=>({pose,body:ReviewTracking.body(pose,people[i],w,h)}));
+  }finally{sample.close();canvas.width=canvas.height=0;}
+}
 function recheck(image,observation,resuming=false,scale=.87){
   const {w,h,bodies,poses}=observation;
   const width=Math.round(w*scale),height=Math.round(h*scale);
@@ -158,6 +171,8 @@ function recheck(image,observation,resuming=false,scale=.87){
       const primary=duplicate?views:
         ReviewTracking.nestedSquat(views,history,w,h) ||
         ReviewTracking.nestedSquat(views,history,w,h,[a,b]) ||
+        (observation.continuous && ReviewTracking.repeatedWaist(
+          views,history,w,h,[a,b],()=>pairAtScale(image,observation,.96))) ||
         (observation.resumedStance && ReviewTracking.stillSquat(
           views,history,w,h,[a,b],accepted,pixels));
       if(!primary || !ReviewTracking.sameSquat([...primary,a,b],w,h))return null;
@@ -316,6 +331,10 @@ async function run({type,image,time,index,kind,retryLast,stamp,prepared,sourceHe
       if(raw.resumedStance && (!(accepted.duration>0 && accepted.duration<=.21) ||
           stamp.pts-accepted.pts>.21))raw.resumedStance=null;
       if(resumed && !raw.resumedStance)return {...verdict,reason:'recent-stance',detected:soloSamples};
+      raw.continuous=squat && !held && !resumed && stance?.length===3 && soloSamples>=3 &&
+        accepted?.pose===stance[2] && stamp && stamp.duration>0 && stamp.duration<=.21 &&
+        accepted.duration>0 && accepted.duration<=.21 && stamp.pts>accepted.pts &&
+        stamp.pts>=accepted.pts+accepted.duration-.002 && stamp.pts-accepted.pts<=.21;
       const checked=recheck(image,raw,!!raw.resumedStance);
       if(!checked || (raw.resumedStance && !planted(accepted.pose,checked.points,w,h)))
         return {...verdict,reason:raw.reason||'recheck',detected:[soloSamples,!!raw.resumedStance]};
