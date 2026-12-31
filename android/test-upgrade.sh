@@ -90,6 +90,7 @@ fi
 if [[ "$suite" == all || "$suite" == turn ]]; then
   run_test turnReplay
   run_test crossing
+  run_test firstRiseReplay
 fi
 if [[ "$suite" == all || "$suite" == capture ]]; then
   run_test recordedReport

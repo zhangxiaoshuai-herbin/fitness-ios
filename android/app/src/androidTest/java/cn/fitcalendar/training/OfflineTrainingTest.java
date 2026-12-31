@@ -89,6 +89,7 @@ public class OfflineTrainingTest {
             case "squat-sparse": return 115;
             case "squat-thigh": return 85;
             case "squat-turn": return 119;
+            case "squat-first-rise": return 110;
             case "squat-regular": return 107;
             default: return 0;
         }
@@ -247,6 +248,7 @@ public class OfflineTrainingTest {
                     case "terminal" -> "[4.74,7.87]";
                     case "thigh" -> "[4.94,7.94]";
                     case "turn" -> "[5.61,8.74,11.74]";
+                    case "firstRise" -> "[5.602,8.602,11.603]";
                     default -> "[4.7,7.7,10.7]";
                 };
                 assertEquals("Expected full replay and correct return times for "+tag,"true",
@@ -978,6 +980,7 @@ public class OfflineTrainingTest {
 
     @Test public void reviewBeforeFinishingWorkout() throws Exception {
         startLockedCamera();
+        traceFirstRise();
         tap("#camera-confirm");
         js("window.firstPreview=document.querySelector('#live').srcObject");
         tap("#camera-record");
@@ -994,6 +997,7 @@ public class OfflineTrainingTest {
             tap("#count-confirm");
         }
         waitFor("['done','idle'].includes(document.querySelector('.clip-count')?.dataset.state)",225);
+        android.util.Log.i("TestRunner","Recorded first rise "+js("riseTrace"));
         expectCameraCount(3);
         String draft="JSON.parse(localStorage.getItem('fitness-workout-draft-v1'))";
         assertEquals("0",js(draft+".entries.filter(e=>e.videoClipID).length"));
@@ -1129,6 +1133,43 @@ public class OfflineTrainingTest {
         openPage();
         extraReview("squat-crossing","杠铃背蹲","crossing");
     }
+    // Only the bundled public squat test. No camera pixels or landmark
+    // coordinates are recorded. Keep requested times distinct from decoder PTS.
+    void traceFirstRise() throws Exception {
+        js("""
+            window.riseTrace=[];
+            window.Worker=class extends Worker{
+              constructor(path,...args){
+                super(path,...args);
+                if(!String(path).includes('review-worker'))return;
+                const send=this.postMessage.bind(this);
+                let request;
+                this.postMessage=(m,...a)=>{
+                  request=m.type==='sample'?[Math.round(m.time*1000),m.stamp?.pts,
+                    m.stamp?.duration,!!m.prepared,!!m.retryLast]:null;
+                  return send(m,...a);
+                };
+                this.addEventListener('message',({data:d})=>{
+                  if(request && (!d.ok || (request[0]>=4150 && request[0]<4810))){
+                    riseTrace.push([...request,!!d.ok,!!d.held,!!d.retry,d.reason,d.detected]);
+                  }
+                });
+              }
+            };
+            """);
+    }
+
+    @Test public void firstRiseReplay() throws Exception {
+        openPage();
+        traceFirstRise();
+        try {
+            extraReview("squat-first-rise","徒手深蹲","firstRise");
+        } finally {
+            android.util.Log.i("TestRunner","First rise "+js("riseTrace"));
+        }
+        assertEquals("true",js("riseTrace.some(t=>t[0]===4485 && t[1]!==null)"));
+    }
+
     @Test public void turnReplay() throws Exception {
         openPage();
         extraReview("squat-turn","徒手深蹲","turn");
