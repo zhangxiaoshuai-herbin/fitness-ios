@@ -57,7 +57,7 @@ const doubt = {match:null,count:1,retry:person().box};
 
 // Drive the real UI state machine with deterministic capture and result times.
 // No hardware, worker downloads, DOM dependencies or sleeps.
-async function camera(owner='one',startFresh=false) {
+async function camera(owner='one',startFresh=false,tripod=null) {
   let now = 0, tick, worker;
   const timers = new Set(), nodes = new Map();
   const node = () => ({
@@ -70,7 +70,14 @@ async function camera(owner='one',startFresh=false) {
         return force;
       }
     }(),
-    setAttribute(){}, scrollIntoView(){}, getContext:()=>({drawImage(){}}),
+    setAttribute(){}, scrollIntoView(){}, getContext:()=>({
+      drawImage(){},
+      getImageData(x,y,w,h){
+        const data=new Uint8ClampedArray(w*h*4);
+        if(tripod?.motion)data.fill(255,0,32);
+        return {width:w,height:h,data};
+      }
+    }),
     replaceChildren(...children){this.children=children;},
     append(child){this.children.push(child);}, querySelectorAll(){return this.children;}
   });
@@ -89,7 +96,7 @@ async function camera(owner='one',startFresh=false) {
       constructor(){worker=this;}
       postMessage(data,transfer){
         if(data.opening){this.port=transfer[2];return;}
-        this.last=data;
+        this.last=data;this.sentAt=now;
       }
       terminate(){}
     },
@@ -97,10 +104,19 @@ async function camera(owner='one',startFresh=false) {
     clearTimeout(t){timers.delete(t);}, setInterval(fn){tick=fn;},clearInterval(){tick=null;}
   };
   const ui = vm.runInNewContext(source+'\nTrainingPhoto;',ctx);
-  const input = {getVideoTracks:()=>[{readyState:'live'}]};
+  const input = {getVideoTracks:()=>[tripod?.track??{readyState:'live'}]};
   const video = {isConnected:true, srcObject:input, videoWidth:720, videoHeight:406, readyState:4, currentTime:1};
+  if(tripod){
+    video.getVideoPlaybackQuality=()=>({
+      totalVideoFrames:Math.floor(now/60),
+      droppedVideoFrames:tripod.stalled?Math.floor(now/60)-tripod.stalled:0
+    });
+    tripod.now=()=>now;
+  }
   const row = el('training-photo'), action = el('photo-action');
-  const sync = (recording,reviewing=false) => ui.sync({video,input,owner,active:true,recording,reviewing,refresh(){}});
+  const station=tripod?{position:()=>tripod.key,confirmed:()=>true,repeatAllowed:()=>false,
+    startTimed:()=>tripod.starts++}:{};
+  const sync = (recording,reviewing=false) => ui.sync({video,input,owner,active:true,recording,reviewing,refresh(){},...station});
   sync(false);
   action.onclick();
   worker.onmessage({data:{ready:true}});
@@ -110,6 +126,7 @@ async function camera(owner='one',startFresh=false) {
   assert.equal(worker.last.allowRetry,false);
   worker.onmessage({data:{solo:true,options:[{box:person().box,cue}]}});
   assert.equal(row.dataset.mode,'confirm');
+  if(tripod)video.currentTime+=.1;
   action.onclick();
   async function frame(data,age=40,delay=0,beforeReply) {
     const timer = [...timers].sort((a,b)=>a.at-b.at)[0];
@@ -158,6 +175,117 @@ async function camera(owner='one',startFresh=false) {
   }
   return {row,frame,worker,action,other:el('photo-secondary'),layer:el('photo-overlay'),verify:el('photo-verify'),ui,video,record,advance,coach,sync};
 }
+
+// Use the real sample and expiry timers, including the time spent waiting
+// for the next frame. Only the worker response and camera pixels are fake.
+async function tripodPreview(){
+  const tripod={key:Symbol(),track:{readyState:'live',enabled:true},starts:0};
+  const c=await camera('one',true,tripod);
+  let last=c.worker.last;
+  async function sample(){
+    for(let i=0;i<20 && last===c.worker.last;i++)await c.advance(i?15:0);
+    assert.notEqual(c.worker.last,last,'a new model input is required');
+    last=c.worker.last;
+    assert.ok(last.check);
+    assert.equal(last.verifyPreview,true);
+  }
+  async function reply(age=934,extra={}){
+    const ms=age-(tripod.now()-c.worker.sentAt);
+    assert.ok(ms>=0);
+    await c.advance(ms);
+    c.worker.onmessage({data:{...clear,solo:true,inferenceMs:age-10,...extra}});
+    assert.equal(tripod.starts,0,'a photo lock alone must never start the recorder');
+    return c.row.dataset.matched;
+  }
+  return {...c,tripod,sample,reply};
+}
+
+test('slow first-shot identification needs two separate solo matches and fresh frames',async()=>{
+  const {sample,reply,row,layer,advance}=await tripodPreview();
+  await sample();
+  assert.equal(await reply(),'no');
+  assert.equal(layer.children.length,0);
+  await sample();
+  assert.equal(await reply(),'yes');
+  assert.equal(layer.children.length,1);
+  await sample();
+  assert.equal(await reply(),'yes');
+  // Even a successful match expires while a later job is still pending.
+  await sample();
+  await advance(1051);
+  assert.equal(row.dataset.matched,'no');
+  assert.equal(layer.children.length,0);
+});
+
+test('a one-second inference can qualify twice without spending the expiry budget on a fixed delay',async()=>{
+  for(const age of [900,1000]){
+    const {sample,reply}=await tripodPreview();
+    await sample();
+    assert.equal(await reply(age),'no');
+    await sample();
+    assert.equal(await reply(age),'yes',String(age));
+  }
+});
+
+test('a queued one-second inference cannot resurrect an expired preview or authorize the next frames',async()=>{
+  const {sample,reply,row,layer,advance,worker}=await tripodPreview();
+  await sample();
+  assert.equal(await reply(),'no');
+  await sample();
+  assert.equal(await reply(),'yes');
+  await sample();
+  // The result itself took 1 s. Its short return trip (<150 ms) is
+  // insufficient evidence when the user has already lost the green box.
+  await advance(1051);
+  assert.equal(row.dataset.matched,'no');
+  worker.onmessage({data:{...clear,solo:true,inferenceMs:1000}});
+  assert.equal(row.dataset.matched,'no');
+  assert.equal(layer.children.length,0);
+  for(const expected of ['no','check']){
+    const prior=worker.last;
+    await advance(250);
+    assert.notEqual(worker.last,prior);
+    assert.ok(!worker.last.verifyPreview);
+    worker.onmessage({data:{...clear,solo:true}});
+    assert.equal(row.dataset.matched,expected);
+  }
+});
+
+test('slow first-shot checks reject a stale queue, delayed pixels or changed camera and wearer',async()=>{
+  for(const change of ['queue','late','noElapsed','clockOnly','counterOnly','fewFrames','noCounter','motion',
+      'position','track','resolution','crowd','partial','missing','retry','otherLane','record','review']){
+    const {tripod,video,worker,record,sync,sample,reply,advance}=await tripodPreview();
+    await sample();
+    assert.equal(await reply(),'no',change);
+    await sample();
+    if(change==='fewFrames'){
+      const base=Math.floor(worker.sentAt/60);
+      video.getVideoPlaybackQuality=()=>({droppedVideoFrames:0,totalVideoFrames:
+        base+[235,503,870].filter(ms=>tripod.now()-worker.sentAt>=ms).length});
+    }
+    await advance(310);
+    if(change==='clockOnly')tripod.stalled=video.getVideoPlaybackQuality().totalVideoFrames;
+    if(change==='counterOnly'){
+      const pausedAt=video.currentTime;
+      Object.defineProperty(video,'currentTime',{get:()=>pausedAt,set(){}});
+    }
+    if(change==='noCounter')delete video.getVideoPlaybackQuality;
+    if(change==='motion')tripod.motion=true;
+    if(change==='position')tripod.key=Symbol();
+    if(change==='track')tripod.track={...tripod.track};
+    if(change==='resolution')video.videoWidth=540;
+    if(change==='record')record();
+    if(change==='review')sync(false,true);
+    await advance(240);
+    tripod.motion=false;
+    const extra={
+      queue:{inferenceMs:784},noElapsed:{inferenceMs:null},
+      crowd:{count:2,solo:false,crowded:true},partial:{crowded:true},
+      missing:{match:null},retry:{retry:clear.match},otherLane:{match:person(.64).box}
+    }[change];
+    assert.notEqual(await reply(change==='late'?1050:934,extra),'yes',change);
+  }
+});
 
 test('review yields live inference and requires fresh wearer checks on return',async()=>{
   for(const shifted of [false,true]){

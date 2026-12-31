@@ -33,7 +33,7 @@ const TrainingPhoto = (() => {
     const alive=()=>!document.hidden && video.isConnected && video.srcObject===input &&
       input.getVideoTracks()[0]?.readyState==='live' && !input.getVideoTracks()[0]?.muted;
     const verify=el('photo-verify'),timed=el('photo-timed');
-    let place=null,waiting=null;
+    let place=null,waiting=null,preview=null;
     let followed=false, confirmAgain=false, pendingStamp=-Infinity;
     let retry=null,lastSample=-Infinity,lastCount=0,opening=null,checking=null;
     // The default live tracker never borrows a lane from an earlier set.
@@ -73,7 +73,7 @@ const TrainingPhoto = (() => {
       },Math.max(0,145-(performance.now()-frame.stamp)));
     }
     function clearPicture(){
-      discardSpare();
+      discardPreview();discardSpare();
       if(still) { still.width=0; still.height=0; still=null; }
       chosen=null; previous=null; retry=null; lastSample=-Infinity; lastCount=0; opening=null; checking=null;
       layer.replaceChildren();
@@ -248,7 +248,13 @@ const TrainingPhoto = (() => {
       const s=shot.scene;
       if(!s)return;
       const now=performance.now(),clock=video.currentTime;
-      if(now-s.at>=370 || now-s.stamp>=900 || clock<s.clock){shot.scene=null;return;}
+      if(now-s.at>=370 || now-s.stamp>=(shot.preview?1050:900) || clock<s.clock){shot.scene=null;return;}
+      if(shot.preview){
+        const frames=displayedFrames();
+        if(frames===null || frames<s.frames){shot.scene=null;return;}
+        if(frames===s.frames || clock===s.clock)return;
+        s.frames=frames;
+      }
       if(clock===s.clock)return;
       try{
         const live=s.pixels(video);
@@ -262,6 +268,53 @@ const TrainingPhoto = (() => {
         if(total>96*96*5){shot.scene=null;return;}
         s.clock=clock;s.at=now;s.seen++;
       }catch{shot.scene=null;}
+    }
+    // A late match alone must not turn a preview green. While a stationary
+    // lifter waits for the first set, compare the whole camera view with the
+    // sampled scene. This never grants shutter, audio or recorded-frame proof.
+    function displayedFrames(){
+      try{
+        const q=video.getVideoPlaybackQuality?.();
+        const n=q ? q.totalVideoFrames-(q.droppedVideoFrames||0) : video.webkitDecodedFrameCount;
+        return Number.isSafeInteger(n) && n>0 ? n : null;
+      }catch{return null;}
+    }
+    function discardPreview(){
+      if(!preview)return;
+      clearTimeout(preview.timer);preview.scene=null;preview=null;
+    }
+    function firstPreview(){
+      return mode==='tracking' && !waiting && !approval && !retry && !confirmAgain &&
+        (anchor || followed) && place?.firstLock && place.firstLock===retained?.lock &&
+        available() && place.track.enabled!==false && !video.paused && video.readyState>=2;
+    }
+    function observePreview(frame){
+      if(!firstPreview() || video.currentTime!==frame.clock)return;
+      const frames=displayedFrames();
+      if(frames===null)return;
+      const proof={preview:true,lock:place.firstLock};
+      watchScene(proof,frame);
+      if(!proof.scene)return;
+      proof.scene.frames=frames;
+      preview=proof;
+      const poll=()=>{
+        if(preview!==proof)return;
+        if(!firstPreview() || place.firstLock!==proof.lock){discardPreview();return;}
+        checkScene(proof);
+        if(!proof.scene){discardPreview();return;}
+        proof.timer=setTimeout(poll,90);
+      };
+      proof.timer=setTimeout(poll,200);
+    }
+    function steadyPreview(data,stamp,age){
+      if(!preview || age<900 || age>=1050 || !firstPreview() ||
+         place.firstLock!==preview.lock || !data.solo || data.count!==1 || data.crowded ||
+         data.retry || !continuous(place.box,data.match) ||
+         !Number.isFinite(data.inferenceMs) || data.inferenceMs>age+2 ||
+         age-data.inferenceMs>=150)return false;
+      checkScene(preview);
+      const s=preview.scene,now=performance.now();
+      return !!s && s.stamp===stamp && s.seen>=4 && now-s.at<120 && now-stamp<1050;
     }
     function arm(){
       if(!available() || timed.hidden || timed.disabled)return;
@@ -466,6 +519,7 @@ const TrainingPhoto = (() => {
     // A tap and the box on screen have different start times. Erase the
     // overlay on schedule. Never let a pending tap keep a stale box alive.
     function expireBox(){
+      discardPreview();
       layer.replaceChildren();previous=null;retry=null;opening=null;row.dataset.matched='no';verify.hidden=true;
       if(followed || anchor)confirmAgain=true;
       anchor=null;
@@ -609,6 +663,7 @@ const TrainingPhoto = (() => {
         }
         const timedSample=!freeze && waiting && stamp>=waiting.after;
         if(timedSample)watchScene(waiting,frameData);
+        else if(!freeze && !buffered && !refresh)observePreview(frameData);
         const image=await createImageBitmap(snapshot);
         if(!freeze){snapshot.width=0;snapshot.height=0;}
         if(token!==generation || !alive()){image.close();return;}
@@ -616,6 +671,8 @@ const TrainingPhoto = (() => {
         worker.onmessage=({data})=>{
           if(token!==generation || !alive())return;
           clearTimeout(deadline);requesting=false;
+          const stable=!data.failed && steadyPreview(data,stamp,performance.now()-stamp);
+          discardPreview();
           if(data.failed){fail();return;}
           if(!freeze && (reviewing || stamp<=resumedAt)){next(0);return;}
           if(place?.firstLock && (data.count>1 || data.crowded)){
@@ -642,7 +699,12 @@ const TrainingPhoto = (() => {
               expireBox();next(65);return;
             }
             if(age>=900 && refreshApproval(data,stamp,clock))return;
-            highlight(age<900?data.match:null,data.count,data.retry,stamp,clock,data.returning);
+            highlight((age<900 || stable)?data.match:null,data.count,data.retry,stamp,clock,data.returning);
+            // The camera has already advanced during this inference. Keep
+            // the original expiry; do not charge another idle interval.
+            if(stable)next(0);
+            else if(age>=900 && data.solo && data.match && !recording && !approval &&
+                    row.dataset.matched==='no')status('画面有延迟，请站稳片刻，等新画面再核对。');
             const locked=age<370 && data.count===1 && row.dataset.matched==='yes' && !retry && !confirmAgain;
             if(recording)window.CoachVoice?.feedback(data.coach,locked);
             // Trust the pending frame only after confirming its predecessor.
@@ -663,7 +725,7 @@ const TrainingPhoto = (() => {
           window.CoachVoice?.query() : null);
         const canRefresh=!!(allowRetry && coach?.kind==='squat' && !opening &&
           (!checking || stamp>checking.start+1000));
-        worker.postMessage({image,timed:!!timedSample,check:freeze?null:cue,allowRetry,coach,clock,canRefresh,refresh:!!refresh},[image]);
+        worker.postMessage({image,timed:!!timedSample,verifyPreview:!!preview,check:freeze?null:cue,allowRetry,coach,clock,canRefresh,refresh:!!refresh},[image]);
         if(coach && allowRetry)reserve(coach,frameData);
       }catch{if(token===generation)fail();}
     }
@@ -759,7 +821,7 @@ const TrainingPhoto = (() => {
       if(recording===value)return;
       if(!value){opening=null;checking=null;}
       else approval=null;
-      discardSpare();
+      discardPreview();discardSpare();
       recording=value;buttons();
       if(confirmAgain && row.dataset.matched==='check')recheck();
     }};
