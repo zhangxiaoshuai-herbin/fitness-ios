@@ -95,8 +95,8 @@ def run(browser, origin, case):
     assert p.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
     p.evaluate('s=>window.observation=s',case)
     row=q('#training-photo')
-    if case in ('lockOnly','lockFull','cancel'):
-        if case=='cancel':
+    if case in ('lockOnly','lockFull','cancel','cancelMove','lockCrowd','lockPartial'):
+        if case in ('cancel','cancelMove'):
             timed.click()
             expect(row).to_have_attribute('data-mode','waiting')
             q('#photo-secondary').click()
@@ -104,6 +104,26 @@ def run(browser, origin, case):
             expect(q('#photo-action')).to_have_text('只锁定，稍后拍')
             q('#photo-action').click()
         expect(row).to_have_attribute('data-mode','tracking')
+        if case in ('cancelMove','lockCrowd','lockPartial'):
+            expect(timed).to_be_visible()
+            if case=='cancelMove':
+                p.evaluate("window.rackShift=96")
+                expect(q('#camera-record')).to_be_disabled()
+            else:
+                p.evaluate('s=>window.observation=s','crowd' if case=='lockCrowd' else 'partial')
+            expect(timed).to_be_hidden()
+            p.evaluate("window.observation='solo';window.rackShift=0")
+            expect(q('#camera-record')).to_be_enabled(timeout=7000)
+            # Even restoring the old view cannot revive the first-shot shortcut.
+            p.wait_for_timeout(6000)
+            expect(timed).to_be_hidden()
+            timed.dispatch_event('click')
+            expect(row).to_have_attribute('data-mode','tracking')
+            assert p.evaluate('[starts,photos]')==[0,1]
+            assert not errors,errors
+            p.close()
+            print('PASS',case,flush=True)
+            return
         if full:
             expect(confirm).to_be_visible()
             expect(confirm).not_to_be_checked()
@@ -184,7 +204,7 @@ if __name__=='__main__':
         try:
             with sync_playwright() as pw:
                 b=pw.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_CHROMIUM_EXECUTABLE'))
-                for case in os.getenv('CASES','pair cropped cancel lockOnly lockFull move leave end freeze crowd partial empty different otherLane uncertain stale medium slow swap moving late overdue').split():
+                for case in os.getenv('CASES','pair cropped cancel lockOnly lockFull cancelMove lockCrowd lockPartial move leave end freeze crowd partial empty different otherLane uncertain stale medium slow swap moving late overdue').split():
                     run(b,f'http://127.0.0.1:{server.server_port}/',case)
                 b.close()
         finally:

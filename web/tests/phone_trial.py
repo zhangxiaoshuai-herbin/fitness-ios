@@ -1100,6 +1100,10 @@ def check_consecutive_and_voice(browser, width):
         if case=="自由拍摄换器械":
             expect(q("#cameraResult option[data-guide=autoGuideCase]").first).to_be_disabled()
             q("#guideWait").fill("7.87")
+        if case=="取消延时开拍":
+            expect(q("#cameraHint")).to_contain_text("不用重拍照片")
+            choose("cameraResult","没有延时入口")
+            expect(q("#cameraResult")).to_have_value("没有延时入口")
         if case=="偏移方向提示":
             expect(q("#cameraHint")).to_contain_text("偏移时不能开录")
             expect(q("#cameraResult option[data-guide=recordCase]").first).to_be_disabled()

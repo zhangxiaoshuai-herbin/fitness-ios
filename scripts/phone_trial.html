@@ -107,7 +107,7 @@ textarea {resize:vertical;line-height:1.65;min-height:220px}
 <option data-guide="recordCase">要滚动才能开拍或停止</option><option data-guide="recordCase">取景框被操作区遮住</option><option data-guide="recordCase">录像时计时不走</option><option data-guide="recordCase">第二组计时没有归零</option>
 <option data-guide="changeGuideCase">换器械后仍显示原来的虚线</option><option data-guide="changeGuideCase">新器械未对齐就能开录</option><option data-guide="changeGuideCase">必须重开相机才能换器械</option>
 <option data-confirm>需要再次点确认</option><option data-confirm>一直停在黄框</option><option data-confirm>确认前就变绿</option><option data-confirm>误锁旁人</option><option data-confirm>再换位置仍沿用绿框</option>
-<option data-timer="delayFirst delayNext">没有延时入口</option><option data-timer="delayFirst delayNext">倒计时结束前就开录</option>
+<option data-timer="delayFirst delayNext delayStop">没有延时入口</option><option data-timer="delayFirst delayNext">倒计时结束前就开录</option>
 <option data-timer="delayFirst delayNext">站回原位仍未开录</option><option data-timer="delayFirst delayNext">未回位却开录</option>
 <option data-timer="delayNext">下一组又要拍照或校准</option><option data-timer="delayStop">取消后仍开录</option>
 <option data-timer="delayMoved">挪动机位后仍开录</option>
@@ -334,7 +334,7 @@ const cameraInstructions = [
   "从自由拍摄进入，不选动作。先让深蹲架虚线变绿。保持相机打开，在未录像时把镜头转向训练凳。只让一台器械入画。从训练凳完整入镜开始计时，直到凳子的虚线变绿。没有对齐时不能开录。再转回深蹲架，检查能否自动切回来。",
   "在本次训练打开三脚架。先对齐机位，徒手深蹲要先确认全身入镜。拍照后点「是我，5 秒后录」，回到原位。计时从点按钮到录像计时出现，包括 5 秒倒计时。若少于 5 秒，选「倒计时结束前就开录」。",
   "第一组点「结束并分析」，确认记组，保持相机和三脚架不动。回到取景后点「延时 5 秒」，回到原位站稳。计时从点按钮到新录像计时出现，包括倒计时。取景恢复耗时另测「原机位连拍」。",
-  "空手试拍，倒计时期间点「取消开拍」。等 10 秒，检查录像没有启动、没有多出新片段。再点一次延时按钮应能重新倒计时。",
+  "第一组空手试拍，倒计时期间点「取消开拍」。保持单人入镜，不动三脚架。等 10 秒，确认没开录、没多出新片段。直接点「延时 5 秒」重试，不用重拍照片。若按钮消失，选「没有延时入口」。",
   "在空场地试拍，倒计时期间把镜头转到旁边再转回来。等 10 秒，确认旧倒计时不能开录。再次开拍应由本人主动发起。",
   "找一台两侧都能取景的高位下拉机，空场测试。先让配重塔在画面右侧，等虚线变绿。把三脚架移到另一侧，旧机位应失效。从配重塔在左侧完整入镜起计时，直到新虚线方向正确并变绿。保持三脚架不动，试录两段，第二段应能沿用新机位。"
 ];

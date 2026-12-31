@@ -28,6 +28,19 @@ def run(browser, origin):
             return start.apply(this,args);
           };
         }""")
+        if os.getenv('FITNESS_CANCEL_FIRST')=='1':
+            p.evaluate('window.startTap=performance.now()')
+            q('#photo-timed').click()
+            expect(q('#training-photo')).to_have_attribute('data-mode','waiting')
+            p.evaluate('window.firstLock=TrainingPhoto.lockFor(FitnessWorkout.id())')
+            q('#photo-secondary').click()
+            expect(q('#training-photo')).to_have_attribute('data-mode','tracking')
+            p.wait_for_timeout(6000)
+            assert p.evaluate('starts.length===0 && !!firstLock && firstLock===TrainingPhoto.lockFor(FitnessWorkout.id())')
+            expect(q('#camera-confirm')).to_be_checked()
+            expect(q('#photo-timed')).to_have_text('延时 5 秒')
+            expect(q('#photo-timed')).to_be_visible()
+            shot('retry')
         for i in range(2):
             if i:
                 p.evaluate('fixture.currentTime=0')
