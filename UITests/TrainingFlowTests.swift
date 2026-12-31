@@ -1281,18 +1281,11 @@ final class TrainingFlowTests: XCTestCase {
         XCTAssertFalse(report.waitForExistence(timeout: 9))
         XCTAssertFalse(app.navigationBars["训练录像分析"].exists)
         for number in 1...2 {
-            if number == 1 {
-                let release = app.buttons["capture.releasePhoto"]
-                waitForVisibleAction(release)
-                release.tap()
-                waitForVisibleAction(lock)
-                lock.tap()
-                waitForVisibleAction(timed)
-                timed.tap()
-            } else {
-                waitForVisibleAction(again)
-                again.tap()
-            }
+            // Retry the cancelled first take and record the next set with
+            // the same photo. Neither action should open the photo picker.
+            waitForVisibleAction(again)
+            XCTAssertFalse(timed.exists)
+            again.tap()
             waitForVisibleAction(stop, timeout: 4)
             attachPreview("第" + String(number) + "组回位倒计时", in: app)
             XCTAssertFalse(report.exists)
