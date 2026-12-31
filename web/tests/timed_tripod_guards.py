@@ -117,6 +117,7 @@ def run(browser, origin, case):
             # Even restoring the old view cannot revive the first-shot shortcut.
             p.wait_for_timeout(6000)
             expect(timed).to_be_hidden()
+            expect(q('#photo-hint')).not_to_contain_text('回到原位后自动核对本人')
             timed.dispatch_event('click')
             expect(row).to_have_attribute('data-mode','tracking')
             assert p.evaluate('[starts,photos]')==[0,1]
@@ -139,6 +140,15 @@ def run(browser, origin, case):
         expect(timed).to_be_visible()
         expect(timed).to_be_enabled()
         expect(timed).to_have_text('延时 5 秒')
+        if case=='cancel':
+            expect(q('#photo-hint')).to_contain_text('回到原位后自动核对本人')
+            expect(q('#photo-verify')).to_be_visible()
+            assert p.evaluate('''()=>{
+                const bg=id=>getComputedStyle(document.querySelector(id)).backgroundColor;
+                return bg('#photo-timed')!==bg('#photo-verify') &&
+                  bg('#photo-verify')===bg('#camera-record') &&
+                  document.documentElement.scrollWidth<=innerWidth+1;
+            }''')
         timed.evaluate("""button=>button.addEventListener('click',()=>{
           window.retryAt=performance.now();
         },{capture:true,once:true})""")

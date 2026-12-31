@@ -194,6 +194,11 @@ const TrainingPhoto = (() => {
         if(primary.textContent!==action)primary.textContent=action;
       }
       const first=mode==='confirm', needsFrame=!timed.hidden && !confirmed();
+      const retryReady=!timed.hidden && !first && !needsFrame && !!place?.firstLock;
+      if(row.classList.contains('timed-retry')!==retryReady){
+        row.classList.toggle('timed-retry',retryReady);
+        if(mode==='tracking' && row.dataset.matched==='check')recheck();
+      }
       if(first && chosen && place){
         status(timed.hidden?'机位有变化。先锁定本人，等画面稳定再录。':
           needsFrame?'绿框里是你吗？试做时全程都在画面内，再确认开录。':
@@ -330,7 +335,9 @@ const TrainingPhoto = (() => {
     function recheck(){
       verify.hidden=recording || !!approval;
       status(recording?'录像继续，先练完这组。停录后再核对黄框。':
-        approval?'正在重新确认位置…':followed?'跟踪中断过。请确认黄框里是你，再继续跟随。':'请看实时画面，确认黄框里是你。');
+        approval?'正在重新确认位置…':
+        row.classList.contains('timed-retry')?'点「延时 5 秒」，回到原位后自动核对本人。':
+        followed?'跟踪中断过。请确认黄框里是你，再继续跟随。':'请看实时画面，确认黄框里是你。');
     }
     // A tentative observation can only remove a box. A second unclear
     // sample, a stale result, an empty frame or an extra person ends the

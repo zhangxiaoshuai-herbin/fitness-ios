@@ -62,7 +62,15 @@ async function camera(owner='one',startFresh=false) {
   const timers = new Set(), nodes = new Map();
   const node = () => ({
     dataset:{}, style:{}, clientWidth:720, clientHeight:406, children:[],
-    classList:{add(){},remove(){}}, setAttribute(){}, scrollIntoView(){}, getContext:()=>({drawImage(){}}),
+    classList:new class extends Set {
+      contains(name){return this.has(name);}
+      remove(name){this.delete(name);}
+      toggle(name,force=!this.has(name)){
+        if(force)this.add(name);else this.delete(name);
+        return force;
+      }
+    }(),
+    setAttribute(){}, scrollIntoView(){}, getContext:()=>({drawImage(){}}),
     replaceChildren(...children){this.children=children;},
     append(child){this.children.push(child);}, querySelectorAll(){return this.children;}
   });
