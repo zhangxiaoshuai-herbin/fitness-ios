@@ -217,6 +217,47 @@ test('slow first-shot identification needs two separate solo matches and fresh f
   assert.equal(layer.children.length,0);
 });
 
+test('one sparse first preview is discarded and two new matching poses are required',async()=>{
+  for(const change of ['same','shift','secondPerson','queue','motion','tooOld','clockFrozen','twice']){
+    const {sample,reply,video,tripod,worker,advance,row}=await tripodPreview();
+    const counter=video.getVideoPlaybackQuality;
+    await sample();
+    async function sparse(){
+      const start=worker.sentAt,base=counter().totalVideoFrames;
+      video.getVideoPlaybackQuality=()=>({totalVideoFrames:base+
+        (change==='clockFrozen'?0:[245,530,800].filter(t=>tripod.now()-start>=t).length)});
+      await advance(295);
+      if(change==='motion')tripod.motion=true;
+      await advance(310);
+      tripod.motion=false;
+      assert.equal(await reply(change==='tooOld'?1050:919,change==='queue'?{inferenceMs:600}:{}),'no',change);
+      video.getVideoPlaybackQuality=counter;
+    }
+    await sparse();
+    // Neither the old pose nor the photo counts as a fresh live observation.
+    if(['queue','motion','tooOld','clockFrozen'].includes(change)){
+      for(const expected of ['no','check']){
+        await advance(225);
+        worker.onmessage({data:{...clear,solo:true}});
+        assert.equal(row.dataset.matched,expected,change);
+      }
+      continue;
+    }
+    await sample();
+    if(change==='twice'){
+      await sparse();
+      await advance(120);
+      assert.ok(!worker.last.verifyPreview);
+      continue;
+    }
+    assert.equal(await reply(794),'no',change);
+    await sample();
+    const next=change==='shift'?{match:person(.63).box}:
+      change==='secondPerson'?{count:2,match:null,crowded:true,solo:false}:{};
+    assert.equal((await reply(735,next))==='yes',change==='same',change);
+  }
+});
+
 test('a one-second inference can qualify twice without spending the expiry budget on a fixed delay',async()=>{
   for(const age of [900,1000]){
     const {sample,reply}=await tripodPreview();

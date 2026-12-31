@@ -98,8 +98,14 @@
     constructor(path,...args){
       super(path,...args);
       if(!String(path).includes('photo-worker'))return;
-      let stamp;
+      let stamp,observations=0;
       this.addEventListener('message',({data})=>{
+        if('count' in data && ++observations<=5)setTimeout(()=>{
+          const v=document.getElementById('live'),row=document.getElementById('training-photo');
+          const q=v?.getVideoPlaybackQuality?.();
+          console.info('Initial preview',Math.round(performance.now()),row?.dataset.matched,
+            Math.round(1000*v?.currentTime),q?.totalVideoFrames,q?.droppedVideoFrames);
+        },0);
         if('count' in data)console.info('Camera observation',Math.round(performance.now()),Math.round(performance.now()-stamp),data.count,!!data.match,data.inferenceMs==null?'preview':Math.round(data.inferenceMs));
       });
       const send=this.postMessage.bind(this);
