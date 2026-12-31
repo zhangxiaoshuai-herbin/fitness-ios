@@ -168,6 +168,45 @@ SIMULATE = """scenes=>{
       check(recovered.ready && !recovered.reverse && !recovered.reused,'opposite requires a stable hold',recovered);
       cases.push([id+'-opposite',rails.length]);
     }
+    // Some WebViews need several polls to restart the preview after encoding.
+    // Simulate a moving video clock but no new displayed frame. The previous
+    // tripod position must not authorize a shutter while the preview is stale.
+    const restarts=['same','pausedClock','shift','covered','stream','timeout','lateFirst','noCounter'];
+    if(guide.otherSide)restarts.push('swapSide');
+    for(const change of restarts){
+      start();draw('aligned');
+      const counted=change!=='noCounter';
+      if(counted)c.webkitDecodedFrameCount=22;
+      const next=()=>{if(counted)c.webkitDecodedFrameCount++;return read(null)};
+      check(Array.from({length:9},next).at(-1).ready,'lock before delay');
+      const key=gate.positionKey();
+      check(gate.resume(c,now),'waiting for camera restart');
+      if(change==='lateFirst')now+=1440;
+      else for(let i=0;i<(change==='timeout'?9:4);i++){
+        now+=180;
+        if(change==='pausedClock')c.webkitDecodedFrameCount++;
+        else if(counted)c.currentTime=now/1000;
+        const waiting=gate.sampleMachine(c,null,now);
+        check(!waiting.ready && !gate.positionKey(),'no shutter on unchanged frame',waiting);
+      }
+      if(change==='swapSide'){reverse=true;draw('aligned');}
+      if(change==='shift')draw('aligned',34);
+      if(change==='covered')draw(0);
+      if(change==='stream')c.srcObject={};
+      const first=next();
+      if(change==='same'||change==='pausedClock'){
+        check(first.ready && first.reused && gate.positionKey()===key,'keep original position after decoder pause',first);
+        now+=540;
+        check(!gate.sampleMachine(c,null,now).ready && !gate.positionKey(),'normal preview freeze blocks again');
+        check(!next().ready,'new hold after normal freeze');
+      }else{
+        check(!first.ready && !first.reused && !gate.positionKey(),'drop old position on '+change,first);
+      }
+      reverse=false;draw('aligned');
+      const aligned=Array.from({length:9},next).at(-1);
+      check(aligned.ready && gate.positionKey()!==key && !aligned.message.includes('沿用'),'fresh hold after '+change,aligned);
+      delete c.webkitDecodedFrameCount;
+    }
     start();c.webkitDecodedFrameCount=1;draw('aligned');
     check(!hold().some(r=>r.ready),'frozen preview');
     cases.push([id,rails.length]);

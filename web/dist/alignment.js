@@ -356,6 +356,7 @@ window.FitnessAlignment = (() => {
     let priorHint=null, carried=false, positionKey, lastView;
 
     function clearHold() {
+      previewDeadline=null;
       positionKey=Symbol();
       priorHint=null;
       carried=false;
@@ -374,7 +375,7 @@ window.FitnessAlignment = (() => {
       clearHold();
       verdict = result('frame', '请先开启摄像头。');
     }
-    let repeat=false,matched=null;
+    let repeat=false,matched=null,previewDeadline=null;
     // Keep only a short-lived reference in this open camera. The first
     // post-recording preview must be new, from the same source and pose.
     function resume(afterReview=null, now=performance.now()) {
@@ -390,6 +391,11 @@ window.FitnessAlignment = (() => {
         }
         lastAdvance=now;lastTime=time;lastPresented=shown;
       }
+      // A decoder can pause briefly after stop. Keep only the reference,
+      // never shutter permission, until both the media clock and displayed
+      // frame count advance. A clock alone cannot justify the longer wait.
+      previewDeadline=afterReview && key.startsWith('machine:') && lastPresented!==null
+        ? now+1500 : null;
       repeat=true;
       verdict=result('checking','正在核对机位…');
       return true;
@@ -414,13 +420,17 @@ window.FitnessAlignment = (() => {
         key=mode;source=input;dimensions=size;freeTrack=track;
       }
       lastSample=now;
+      if(previewDeadline!==null && now>previewDeadline){
+        clearHold();locked=repeat=false;
+      }
       if(video.currentTime===lastTime || (presented!==null && presented===lastPresented)){
-        if(now-lastAdvance>450){
+        if(previewDeadline===null && now-lastAdvance>450){
           clearHold();locked=repeat=false;
           verdict=result('frame','画面停顿了，正在等待新画面。');
         }
         return verdict;
       }
+      previewDeadline=null;
       lastTime=video.currentTime;lastAdvance=now;lastPresented=presented;
       let frame;
       try{ frame=readFrame(context,video); }
@@ -529,7 +539,7 @@ window.FitnessAlignment = (() => {
     reset();
     // Expose an opaque continuity check, never the reference pixels.
     return {reset, resume, sampleMachine, sampleFree,
-      positionKey:()=>locked && !invalidated && reference ? positionKey : null};
+      positionKey:()=>verdict.ready && locked && !invalidated && reference ? positionKey : null};
   }
   return {create,correction};
 })();
