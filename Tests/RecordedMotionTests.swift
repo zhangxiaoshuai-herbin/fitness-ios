@@ -124,6 +124,8 @@ final class RecordedMotionTests: XCTestCase {
             return StationPose(joints: joints)
         }
         XCTAssertNotNil(recover(farShoulder(13), from: farShoulder(6)))
+        XCTAssertNotNil(recover(farShoulder(13), from: farShoulder(8.25)))
+        XCTAssertNil(recover(farShoulder(13), from: farShoulder(8.5)))
         XCTAssertNil(recover(farShoulder(13, ankle: 0.38), from: farShoulder(6)))
         XCTAssertNil(recover(farShoulder(13), from: farShoulder(10)))
         XCTAssertNil(recover(farShoulder(13), from: farShoulder(4)))

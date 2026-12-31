@@ -164,7 +164,10 @@ struct StationPose {
             // A far shoulder may shift once between frames and again in
             // the rotated estimate. Require both shifts to be small, the
             // shoulder midpoint to stay put, and a clear current limb.
-            guard fixed.shouldersMatch(previous, limit: 8), shouldersMatch(fixed, limit: 8),
+            // Split the ordinary 12-pixel squared displacement budget
+            // equally between the temporal and projection comparisons.
+            let perView = CGFloat(12) / CGFloat(2).squareRoot()
+            guard fixed.shouldersMatch(previous, limit: perView), shouldersMatch(fixed, limit: perView),
                   shoulderCenterDistance(to: previous) <= 8, strongestLeg >= 0.40 else { return nil }
         }
         return torso(lockedTo: seed, previous: previous, legPress: true)
