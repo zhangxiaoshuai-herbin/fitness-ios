@@ -29,7 +29,7 @@ public class OfflineTrainingTest {
             if ("true".equals(js("Boolean(" + expression + ")"))) return;
             SystemClock.sleep(250);
         }
-        if (expression.contains("#camera-record")) {
+        if (expression.contains("#camera-record") || expression.contains("rackState()")) {
             android.util.Log.e("TestRunner","Framing before timeout "+js("window.cameraSteps"));
         }
         fail(expression + " timed out " + js("window.rackState?.() || document.querySelector('.clip-count')?.innerText || document.body.innerText.slice(-550)+' '+window.testError"));
@@ -801,6 +801,7 @@ public class OfflineTrainingTest {
         tap("#camera-stop");
         waitFor("document.querySelector('#camera-saved').innerText.includes('已保存')",20);
         waitFor(right+" && !rackState()[9] && rackState()[6].includes('沿用')",15);
+        android.util.Log.i("TestRunner","Tower repeat "+js("cameraSteps"));
         // The old alignment cannot immediately unlock the opposite view.
         js("""
             window.sawNewHold=false;
@@ -840,7 +841,8 @@ public class OfflineTrainingTest {
         screenshot("rackBlocked");
         js("window.rackMode='ready'");
         waitFor("!document.querySelector('#camera-record').disabled",20);
-        assertEquals("true",js("document.querySelector('#capture-progress').value===1 && !document.querySelector('.machine-outline .miss')"));
+        String ready="document.querySelector('#capture-progress').value===1 && !document.querySelector('.machine-outline .miss')";
+        if (!"true".equals(js(ready))) fail("Rack lost alignment "+js("[rackState(),cameraSteps]"));
         screenshot("rackReady");
         js("window.rackMode='covered'");
         waitFor("document.querySelector('#camera-record').disabled && !document.querySelector('.ref-marker.marked')",10);

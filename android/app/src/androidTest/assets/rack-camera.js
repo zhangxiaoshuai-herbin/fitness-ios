@@ -13,6 +13,23 @@
       document.querySelectorAll('.ref-marker.marked').length,el('camera-status').textContent,
       document.querySelector('.machine-outline .miss')?.dataset.rail,el('capture-progress').value,el('camera-record').disabled];
   };
+  // Only the generated camera's status, media clock and frame counts.
+  // A final "ready" snapshot cannot tell reuse from a second alignment.
+  window.cameraSteps=[];
+  let prior='';
+  const display=document.getElementById('camera-viewport');
+  if(display)new MutationObserver(()=>{
+    const video=document.getElementById('live');
+    if(!video)return;
+    const state=rackState();
+    const status=[state[6],state[9],display.dataset.guide,display.dataset.reverse].join('|');
+    if(status===prior)return;
+    prior=status;
+    const q=video.getVideoPlaybackQuality?.();
+    cameraSteps.push([Math.round(performance.now()),Math.round(1000*state[1]),
+      frame,q?.totalVideoFrames,q?.droppedVideoFrames,status]);
+    if(cameraSteps.length>16)cameraSteps.shift();
+  }).observe(display,{attributes:true});
   function paint(){
     const wall=g.createLinearGradient(0,0,380,210);
     wall.addColorStop(0,'#454843');wall.addColorStop(.42,'#77796f');wall.addColorStop(1,'#393f3e');
