@@ -136,8 +136,13 @@ struct TrainingAppearance: Equatable, Sendable {
     /// Negative evidence only, after optical tracking and the two-way torso
     /// match have succeeded. Created afresh for each user-selected segment.
     struct ClipContinuity {
+        private enum View { case both, left, right }
+        private struct Shorts {
+            let view: View
+            let color: Color
+        }
         private let originalShirt: Color?
-        private let originalShorts: Color?
+        private let originalShorts: Shorts?
         private var missing: [TorsoLocation] = []
 
         init(person: PosePerson, image: CGImage) {
@@ -147,31 +152,60 @@ struct TrainingAppearance: Equatable, Sendable {
             originalShorts = pixels.flatMap { Self.clearShorts(in: $0, person: person, shirt: shirt) }
         }
 
-        // Only two independent, uniform thigh patches can contradict the seed.
-        // In profile the far knee may be a projection of the near knee.
-        private static func clearShorts(in pixels: Pixels, person: PosePerson, shirt: Color?) -> Color? {
-            func thigh(_ hip: Joint, _ knee: Joint) -> (samples: [Color], center: CGPoint, radius: CGFloat)? {
-                guard (person.joints[hip]?.confidence ?? 0) >= 0.65,
-                      (person.joints[knee]?.confidence ?? 0) >= 0.65,
-                      let start = TrainingAppearance.point(hip, on: person),
-                      let end = TrainingAppearance.point(knee, on: person) else { return nil }
-                let a = pixels.location(start), b = pixels.location(end)
-                let dx = b.x - a.x, dy = b.y - a.y
-                let samples = pixels.strip(a, b, start: 0.25, end: 0.50, minimum: 18)
-                guard samples.count == 35 else { return nil }
-                let center = CGPoint(x: a.x + 0.375 * dx, y: a.y + 0.375 * dy)
-                return (samples, center, hypot(dx, dy) * 0.145)
+        private struct Thigh {
+            let hip, knee, center: CGPoint
+            let length: CGFloat
+            let confidence: Float
+
+            init?(_ person: PosePerson, _ pixels: Pixels, _ hipName: Joint, _ kneeName: Joint) {
+                guard let h = person.joints[hipName], let k = person.joints[kneeName],
+                      h.confidence > 0, k.confidence > 0,
+                      (0...1).contains(h.location.x), (0...1).contains(h.location.y),
+                      (0...1).contains(k.location.x), (0...1).contains(k.location.y) else { return nil }
+                confidence = min(h.confidence, k.confidence)
+                hip = pixels.location(CGPoint(x: h.location.x, y: 1 - h.location.y))
+                knee = pixels.location(CGPoint(x: k.location.x, y: 1 - k.location.y))
+                let dx = knee.x - hip.x, dy = knee.y - hip.y
+                length = hypot(dx, dy)
+                guard length > 0 else { return nil }
+                center = CGPoint(x: hip.x + 0.375 * dx, y: hip.y + 0.375 * dy)
             }
-            guard let shirt, let left = thigh(.leftHip, .leftKnee), let right = thigh(.rightHip, .rightKnee),
-                  hypot(left.center.x - right.center.x, left.center.y - right.center.y) > left.radius + right.radius,
-                  let color = Color.median(left.samples + right.samples),
-                  TrainingAppearance(top: shirt, bottom: color) != nil,
-                  shirt.chromaChange(color) > 26 || abs(shirt.light - color.light) > 50 else { return nil }
-            for patch in [left.samples, right.samples] {
+        }
+
+        // Check the two patches against one shared colour. An occluded area
+        // cannot be rescued by a good reading elsewhere on the garment.
+        private static func uniform(_ a: [Color], _ b: [Color], minimum: Int) -> Color? {
+            guard a.count == 35, b.count == 35, let color = Color.median(a + b) else { return nil }
+            for patch in [a, b] {
                 let stable = patch.filter { $0.chromaChange(color) <= 16 && abs($0.light - color.light) <= 32 }
-                guard stable.count * 5 >= patch.count * 4 else { return nil }
+                guard stable.count >= minimum else { return nil }
             }
             return color
+        }
+
+        private static func clearShorts(in pixels: Pixels, person: PosePerson, shirt: Color?) -> Shorts? {
+            guard let shirt, let left = Thigh(person, pixels, .leftHip, .leftKnee),
+                  let right = Thigh(person, pixels, .rightHip, .rightKnee) else { return nil }
+            let apart = hypot(left.center.x - right.center.x, left.center.y - right.center.y) >
+                0.145 * (left.length + right.length)
+            if apart && min(left.confidence, right.confidence) >= 0.65 {
+                let a = pixels.strip(left.hip, left.knee, start: 0.25, end: 0.50, minimum: 18)
+                let b = pixels.strip(right.hip, right.knee, start: 0.25, end: 0.50, minimum: 18)
+                guard let color = uniform(a, b, minimum: 28),
+                      TrainingAppearance(top: shirt, bottom: color) != nil,
+                      shirt.chromaChange(color) > 26 || abs(shirt.light - color.light) > 50 else { return nil }
+                return Shorts(view: .both, color: color)
+            }
+            // In profile, require a clear near side and two disjoint strips
+            // on it. A missing far joint or two tied projections is ambiguous.
+            let useLeft = left.confidence > right.confidence
+            let near = useLeft ? left : right
+            guard near.confidence >= 0.85, abs(left.confidence - right.confidence) >= 0.15,
+                  near.length >= 40 else { return nil }
+            let a = pixels.strip(near.hip, near.knee, start: 0.21, end: 0.33, minimum: 40)
+            let b = pixels.strip(near.hip, near.knee, start: 0.38, end: 0.50, minimum: 40)
+            guard let color = uniform(a, b, minimum: 32) else { return nil }
+            return Shorts(view: useLeft ? .left : .right, color: color)
         }
 
         mutating func conflicts(from previous: PoseFrame, selected: Int, to current: PoseFrame, candidate: Int) -> Bool {
@@ -194,7 +228,12 @@ struct TrainingAppearance: Equatable, Sendable {
                     return true
                 }
                 if let originalShorts, let shorts = Self.clearShorts(in: pixels, person: person, shirt: shirt),
-                   originalShorts.differentHue(from: shorts) { return true }
+                   originalShorts.view == shorts.view, originalShorts.color.differentHue(from: shorts.color) {
+                    // Low-contrast clothing at the start is common in profile.
+                    // Neither shirt (e.g. a loose hem) can prove a substitution.
+                    if shorts.view == .both || (shorts.color.differentHue(from: originalShirt) &&
+                        shorts.color.differentHue(from: shirt)) { return true }
+                }
             }
             // One missed detection must not erase a nearby bystander. A
             // farther lifter in a separate lane expires after one more check.
@@ -258,7 +297,8 @@ struct TrainingAppearance: Equatable, Sendable {
             func difference(_ x: UInt8, _ y: UInt8) -> Double {
                 abs((Double(x) - light) / scale - (Double(y) - other.light) / otherScale)
             }
-            return max(difference(r, other.r), difference(g, other.g), difference(b, other.b)) > 0.48
+            let dr = difference(r, other.r), dg = difference(g, other.g), db = difference(b, other.b)
+            return dr * dr + dg * dg + db * db > 0.60 * 0.60
         }
 
         static func median(_ values: [Self]) -> Self? {

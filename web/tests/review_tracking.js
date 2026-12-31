@@ -60,6 +60,14 @@ test('a dark shadow, clipped colour or same hue at a different brightness cannot
     assert.equal(run.next([{...torso(),legColor}],.125).index,0);
   }
 });
+test('a profile colour mismatch must come from the same near leg and neither shirt',()=>{
+  const outfit=(color,side=0)=>({...torso(100,100,[63,64,67]),profileLeg:{color,side}});
+  const seed=outfit([62,60,62]);
+  const run=create([seed],0,0);
+  assert.equal(run.next([outfit([181,25,19],1)],.125).index,0);
+  assert.equal(run.next([outfit([70,65,63])],.25).index,0);
+  assert.ok(run.next([outfit([181,25,19])],.375).stop);
+});
 test('single visible side yields the same aspect-correct torso in two orientations',()=>{
   for(const [w,h] of [[720,406],[406,720]]){
     const pts=Array(33).fill(null);

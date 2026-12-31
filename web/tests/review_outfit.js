@@ -36,7 +36,7 @@ function frame(angle,outfit){
   return {pose,width,height,data};
 }
 
-async function review(after){
+async function review(after,profile=false){
   const worker={importScripts(){},self:{},OutfitMatcher,ReviewTracking,RepCycles,
     detector:{detect:image=>({landmarks:[image.pose]})},
     OffscreenCanvas:class {
@@ -44,14 +44,19 @@ async function review(after){
       getContext(){return {drawImage(image){this.image=image;},getImageData(){return this.image;}};}
     }};
   vm.runInNewContext(readFileSync(require.resolve('../dist/review-worker.js'),'utf8'),worker);
-  const kind='squat',image=frame(angles[0],first);
+  function nextFrame(i){
+    const take=frame(angles[i],i<changeAt?first:after);
+    if(profile)take.pose[26].visibility=.31;
+    return take;
+  }
+  const kind='squat',image=nextFrame(0);
   const preview=await worker.run({type:'preview',kind,image,time:0});
   assert.equal(preview.options.length,1);
   assert.equal(preview.options[0].selectable,true);
   await worker.run({type:'select',kind,index:0});
   let stoppedAt=null;
   for(let i=1;i<angles.length;i++){
-    const image=frame(angles[i],i<changeAt?first:after);
+    const image=nextFrame(i);
     const verdict=await worker.run({type:'sample',kind,image,time:i/8});
     if(verdict.stop){stoppedAt=i;break;}
     assert.equal(verdict.ok,true);
@@ -68,6 +73,17 @@ test('a different athlete in the same lane and shirt cannot contribute the only 
   const {stoppedAt,report}=await review(replacement);
   assert.equal(stoppedAt,changeAt,'unverified return marks: '+JSON.stringify(report.marks));
   assert.deepEqual(report.marks,[]);
+});
+
+test('side view rejects a substituted lower garment but tolerates a shirt covering it',async()=>{
+  const {stoppedAt,report}=await review(replacement,true);
+  assert.equal(stoppedAt,changeAt);
+  assert.deepEqual(report.marks,[]);
+  for(const look of [first,{shirt:first.shirt,shorts:first.shirt}]){
+    const result=await review(look,true);
+    assert.equal(result.stoppedAt,null);
+    assert.deepEqual(result.report.marks,[2125]);
+  }
 });
 
 test('the original athlete completes the same squat through a mild lighting shift',async()=>{

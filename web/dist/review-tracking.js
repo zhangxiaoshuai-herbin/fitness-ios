@@ -23,7 +23,7 @@ globalThis.ReviewTracking = (() => {
     const la=light(a),lb=light(b),sa=scale(a),sb=scale(b);
     return la>=18 && la<=230 && lb>=18 && lb<=230 &&
       a.some((v,i)=>Math.abs(v-la-b[i]+lb)>38) &&
-      a.some((v,i)=>Math.abs((v-la)/sa-(b[i]-lb)/sb)>.48);
+      Math.hypot(...a.map((v,i)=>(v-la)/sa-(b[i]-lb)/sb))>.60;
   }
   function body(points,person,w,h) {
     const sides=[0,1].filter(i=>visible(points?.[11+i]) && visible(points?.[23+i]));
@@ -32,7 +32,7 @@ globalThis.ReviewTracking = (() => {
     const x0=w*mean(11,'x'), y0=h*mean(11,'y'), dx=w*mean(23,'x')-x0, dy=h*mean(23,'y')-y0;
     const span=Math.hypot(dx,dy);
     if (!(span>=Math.max(12,Math.min(w,h)*.055))) return null;
-    return {x:x0+dx/2,y:y0+dy/2,dx,dy,span,box:person.box,shirt:person.shirt,legColor:person.legColor};
+    return {x:x0+dx/2,y:y0+dy/2,dx,dy,span,box:person.box,shirt:person.shirt,legColor:person.legColor,profileLeg:person.profileLeg};
   }
   function overlap(a,b) {
     const x=Math.max(0,Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x));
@@ -48,8 +48,16 @@ globalThis.ReviewTracking = (() => {
     if (!selectable(bodies,index)) throw new RangeError('请从人物分开的画面开始。');
     // Keep only the selected opening's reference. Never learn a replacement
     // from a later observation or use trouser colour to pick a person.
-    const {shirt,legColor}=bodies[index];
-    const conflicts=p=>differentHue(legColor,p.legColor);
+    const {shirt,legColor,profileLeg}=bodies[index];
+    const conflicts=p=>{
+      if (differentHue(legColor,p.legColor)) return true;
+      // In side view the far leg is often hidden. A change must be on the
+      // same side and clearly different from both shirts, even during a bend.
+      const leg=p.profileLeg;
+      return profileLeg && leg && profileLeg.side===leg.side &&
+        differentHue(profileLeg.color,leg.color) && differentHue(shirt,leg.color) &&
+        differentHue(p.shirt,leg.color);
+    };
     let last=bodies[index], others=bodies.filter(p=>p!==last), previous=[], earlier=[], previousTime=time, earlierTime=time, stopped=false;
     const stop=reason=>{stopped=true;return {stop:reason};};
     function next(frame,now) {

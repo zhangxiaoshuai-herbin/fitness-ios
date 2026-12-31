@@ -89,27 +89,37 @@ globalThis.OutfitMatcher = (() => {
     return person;
   }
 
-  // A contradiction during replay needs two distinct, unobscured patches.
-  // A lone knee, loose shirt or mixed colours provide no negative evidence.
-  function clearShorts(image, pose, shirt) {
-    if (!shirt) return null;
-    const thighs = [];
-    for (const side of [0, 1]) {
-      const hip = pose[23 + side], knee = pose[25 + side];
-      if (![hip,knee].every(p=>point(p) && p.visibility>=.65 && (p.presence??1)>=.65)) return null;
-      const dx = (knee.x-hip.x)*image.width, dy = (knee.y-hip.y)*image.height;
-      thighs.push({x:hip.x*image.width+.375*dx, y:hip.y*image.height+.375*dy,
-                   radius:.145*Math.hypot(dx,dy),hip,knee});
+  // Require two complete, uniform samples. With one near leg visible,
+  // use separate bands along it, and keep these apart from two-leg checks.
+  function checkFabric(image, pose, person) {
+    person.legColor=null;
+    if (!person.shirt) return;
+    const thighs=[];
+    for (const side of [0,1]) {
+      const hip=pose[23+side], knee=pose[25+side];
+      if (![hip,knee].every(p=>inFrame(p?.x) && inFrame(p.y) &&
+          inFrame(p.visibility) && inFrame(p.presence??1))) return;
+      const confidence=Math.min(hip.visibility,knee.visibility,hip.presence??1,knee.presence??1);
+      if (confidence<=0) return;
+      const dx=(knee.x-hip.x)*image.width, dy=(knee.y-hip.y)*image.height;
+      if (!dx && !dy) return;
+      thighs.push({hip,knee,side,confidence,x:hip.x*image.width+.375*dx,
+                   y:hip.y*image.height+.375*dy,radius:.145*Math.hypot(dx,dy)});
     }
-    const [a,b] = thighs;
-    if (Math.hypot(a.x-b.x,a.y-b.y)<=a.radius+b.radius) return null;
-    const patches = thighs.map(t=>strip(image,t.hip,t.knee,.25,.50,18));
-    if (patches.some(p=>p.length!==35)) return null;
-    const shorts = median(patches[0].concat(patches[1]));
-    if (!usable({shirt,shorts}) ||
-        (chroma(shirt,shorts)<=26 && Math.abs(light(shirt)-light(shorts))<=50)) return null;
-    return patches.every(p=>p.filter(c=>chroma(c,shorts)<=16 &&
-        Math.abs(light(c)-light(shorts))<=32).length>=28) ? shorts : null;
+    const [a,b]=thighs;
+    const separate=Math.hypot(a.x-b.x,a.y-b.y)>a.radius+b.radius;
+    const near=a.confidence>b.confidence?a:b;
+    const both=separate && Math.min(a.confidence,b.confidence)>=.65;
+    if (!both && (near.confidence<.85 || Math.abs(a.confidence-b.confidence)<.15)) return;
+    const patches=both ? thighs.map(t=>strip(image,t.hip,t.knee,.25,.50,18)) :
+      [[.21,.33],[.38,.50]].map(([lo,hi])=>strip(image,near.hip,near.knee,lo,hi,40));
+    if (patches.some(p=>p.length!==35)) return;
+    const shorts=median(patches[0].concat(patches[1])), shirt=person.shirt;
+    if (!shorts || !patches.every(p=>p.filter(c=>chroma(c,shorts)<=16 &&
+        Math.abs(light(c)-light(shorts))<=32).length>=(both?28:32))) return;
+    if (!both) person.profileLeg={side:near.side,color:shorts};
+    else if (usable({shirt,shorts}) && (chroma(shirt,shorts)>26 ||
+             Math.abs(light(shirt)-light(shorts))>50)) person.legColor=shorts;
   }
 
   function people(image, poses, {review=false}={}) {
@@ -119,7 +129,7 @@ globalThis.OutfitMatcher = (() => {
     // Keep every candidate, including partial detections, in the detector's original order.
     return Array.from(poses, pose => {
       const person = measure(valid ? image : null, pose);
-      if (review) person.legColor = clearShorts(image, pose, person.shirt);
+      if (review) checkFabric(image, pose, person);
       return person;
     });
   }

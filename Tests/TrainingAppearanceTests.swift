@@ -228,6 +228,59 @@ final class TrainingAppearanceTests: XCTestCase {
         }
     }
 
+    private func profile(_ shirt: RGB, _ shorts: RGB, leftNear: Bool = true,
+                         overlapping: Bool = false, hem: Bool = false,
+                         nearConfidence: Float = 0.95, farConfidence: Float = 0.45) throws -> PoseFrame {
+        let frame = try scene([(0.5, shirt, shorts)], longShirt: hem)
+        let subject = frame.people[0]
+        var joints = subject.joints
+        typealias Name = VNHumanBodyPoseObservation.JointName
+        let pairs: [(Name, Name)] = [(.leftHip, .rightHip), (.leftKnee, .rightKnee)]
+        for (left, right) in pairs {
+            let near = leftNear ? left : right, far = leftNear ? right : left
+            let a = try XCTUnwrap(subject.joints[near]), b = try XCTUnwrap(subject.joints[far])
+            joints[near] = .init(location: a.location, confidence: nearConfidence)
+            joints[far] = .init(location: overlapping ? a.location : b.location, confidence: farConfidence)
+        }
+        let person = PosePerson(joints: joints, torso: subject.torso, box: subject.box)
+        return PoseFrame(image: frame.image, people: [person], time: 0)
+    }
+
+    func testProfileShortsRequireTwoClearStripsOnTheSameNearSide() throws {
+        // Red to yellow changes the combined tint while each individual
+        // normalized channel shifts by less than 0.48.
+        let yellow: RGB = (214, 181, 27)
+        for left in [true, false] {
+            let first = try profile(red, red, leftNear: left)
+            XCTAssertNil(TrainingAppearance(frame: first, person: 0))
+            var check = TrainingAppearance.ClipContinuity(person: first.people[0], image: first.image)
+            let changed = try profile(red, yellow, leftNear: left)
+            let projected = try profile(red, yellow, leftNear: left, overlapping: true, farConfidence: 0.70)
+            let uncertain = [
+                try profile(red, yellow, leftNear: !left),
+                try profile(red, yellow, leftNear: left, nearConfidence: 0.80),
+                try profile(red, yellow, leftNear: left, overlapping: true, farConfidence: 0.83),
+                try profile(red, yellow, leftNear: left, hem: true),
+                try profile(red, (85, 25, 21), leftNear: left)
+            ]
+            for frame in uncertain {
+                XCTAssertFalse(check.conflicts(from: first, selected: 0, to: frame, candidate: 0))
+            }
+            XCTAssertTrue(check.conflicts(from: first, selected: 0, to: changed, candidate: 0))
+            XCTAssertTrue(check.conflicts(from: first, selected: 0, to: projected, candidate: 0))
+        }
+    }
+
+    func testProfileShortsMustDifferFromBothShirts() throws {
+        let orange: RGB = (190, 75, 33), yellow: RGB = (214, 181, 27)
+        for (a, b) in [(red, orange), (orange, red)] {
+            let first = try profile(a, blue)
+            let changed = try profile(b, yellow)
+            var check = TrainingAppearance.ClipContinuity(person: first.people[0], image: first.image)
+            XCTAssertFalse(check.conflicts(from: first, selected: 0, to: changed, candidate: 0))
+        }
+    }
+
     func testTrackingRejectsAReversedTorsoInTheSameBoxAndSameOutfit() throws {
         let first = try scene([(0.5, blue, black)], lying: true)
         let original = first.people[0]
