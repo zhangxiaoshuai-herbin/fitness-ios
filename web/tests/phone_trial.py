@@ -735,6 +735,23 @@ def check_station_and_wait(browser, width):
     expect(q("#result")).to_contain_text("训练记录已保存 · 不到 0.01 秒 1 条")
     expect(q("#result")).to_contain_text("训练摘要就绪 · 有明确秒数的中位数 0.03 秒（1 条）")
     expect(q("#result")).to_contain_text("录像结果保存（含排队） · 有明确秒数的中位数 4.82 秒（1 条）")
+    expect(q("#result")).to_contain_text("结束时可看 1/4 段 · 结束后才出结果 1 段")
+    expect(q("#result")).to_contain_text("仍在等 1 段 · 计时中断 1 段")
+    expect(q("#result")).to_contain_text("有明确秒数的 1 段，等待中位数 4.82 秒")
+    # No implied zero for missing values, and no pooling across device, build or exercise.
+    assert page.evaluate("""() => {
+        const base=rows.find(r=>r.appVideo===4.82);
+        const times=[10,3,4,5,6,7,8,9,2,100,0,null].map(appVideo=>({...base,appVideo}));
+        const others=[{model:'iPhone Air'},{os:'26.3'},{build:'303'},{source:'健身房工位'},
+            {exercise:'卧推'}].map(change=>({...base,...change,appVideo:null,appVideoState:choice('appVideoState',1)}));
+        const out=readyAtFinish([...times,...others]);
+        return out.includes("结束时可看 0/11 段 · 结束后才出结果 11 段") &&
+            out.includes("等待不足 0.01 秒 1 段") &&
+            out.some(line=>line.includes("中位数 6.5 秒 · 90% 在 10 秒内")) &&
+            out.filter(line=>line.includes("结束时可看 1/1 段")).length===5 &&
+            !readyAtFinish(times.slice(0,9)).some(line=>line.includes("90%")) &&
+            readyAtFinish([{...base,appVideo:null}]).length===0;
+    }""")
     for status in ("结束时已有结果", "还在等结果", "未测完"):
         expect(q("#result")).to_contain_text(status + " 1 段")
     q("#buildFilter").select_option("301")
@@ -754,6 +771,7 @@ def check_station_and_wait(browser, width):
     assert "手动报告等待（秒）2" in text and "手动录像等待（秒）9" in text
     assert "训练记录已保存 不到 0.01 秒" in text and "训练摘要就绪 0.03 秒" in text
     assert "录像结果保存（含排队） 4.82 秒" in text and "录像 · 未测完" in text
+    assert "结束时可看 1/4 段" in text and "仍在等 1 段" in text
     assert "扫码交接" not in text and "999" not in text
     assert page.evaluate("document.body.scrollWidth <= innerWidth")
     assert not errors, errors

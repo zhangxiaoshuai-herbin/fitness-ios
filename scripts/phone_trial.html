@@ -784,6 +784,37 @@ function stationDetail(r) {
   return checks.length ? "扫码交接 · "+checks.join(" · ") : "";
 }
 const appNames = {appWrite:"训练记录已保存",appReady:"训练摘要就绪",appVideo:"录像结果保存（含排队）"};
+// Only clips with an observed state at finish belong in the denominator.
+// A recorded zero is a result saved just AFTER finish, not an instant result.
+function readyAtFinish(rows) {
+  const groups=new Map();
+  for (const r of rows) {
+    if (!r.appVideoState && !Number.isFinite(r.appVideo)) continue;
+    const label=device(r)+" · 构建 "+r.build+" · "+r.exercise+" · "+r.source;
+    if (!groups.has(label)) groups.set(label,{count:0,ready:0,pending:0,stopped:0,times:[],tiny:0});
+    const g=groups.get(label);
+    if (r.appVideoState===choice("appVideoState",1)) g.ready++;
+    else if (r.appVideoState===choice("appVideoState",2)) g.pending++;
+    else if (r.appVideoState===choice("appVideoState",3)) g.stopped++;
+    else if (r.appVideo===0) g.tiny++;
+    else if (r.appVideo>0) g.times.push(r.appVideo);
+    else continue;
+    g.count++;
+  }
+  const lines=[];
+  for (const [label,g] of groups) {
+    if (!g.count) continue;
+    lines.push(label,"结束时可看 "+g.ready+"/"+g.count+" 段 · 结束后才出结果 "+(g.times.length+g.tiny)+" 段");
+    if (g.pending || g.stopped) lines.push("仍在等 "+g.pending+" 段 · 计时中断 "+g.stopped+" 段");
+    if (g.tiny) lines.push("等待不足 0.01 秒 "+g.tiny+" 段");
+    if (g.times.length) {
+      const ordered=g.times.slice().sort((a,b)=>a-b);
+      const tail=ordered.length>=10 ? " · 90% 在 "+ordered[Math.ceil(ordered.length*0.9)-1]+" 秒内" : "";
+      lines.push("有明确秒数的 "+ordered.length+" 段，等待中位数 "+median(ordered)+" 秒"+tail);
+    }
+  }
+  return lines.length ? ["","点结束时能看几段录像结果","按已记录状态的片段统计。等待含排队，未完成的不算入用时。",...lines] : [];
+}
 function appWaitSummary(rows) {
   const lines=[];
   for (const id of appTimes) {
@@ -799,7 +830,7 @@ function appWaitSummary(rows) {
     const n=opt.value && rows.filter(r=>r.appVideoState===opt.value).length;
     if (n) lines.push(opt.text+" "+n+" 段");
   }
-  return lines.length ? ["","App 计时（与手动计时分开）",...lines] : [];
+  return lines.length ? ["","App 计时（与手动计时分开）",...lines,...readyAtFinish(rows)] : [];
 }
 function appWaitDetail(r) {
   const parts=appTimes.filter(id=>Number.isFinite(r[id])).map(id=>
