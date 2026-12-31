@@ -929,6 +929,15 @@ public class OfflineTrainingTest {
             +"document.querySelector('#photo-timed').addEventListener('click',()=>window.timerTap=performance.now(),true)");
         tap("#photo-timed");
         waitFor(row+".dataset.mode==='waiting'",4);
+        js("window.firstLock=TrainingPhoto.lockFor(FitnessWorkout.id())");
+        tap("#photo-secondary");
+        waitFor(row+".dataset.mode==='tracking' && !document.querySelector('#photo-timed').hidden",6);
+        SystemClock.sleep(6000);
+        assertEquals("true",js("timerStarts.length===0 && firstPreview===document.querySelector('#live').srcObject"
+            +" && !!firstLock && firstLock===TrainingPhoto.lockFor(FitnessWorkout.id())"
+            +" && document.querySelector('#camera-confirm').checked && !document.querySelector('#photo-timed').disabled"));
+        tap("#photo-timed");
+        waitFor(row+".dataset.mode==='waiting'",4);
         SystemClock.sleep(1100);
         assertEquals("0",js("timerStarts.length"));
         try {

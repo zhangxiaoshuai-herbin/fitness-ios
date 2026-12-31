@@ -1,12 +1,15 @@
 """Use the real guide on a generated rack. The pose replies are controlled."""
 from rack_capture import (ROOT, ASSET, StaticFiles, ThreadingHTTPServer, Thread, partial,
                           sync_playwright, expect, os, Path)
+from general_capture import CAMERA
 
 POSE="""()=>{
   const box={x:.41,y:.18,width:.20,height:.33};
-  window.starts=0;
+  window.starts=window.photos=0;
   const original=MediaRecorder.prototype.start;
-  MediaRecorder.prototype.start=function(...a){starts++;return original.apply(this,a)};
+  MediaRecorder.prototype.start=function(...a){
+    starts++;window.startedAt=performance.now();return original.apply(this,a);
+  };
   window.Worker=class {
     terminate(){this.closed=true}
     postMessage({image,check,opening},transfer){
@@ -18,6 +21,7 @@ POSE="""()=>{
         setTimeout(()=>port.postMessage({first:box,second:box,third}),1250);
         return;
       }
+      if(image && !check)photos++;
       image?.close();
       const phase=window.observation;
       let data=!image?{ready:true}:!check?
@@ -48,7 +52,8 @@ def run(browser, origin, case):
     errors=[]
     p.on('pageerror',lambda e: errors.append(str(e)))
     p.goto(origin+'#train')
-    p.evaluate("FitnessWorkout.start('自由训练','杠铃背蹲')")
+    full=case=='lockFull'
+    p.evaluate("name=>FitnessWorkout.start('自由训练',name)",'徒手深蹲' if full else '杠铃背蹲')
     q=p.locator
     q('#workout-camera').click()
     camera=ASSET.read_text(encoding='utf8').replace(
@@ -60,11 +65,12 @@ def run(browser, origin, case):
     if case=='moving':
         camera=camera.replace("if(window.rackMode==='covered')",
           "rect(188,178,25,22,frame%4<2?'#fff':'#000');if(window.rackMode==='covered')")
-    p.evaluate(camera)
+    p.evaluate(CAMERA if full else camera)
     p.evaluate(POSE)
-    p.evaluate("window.rackMode='ready'")
+    p.evaluate("mockCamera.mode='texture'" if full else "window.rackMode='ready'")
     q('#camera-start').click()
-    expect(q('#camera-record')).to_be_enabled(timeout=11000)
+    confirm=q('#camera-confirm')
+    expect(confirm if full else q('#camera-record')).to_be_enabled(timeout=11000)
     if case in ('pair','cropped'):
         p.evaluate('s=>window.observation=s',case)
     q('#photo-action').click()
@@ -83,13 +89,52 @@ def run(browser, origin, case):
         print('PASS',case,flush=True)
         return
     expect(timed).to_be_visible(timeout=12000)
-    expect(timed).to_have_text('是我，5 秒后录')
+    expect(timed).to_have_text('是我，已入镜 · 5 秒后录' if full else '是我，5 秒后录')
     expect(q('.photo-solo')).to_be_visible()
     expect(q('#photo-overlay button')).to_have_count(0)
     assert p.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
     p.evaluate('s=>window.observation=s',case)
-    timed.click()
     row=q('#training-photo')
+    if case in ('lockOnly','lockFull','cancel'):
+        if case=='cancel':
+            timed.click()
+            expect(row).to_have_attribute('data-mode','waiting')
+            q('#photo-secondary').click()
+        else:
+            expect(q('#photo-action')).to_have_text('只锁定，稍后拍')
+            q('#photo-action').click()
+        expect(row).to_have_attribute('data-mode','tracking')
+        if full:
+            expect(confirm).to_be_visible()
+            expect(confirm).not_to_be_checked()
+            expect(q('#camera-record')).to_be_disabled()
+            timed.dispatch_event('click')
+            expect(row).to_have_attribute('data-mode','tracking')
+            expect(confirm).not_to_be_checked()
+        # Neither confirming a photo nor an abandoned countdown starts a take.
+        p.wait_for_timeout(6000)
+        assert p.evaluate('[starts,photos]')==[0,1]
+        if full:
+            confirm.check()
+        expect(timed).to_be_visible()
+        expect(timed).to_be_enabled()
+        expect(timed).to_have_text('延时 5 秒')
+        timed.evaluate("""button=>button.addEventListener('click',()=>{
+          window.retryAt=performance.now();
+        },{capture:true,once:true})""")
+        timed.click()
+        expect(row).to_have_attribute('data-mode','waiting')
+        expect(q('#camera-analyze')).to_be_visible(timeout=10500)
+        assert p.evaluate('startedAt-retryAt')>=5000
+        p.wait_for_timeout(1300)
+        q('#camera-stop').click()
+        p.wait_for_function('!!FitnessCamera.videoFor(FitnessWorkout.id())')
+        assert p.evaluate('[starts,photos]')==[1,1]
+        assert not errors,errors
+        p.close()
+        print('PASS',case,flush=True)
+        return
+    timed.click()
     if case in ('medium','slow','swap'):
         expect(q('#camera-analyze')).to_be_visible(timeout=10500)
         assert p.evaluate('starts')==1
@@ -102,9 +147,7 @@ def run(browser, origin, case):
         p.close()
         print('PASS',case,flush=True)
         return
-    if case=='cancel':
-        q('#photo-secondary').click()
-    elif case=='move':
+    if case=='move':
         p.evaluate("window.rackShift=96")
         expect(q('#camera-record')).to_be_disabled()
     elif case=='leave':
@@ -117,14 +160,16 @@ def run(browser, origin, case):
     if case not in ['end','leave']:
         expect(row).not_to_have_attribute('data-mode','waiting',timeout=10000)
     p.evaluate("window.observation='solo';window.rackShift=0")
-    if case in ['cancel','move','leave','end','freeze','crowd','partial']:
+    if case in ['move','leave','end','freeze','crowd','partial']:
         p.wait_for_timeout(6000)
     else:
         p.wait_for_timeout(500)
     assert p.evaluate('starts')==0,(case,p.evaluate('starts'))
-    if case=='move':
+    if case in ('move','crowd','partial'):
         expect(q('#camera-record')).to_be_enabled(timeout=7000)
         expect(timed).to_be_hidden()
+        timed.dispatch_event('click')
+        expect(row).not_to_have_attribute('data-mode','waiting')
     if case=='end':
         expect(q('#live')).to_have_js_property('srcObject',None)
     assert not errors,errors
@@ -139,7 +184,7 @@ if __name__=='__main__':
         try:
             with sync_playwright() as pw:
                 b=pw.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_CHROMIUM_EXECUTABLE'))
-                for case in os.getenv('CASES','pair cropped cancel move leave end freeze crowd partial empty different otherLane uncertain stale medium slow swap moving late overdue').split():
+                for case in os.getenv('CASES','pair cropped cancel lockOnly lockFull move leave end freeze crowd partial empty different otherLane uncertain stale medium slow swap moving late overdue').split():
                     run(b,f'http://127.0.0.1:{server.server_port}/',case)
                 b.close()
         finally:

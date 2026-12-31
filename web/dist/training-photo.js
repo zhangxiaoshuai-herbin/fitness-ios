@@ -182,7 +182,8 @@ const TrainingPhoto = (() => {
          place.key!==position() || place.track!==input.getVideoTracks()[0] ||
          place.w!==video.videoWidth || place.h!==video.videoHeight)return false;
       if(mode==='confirm')return !!chosen;
-      return mode==='tracking' && retained?.cue===cue && !approval && repeatAllowed();
+      return mode==='tracking' && retained?.owner===owner && retained.cue===cue && !approval &&
+        (place.firstLock===retained.lock || repeatAllowed());
     }
     const combined='是我，已入镜 · 5 秒后录';
     function timerButton(){
@@ -214,6 +215,7 @@ const TrainingPhoto = (() => {
     }
     function cancelShot(text){
       if(!waiting)return;
+      if(text && place)place.firstLock=null;
       clearInterval(tick);waiting=null;
       // An interrupted countdown must not turn an old lane into a live match.
       confirmAgain=true;anchor=null;followed=false;
@@ -409,6 +411,8 @@ const TrainingPhoto = (() => {
       },805);
     }
     function beginRecording(recorder){
+      // From this point on, only a verified saved clip can unlock repeat shots.
+      if(place)place.firstLock=null;
       const start=performance.now();
       opening=null;
       if(recording || recorder.state!=='recording' || !alive() || mode!=='tracking' ||
@@ -607,6 +611,9 @@ const TrainingPhoto = (() => {
           clearTimeout(deadline);requesting=false;
           if(data.failed){fail();return;}
           if(!freeze && (reviewing || stamp<=resumedAt)){next(0);return;}
+          if(place?.firstLock && (data.count>1 || data.crowded)){
+            place.firstLock=null;timerButton();
+          }
           if(freeze) choose(data.options,data.solo,key);
           else if(waiting)checkReturn(data,stamp,clock);
           else {
@@ -698,6 +705,9 @@ const TrainingPhoto = (() => {
         // Unlock, retake and workout changes discard the set, including proof
         // already attached to a saved clip. Closing the preview keeps it.
         if(owner)retained={owner,cue,lock:Symbol(),verified:new WeakSet()};
+        // A solo lock is still good after "lock only" or an explicit cancel.
+        // A new tap always starts a full countdown and fresh identity checks.
+        if(owner && place && place.key===position())place.firstLock=retained.lock;
     }
     primary.onclick=()=>{
       if(!alive() || recording)return;
