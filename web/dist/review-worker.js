@@ -1,6 +1,7 @@
 'use strict';
 importScripts('./pose-model.js','./rep-cycles.js','./review-tracking.js');
 
+const reviewPeople=(pixels,poses)=>OutfitMatcher.people(pixels,poses,{review:true});
 let frame, ctx, preview, follow, reps, squat, soloSamples, stance;
 let accepted,held=false,resumed;
 // A fully verified resume is a real picture. It can support one later
@@ -95,7 +96,7 @@ function observe(image,time,prepared,sourceHeight=image.height,pull=false) {
     if(pose[i]?.y*h>=sourceHeight)pose[i]=null;
   }
   const pixels=ctx.getImageData(0,0,w,h);
-  const people=OutfitMatcher.people(pixels,poses);
+  const people=reviewPeople(pixels,poses);
   const bodies=poses.map((pose,i)=>ReviewTracking.body(pose,people[i],w,h));
   return {poses,bodies,w,h,time,pixels};
 }
@@ -108,7 +109,7 @@ function pairAtScale(image,raw,scale){
   try{
     const poses=landmarks(sample);
     if(poses.length!==2)return null;
-    const people=OutfitMatcher.people(pixels,poses);
+    const people=reviewPeople(pixels,poses);
     return poses.map((pose,i)=>({pose,body:ReviewTracking.body(pose,people[i],w,h)}));
   }finally{sample.close();canvas.width=canvas.height=0;}
 }
@@ -125,7 +126,7 @@ function recheck(image,observation,resuming=false,scale=.87){
     // A merged detection must match BOTH original candidates, followed
     // by a new pair at another scale and both independent mirror checks.
     if(resuming && found.length===1 && scale===.87){
-      const [person]=OutfitMatcher.people(ctx.getImageData(0,0,w,h),found);
+      const [person]=reviewPeople(ctx.getImageData(0,0,w,h),found);
       const single=found[0].fill(null,0,11);
       const one=ReviewTracking.body(single,person,w,h);
       observation.reason='scaled-agreement';
@@ -151,7 +152,7 @@ function recheck(image,observation,resuming=false,scale=.87){
     if(found.length===2 && squat && (soloSamples>=3 || observation.resumedStance)) {
       const history=observation.resumedStance||stance;
       const pixels=ctx.getImageData(0,0,w,h);
-      const people=OutfitMatcher.people(pixels,found);
+      const people=reviewPeople(pixels,found);
       const views=bodies.map((body,i)=>({body,pose:poses[i]}));
       for(const [i,pose] of found.entries()){
         pose.fill(null,0,11);
@@ -182,7 +183,7 @@ function recheck(image,observation,resuming=false,scale=.87){
     // downscaled detection cannot establish absence of a second person.
     if(resuming || found.length!==1)return null;
     c.drawImage(sample,0,0);
-    const [person]=OutfitMatcher.people(c.getImageData(0,0,width,height),found);
+    const [person]=reviewPeople(c.getImageData(0,0,width,height),found);
     const points=found[0].fill(null,0,11);
     const p=ReviewTracking.body(points,person,w,h);
     if(!bodies.every(b=>ReviewTracking.agrees(poses,points,w,h,b,p)))return null;
@@ -210,7 +211,7 @@ function inspectLane(image,raw,region,scale,mirror=false){
       const x=mirror?1-p.x:p.x;
       return {...p,x:(region.left+x*region.width)/w};
     });
-    const [person]=OutfitMatcher.people(ctx.getImageData(0,0,w,h),[pose]);
+    const [person]=reviewPeople(ctx.getImageData(0,0,w,h),[pose]);
     const body=ReviewTracking.body(pose,person,w,h);
     return body?{body,pose}:null;
   } finally {sample.close();crop.width=crop.height=0;}

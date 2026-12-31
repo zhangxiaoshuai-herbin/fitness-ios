@@ -40,6 +40,26 @@ function detect(...outfits) {
   return people(image, poses);
 }
 
+test('clip review needs separate, visible thighs and consistent fabric away from the shirt',()=>{
+  const inspect=({image,poses})=>people(image,poses,{review:true})[0].legColor;
+  const scene1=scene(first);
+  assert.deepEqual(inspect(scene1),first.shorts);
+  assert.equal(people(scene1.image,scene1.poses)[0].legColor,undefined);
+  for(const i of [23,24,25,26]){
+    const blocked=scene(first);
+    blocked.poses[0][i].visibility=.47;
+    assert.equal(inspect(blocked),null);
+  }
+  const side=scene(first);
+  for(const i of [24,26])side.poses[0][i].x=side.poses[0][i-1].x;
+  assert.equal(inspect(side),null);
+  assert.equal(inspect(scene({...first,shorts:first.shirt})),null);
+  const mixed=scene(first);
+  for(let y=132;y<240;y++)for(let x=180;x<216;x++)
+    mixed.image.data.set([...second.shorts,255],(y*360+x)*4);
+  assert.equal(inspect(mixed),null);
+});
+
 test('selection stores two copied colors and no pixels, face, position or detector state', () => {
   const {image, poses} = scene(first, second);
   const rows = people(image, poses);

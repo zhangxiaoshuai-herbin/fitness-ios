@@ -137,10 +137,41 @@ struct TrainingAppearance: Equatable, Sendable {
     /// match have succeeded. Created afresh for each user-selected segment.
     struct ClipContinuity {
         private let originalShirt: Color?
+        private let originalShorts: Color?
         private var missing: [TorsoLocation] = []
 
         init(person: PosePerson, image: CGImage) {
-            originalShirt = Pixels(image).flatMap { Torso(person)?.shirt(in: $0) }
+            let pixels = Pixels(image)
+            let shirt = pixels.flatMap { Torso(person)?.shirt(in: $0) }
+            originalShirt = shirt
+            originalShorts = pixels.flatMap { Self.clearShorts(in: $0, person: person, shirt: shirt) }
+        }
+
+        // Only two independent, uniform thigh patches can contradict the seed.
+        // In profile the far knee may be a projection of the near knee.
+        private static func clearShorts(in pixels: Pixels, person: PosePerson, shirt: Color?) -> Color? {
+            func thigh(_ hip: Joint, _ knee: Joint) -> (samples: [Color], center: CGPoint, radius: CGFloat)? {
+                guard (person.joints[hip]?.confidence ?? 0) >= 0.65,
+                      (person.joints[knee]?.confidence ?? 0) >= 0.65,
+                      let start = TrainingAppearance.point(hip, on: person),
+                      let end = TrainingAppearance.point(knee, on: person) else { return nil }
+                let a = pixels.location(start), b = pixels.location(end)
+                let dx = b.x - a.x, dy = b.y - a.y
+                let samples = pixels.strip(a, b, start: 0.25, end: 0.50, minimum: 18)
+                guard samples.count == 35 else { return nil }
+                let center = CGPoint(x: a.x + 0.375 * dx, y: a.y + 0.375 * dy)
+                return (samples, center, hypot(dx, dy) * 0.145)
+            }
+            guard let shirt, let left = thigh(.leftHip, .leftKnee), let right = thigh(.rightHip, .rightKnee),
+                  hypot(left.center.x - right.center.x, left.center.y - right.center.y) > left.radius + right.radius,
+                  let color = Color.median(left.samples + right.samples),
+                  TrainingAppearance(top: shirt, bottom: color) != nil,
+                  shirt.chromaChange(color) > 26 || abs(shirt.light - color.light) > 50 else { return nil }
+            for patch in [left.samples, right.samples] {
+                let stable = patch.filter { $0.chromaChange(color) <= 16 && abs($0.light - color.light) <= 32 }
+                guard stable.count * 5 >= patch.count * 4 else { return nil }
+            }
+            return color
         }
 
         mutating func conflicts(from previous: PoseFrame, selected: Int, to current: PoseFrame, candidate: Int) -> Bool {
@@ -156,11 +187,14 @@ struct TrainingAppearance: Equatable, Sendable {
             }
             // A partially hidden knee or low contrast can invalidate an
             // enrollment photo without contradicting an ongoing movement.
-            // Never learn a new shirt from a later, possibly occluded frame.
+            // Never learn a new garment from a later, possibly occluded frame.
             if let originalShirt, let torso = Torso(person), let pixels = Pixels(current.image),
-               let shirt = torso.shirt(in: pixels),
-               originalShirt.chromaChange(shirt) > 38 || abs(originalShirt.light - shirt.light) > 72 {
-                return true
+               let shirt = torso.shirt(in: pixels) {
+                if originalShirt.chromaChange(shirt) > 38 || abs(originalShirt.light - shirt.light) > 72 {
+                    return true
+                }
+                if let originalShorts, let shorts = Self.clearShorts(in: pixels, person: person, shirt: shirt),
+                   originalShorts.differentHue(from: shorts) { return true }
             }
             // One missed detection must not erase a nearby bystander. A
             // farther lifter in a separate lane expires after one more check.
@@ -213,6 +247,18 @@ struct TrainingAppearance: Equatable, Sendable {
             return max(abs(Double(r) - Double(other.r) - shift),
                        abs(Double(g) - Double(other.g) - shift),
                        abs(Double(b) - Double(other.b) - shift))
+        }
+
+        // A shadow can attenuate all three channels. Compare the direction
+        // of the tint as well, without magnifying noise in neutral fabrics.
+        func differentHue(from other: Self) -> Bool {
+            guard (18...230).contains(light), (18...230).contains(other.light),
+                  chromaChange(other) > 38 else { return false }
+            let scale = max(36, Double(saturation)), otherScale = max(36, Double(other.saturation))
+            func difference(_ x: UInt8, _ y: UInt8) -> Double {
+                abs((Double(x) - light) / scale - (Double(y) - other.light) / otherScale)
+            }
+            return max(difference(r, other.r), difference(g, other.g), difference(b, other.b)) > 0.48
         }
 
         static func median(_ values: [Self]) -> Self? {

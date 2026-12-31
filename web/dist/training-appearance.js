@@ -89,12 +89,39 @@ globalThis.OutfitMatcher = (() => {
     return person;
   }
 
-  function people(image, poses) {
+  // A contradiction during replay needs two distinct, unobscured patches.
+  // A lone knee, loose shirt or mixed colours provide no negative evidence.
+  function clearShorts(image, pose, shirt) {
+    if (!shirt) return null;
+    const thighs = [];
+    for (const side of [0, 1]) {
+      const hip = pose[23 + side], knee = pose[25 + side];
+      if (![hip,knee].every(p=>point(p) && p.visibility>=.65 && (p.presence??1)>=.65)) return null;
+      const dx = (knee.x-hip.x)*image.width, dy = (knee.y-hip.y)*image.height;
+      thighs.push({x:hip.x*image.width+.375*dx, y:hip.y*image.height+.375*dy,
+                   radius:.145*Math.hypot(dx,dy),hip,knee});
+    }
+    const [a,b] = thighs;
+    if (Math.hypot(a.x-b.x,a.y-b.y)<=a.radius+b.radius) return null;
+    const patches = thighs.map(t=>strip(image,t.hip,t.knee,.25,.50,18));
+    if (patches.some(p=>p.length!==35)) return null;
+    const shorts = median(patches[0].concat(patches[1]));
+    if (!usable({shirt,shorts}) ||
+        (chroma(shirt,shorts)<=26 && Math.abs(light(shirt)-light(shorts))<=50)) return null;
+    return patches.every(p=>p.filter(c=>chroma(c,shorts)<=16 &&
+        Math.abs(light(c)-light(shorts))<=32).length>=28) ? shorts : null;
+  }
+
+  function people(image, poses, {review=false}={}) {
     if (!Array.isArray(poses)) return [];
     const valid = Number.isSafeInteger(image?.width) && image.width > 0 &&
       Number.isSafeInteger(image.height) && image.height > 0 && image.data?.length === image.width * image.height * 4;
     // Keep every candidate, including partial detections, in the detector's original order.
-    return Array.from(poses, pose => measure(valid ? image : null, pose));
+    return Array.from(poses, pose => {
+      const person = measure(valid ? image : null, pose);
+      if (review) person.legColor = clearShorts(image, pose, person.shirt);
+      return person;
+    });
   }
 
   function overlap(a, b) {

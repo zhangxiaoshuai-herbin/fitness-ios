@@ -15,6 +15,16 @@ globalThis.ReviewTracking = (() => {
     return Math.abs(light)>72 || delta.some(d=>Math.abs(d-light)>38);
   };
 
+  // A shadow may darken all channels. Require a strong change in both
+  // chroma and its direction before rejecting an otherwise plausible match.
+  function differentHue(a,b) {
+    if (!a || !b) return false;
+    const light=c=>(c[0]+2*c[1]+c[2])/4, scale=c=>Math.max(36,Math.max(...c)-Math.min(...c));
+    const la=light(a),lb=light(b),sa=scale(a),sb=scale(b);
+    return la>=18 && la<=230 && lb>=18 && lb<=230 &&
+      a.some((v,i)=>Math.abs(v-la-b[i]+lb)>38) &&
+      a.some((v,i)=>Math.abs((v-la)/sa-(b[i]-lb)/sb)>.48);
+  }
   function body(points,person,w,h) {
     const sides=[0,1].filter(i=>visible(points?.[11+i]) && visible(points?.[23+i]));
     if (!sides.length || !person?.box?.width || !person.box.height) return null;
@@ -22,7 +32,7 @@ globalThis.ReviewTracking = (() => {
     const x0=w*mean(11,'x'), y0=h*mean(11,'y'), dx=w*mean(23,'x')-x0, dy=h*mean(23,'y')-y0;
     const span=Math.hypot(dx,dy);
     if (!(span>=Math.max(12,Math.min(w,h)*.055))) return null;
-    return {x:x0+dx/2,y:y0+dy/2,dx,dy,span,box:person.box,shirt:person.shirt};
+    return {x:x0+dx/2,y:y0+dy/2,dx,dy,span,box:person.box,shirt:person.shirt,legColor:person.legColor};
   }
   function overlap(a,b) {
     const x=Math.max(0,Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x));
@@ -36,7 +46,10 @@ globalThis.ReviewTracking = (() => {
 
   function create(bodies,index,time) {
     if (!selectable(bodies,index)) throw new RangeError('请从人物分开的画面开始。');
-    const shirt=bodies[index].shirt;
+    // Keep only the selected opening's reference. Never learn a replacement
+    // from a later observation or use trouser colour to pick a person.
+    const {shirt,legColor}=bodies[index];
+    const conflicts=p=>differentHue(legColor,p.legColor);
     let last=bodies[index], others=bodies.filter(p=>p!==last), previous=[], earlier=[], previousTime=time, earlierTime=time, stopped=false;
     const stop=reason=>{stopped=true;return {stop:reason};};
     function next(frame,now) {
@@ -45,6 +58,7 @@ globalThis.ReviewTracking = (() => {
       if (!frame.length || frame.some(p=>!p)) return stop('没看清肩膀和髋部，跟随已停止。');
       const near=frame.filter(p=>close(p,last));
       if (!near.length) return stop('没跟上刚才选的人。');
+      if (near.some(conflicts)) return stop('裤子颜色明显变化，无法确认还是同一个人。请回看中断处。');
       const guard=others.concat(previous);
       if (near.some(p=>guard.some(q=>close(q,p)))) return stop('旁人靠得太近，无法分清。');
       if (near.length>1) {
@@ -85,7 +99,7 @@ globalThis.ReviewTracking = (() => {
         const far=frame.filter(remote), near=frame.filter(p=>close(p,last));
         if(far.length!==1 || !close(far[0],other) || changed(far[0].shirt,other.shirt))return false;
         if(frame.length===1)return true;
-        if(near.length!==2)return false;
+        if(near.length!==2 || near.some(conflicts))return false;
         const [a,b]=near;
         return !!a.shirt && !!b.shirt && overlap(a.box,b.box)>.45 && dot(a,b)>.65 &&
           length(a,b)<Math.max(a.span,b.span)*.52 && !changed(a.shirt,b.shirt) &&
@@ -125,7 +139,7 @@ globalThis.ReviewTracking = (() => {
       return {left,width:right-left};
     }
     function corroborated(a,b) {
-      const consistent=p=>p && p.shirt && !changed(shirt,p.shirt) && !changed(last.shirt,p.shirt) &&
+      const consistent=p=>p && p.shirt && !conflicts(p) && !changed(shirt,p.shirt) && !changed(last.shirt,p.shirt) &&
         length(last,p)<.52*last.span && dot(p,last)>.7 && p.span>last.span*.68 && p.span<last.span*1.4;
       return !stopped && !!consistent(a) && !!consistent(b) && !changed(a.shirt,b.shirt) &&
         length(a,b)<.18*last.span && dot(a,b)>.89;

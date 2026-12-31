@@ -34,6 +34,32 @@ test('strong clothing changes, orientation flips, rapid translation and out-of-o
   }
   assert.ok(create([torso()],0,1).next([torso()],1).stop);
 });
+test('a clear change of shorts vetoes the original track, never selects or trains a new one',()=>{
+  const a={...torso(),legColor:[20,39,75]}, dim={...torso(),legColor:[1,16,46]};
+  const other={...torso(),legColor:[230,150,24]};
+  const run=create([a],0,0);
+  assert.equal(run.next([dim],.125).index,0);
+  assert.equal(run.next([torso()],.25).index,0);
+  assert.equal(run.corroborated(other,other),false);
+  assert.ok(run.next([other],.375).stop);
+  assert.ok(run.next([a],.5).stop);
+  assert.ok(create([a],0,0).next([a,other],.125).stop);
+  // The opening frame has no leg evidence. Later views cannot supply a new baseline.
+  const noLegs=create([torso()],0,0);
+  assert.equal(noLegs.next([a],.125).index,0);
+  assert.equal(noLegs.next([other],.25).index,0);
+  const reset=create([other],0,0);
+  assert.equal(reset.next([other],.125).index,0);
+  const lanes=create([a,torso(300)],0,0);
+  assert.equal(lanes.next([{...other,x:300,box:torso(300).box},a],.125).index,1);
+});
+test('a dark shadow, clipped colour or same hue at a different brightness cannot veto a track',()=>{
+  const red={...torso(),legColor:[185,53,43]};
+  for(const legColor of [[92,26,21],[235,103,93],[8,2,2],[247,247,246]]){
+    const run=create([red],0,0);
+    assert.equal(run.next([{...torso(),legColor}],.125).index,0);
+  }
+});
 test('single visible side yields the same aspect-correct torso in two orientations',()=>{
   for(const [w,h] of [[720,406],[406,720]]){
     const pts=Array(33).fill(null);
