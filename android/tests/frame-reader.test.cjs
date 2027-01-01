@@ -30,6 +30,7 @@ function setup(opts={}) {
         if(opts.random)this.getSample=async target=>{
           log.random??=[];
           log.random.push(target);
+          (log.randomModes??=[]).push(options?.hardwareAcceleration);
           if(opts.random==='fail')throw Error('unsupported seek');
           if(opts.random==='block')await opts.block;
           return {timestamp:target-(opts.random==='stale' ? .2 : .01),
@@ -137,6 +138,8 @@ test('cancel during a second look releases the late sample without drawing it',a
   const {read,log,controller}=setup({random:'block',block});
   await read(.125);
   const retry=read(.125+1/24);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(log.random.length,1);
   controller.abort();
   assert.equal(await retry,null);
   done();
@@ -304,12 +307,17 @@ test('WebM keeps the actual presentation stamp through a verified display hold',
 
 const vp8={codec:'vp8',codedWidth:720,codedHeight:406,colorSpace:{matrix:undefined,fullRange:null}};
 
-test('small untagged VP8 uses the same supported decoder for counting, retries, the tail and replay',async()=>{
+test('only off-grid VP8 checks use the alternate decoder, including after discarding a prefetch',async()=>{
   const {read,compare,controller,log}=setup({config:vp8,random:'good',type:'video/webm;codecs=vp8'});
   const grid=await read(.125);
   assert.equal(read.stamp(grid).pts,.125+1/96-.01);
   grid.close();
+  assert.equal(log.checks.length,0);
+  (await read(.25)).close();
   (await read(.125+1/24)).close();
+  (await read(.125+2/24)).close();
+  (await read(.25)).close();
+  assert.deepEqual(log.randomModes,['prefer-software','prefer-software',undefined]);
   const tail=setup({config:vp8});
   const before=await tail.read(9.875),last=tail.read.terminal(9.875);
   assert.equal(last.time,10);
@@ -318,9 +326,9 @@ test('small untagged VP8 uses the same supported decoder for counting, retries, 
   await compare()(canvas,4.485,10);
   assert.equal(canvas.dataset.pts,'4485');
   tail.controller.abort();
-  assert.deepEqual(tail.log.modes,['prefer-software']);
-  assert.deepEqual(log.modes,['prefer-software','prefer-software']);
-  assert.equal(log.checks.length,2);
+  assert.deepEqual(tail.log.modes,[undefined]);
+  assert.deepEqual(log.modes,[undefined,'prefer-software',undefined]);
+  assert.equal(log.checks.length,1);
   assert.ok(log.checks.every(c=>c.hardwareAcceleration==='prefer-software' && c.codec==='vp8'));
   assert.equal(vp8.hardwareAcceleration,undefined);
   controller.abort();
@@ -335,12 +343,27 @@ test('other videos and unsupported software decoding keep the platform decoder',
     ...[{matrix:'bt709'},{primaries:'bt709'},{fullRange:false},{transfer:'bt709'}]
        .map(colorSpace=>({config:{...vp8,colorSpace}}))
   ]){
-    const {read,controller,log}=setup({config:vp8,...opts});
-    const image=await read(.125);
+    const {read,controller,log}=setup({config:vp8,random:true,...opts});
+    (await read(.125)).close();
+    const image=await read(.125+1/24);
     assert.deepEqual(log.modes,[undefined],JSON.stringify(opts));
     assert.deepEqual(log.seeks,[]);
-    assert.equal(log.frames.length,1);
+    assert.equal(log.frames.length,2);
+    assert.deepEqual(log.randomModes,[undefined]);
     image.close();
     controller.abort();
   }
+});
+
+test('abort while selecting the second decoder prevents any new sample',async()=>{
+  const {read,controller,log}=setup({config:vp8,random:true});
+  (await read(.125)).close();
+  const retry=read(.125+1/24);
+  controller.abort();
+  assert.equal(await retry,null);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(log.random,undefined);
+  assert.equal(log.freed,1);
+  assert.equal(log.closes,1);
+  assert.equal(log.frames.length,1);
 });

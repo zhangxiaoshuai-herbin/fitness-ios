@@ -19,10 +19,10 @@
     return track;
   }
 
-  // For untagged, small VP8 camera recordings, request the software
-  // decoder before Android converts the picture to RGB. Explicit colour
-  // metadata and other formats stay on their normal decode path.
-  async function samples(Sink,track,blob){
+  // On Android a VP8 picture can reach the detector with a spurious
+  // overlapping torso. Only use a second decoding path on an existing
+  // off-grid identity retry, never to override a stop or ordinary playback.
+  async function retryDecoder(Sink,track,blob,original){
     if(/^video\/webm(?:;|$)/i.test(blob.type)){
       try{
         const config=await track.getDecoderConfig?.();
@@ -35,7 +35,7 @@
         }
       }catch{ /* Fall back to the platform default. */ }
     }
-    return new Sink(track);
+    return original;
   }
 
   // A review mark labels an 8 Hz grid point. The pose was decoded
@@ -44,7 +44,7 @@
   const observationTime=(t,end)=>Math.min(t+1/96,end-.0002);
 
   function reader(video, canvas, end, signal, blob, from) {
-    let input, iterator, sink, stopped=false, next=1, pending, slow;
+    let input, iterator, sink, retrySink, secondLook, stopped=false, next=1, pending, slow;
     const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
     const webm=/^video\/webm(?:;|$)/i.test(blob.type);
     const stamps=new WeakMap();
@@ -70,8 +70,8 @@
       input=new Input({formats:[MP4,QTFF,WEBM,MATROSKA],source:new BlobSource(blob)});
       const track=await primary(input,video);
       if(!stopped){
-        sink=await samples(VideoSampleSink,track,blob);
-        if(stopped)return;
+        sink=new VideoSampleSink(track);
+        secondLook=()=>retryDecoder(VideoSampleSink,track,blob,sink);
         iterator=sink.samplesAtTimestamps(targets());
       }
     }
@@ -80,7 +80,16 @@
       if(stopped)return null;
       // The next grid point may already have been read ahead. Re-decode
       // the requested timestamp from this same blob without consuming it.
-      const sample=retry?await sink.getSample(observationTime(t,end)):(await iterator.next()).value;
+      // An earlier prefetch can also cause a random seek to a regular
+      // 8 Hz grid point. Keep those frames on the original decoder.
+      const step=(t-from)*8;
+      let source=sink;
+      if(retry && Math.abs(step-Math.round(step))>.00001){
+        retrySink??=await secondLook();
+        if(stopped)return null;
+        source=retrySink;
+      }
+      const sample=retry?await source.getSample(observationTime(t,end)):(await iterator.next()).value;
       if(!sample)throw Error('frame');
       try {
         if(stopped)return null;
@@ -147,8 +156,7 @@
         local=new Input({formats:[WEBM],source:new BlobSource(blob)});
         const track=await primary(local,video);
         if(expired)return null;
-        const tail=await samples(VideoSampleSink,track,blob);
-        if(expired)return null;
+        const tail=new VideoSampleSink(track);
         const prior=await tail.getSample(observationTime(last,end));
         if(!prior)return null;
         let final,before,after;
@@ -230,7 +238,7 @@
         const {Input,MP4,QTFF,WEBM,MATROSKA,BlobSource,VideoSampleSink}=await decoder();
         if(closed)throw Error('cancelled');
         input=new Input({formats:[MP4,QTFF,WEBM,MATROSKA],source:new BlobSource(blob)});
-        sink=await samples(VideoSampleSink,await primary(input,video),blob);
+        sink=new VideoSampleSink(await primary(input,video));
       }
       if(closed)throw Error('cancelled');
       const sample=await sink.getSample(target);

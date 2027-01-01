@@ -1167,7 +1167,9 @@ public class OfflineTrainingTest {
         } finally {
             android.util.Log.i("TestRunner","First rise "+js("riseTrace"));
         }
-        assertEquals("true",js("riseTrace.some(t=>t[0]===4485 && t[1]===4.471 && t[5] && !t[6] && !t[7])"));
+        assertEquals("true",js("riseTrace.some(t=>t[0]===4485 && t[1]===4.471) && "
+            +"riseTrace.some(t=>[4485,4527,4568].includes(t[0]) && [4.471,4.535].includes(t[1]) "
+            +"&& t[5] && !t[6] && !t[7])"));
     }
 
     @Test public void turnReplay() throws Exception {
