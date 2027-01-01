@@ -10,16 +10,17 @@ assert.notEqual(script,source);
 
 function setup(opts={}) {
   const log={opens:0,closes:0,freed:0,seeks:[],frames:[],targets:[],returns:0};
+  const {track,sample,VideoFrame,drawImage,videoWidth=720,videoHeight=406}=opts.media??{};
   const controller=new AbortController();
-  const window={trainingSequence:()=>async t=>{log.seeks.push(t);return 'legacy';}};
+  const window={VideoFrame,trainingSequence:()=>async t=>{log.seeks.push(t);return 'legacy';}};
   const asset=new Blob(['sample'],{type:opts.type??'video/webm'});
   const api={
     BlobSource:class {constructor(blob){assert.equal(blob,asset);}},
     Input:class {
       constructor(){log.opens++;}
       getPrimaryVideoTrack(){
-        return {canDecode:async()=>opts.support!==false,getDisplayWidth:()=>opts.width??720,
-          getDisplayHeight:()=>406,getFirstTimestamp:()=>opts.start??0};
+        return {...track,canDecode:async()=>opts.support!==false,getDisplayWidth:()=>opts.width??videoWidth,
+          getDisplayHeight:()=>videoHeight,getFirstTimestamp:()=>opts.start??0};
       }
       dispose(){log.closes++;}
     },
@@ -30,7 +31,7 @@ function setup(opts={}) {
           log.random.push(target);
           if(opts.random==='fail')throw Error('unsupported seek');
           if(opts.random==='block')await opts.block;
-          return {timestamp:target-(opts.random==='stale' ? .2 : .01),
+          return {...sample,timestamp:target-(opts.random==='stale' ? .2 : .01),
               draw(ctx,x,y,w,h){log.frames.push([target,x,y,w,h]);},
               close(){log.freed++;}};
         };
@@ -38,7 +39,7 @@ function setup(opts={}) {
       async getSample(target){
         if(opts.hang)await opts.hang;
         const terminal=target>=10;
-        return {
+        return {...sample,
           timestamp:terminal?(opts.final??10):(opts.prior??9.87),duration:terminal?0:.13,
           draw(ctx){ctx.level=terminal?(opts.level??180):60;},
           close(){log.freed++;}
@@ -52,7 +53,7 @@ function setup(opts={}) {
             if(opts.hang)await opts.hang;
             if(opts.fail)throw Error('bad sample');
             if(opts.empty)return {value:null};
-            return {value:{timestamp:target+(opts.offset??-.01),duration:opts.durationAtTarget,
+            return {value:{...sample,timestamp:target+(opts.offset??-.01),duration:opts.durationAtTarget,
               draw(ctx,x,y,w,h){log.frames.push([target,x,y,w,h]);},
               close(){log.freed++;}
             }};
@@ -62,14 +63,14 @@ function setup(opts={}) {
       }
     }
   };
-  vm.runInNewContext(script,{api,window,Blob,VideoDecoder:opts.missing?undefined:class {},
+  vm.runInNewContext(script,{api,window,Blob,VideoFrame,VideoDecoder:opts.missing?undefined:class {},
     createImageBitmap:async()=>({n:log.frames.length,close(){log.bitmapClosed=true;}}),
     clearTimeout,setTimeout:(fn,ms)=>setTimeout(fn,opts.timeout??ms)});
-  const video={duration:opts.duration??10,muted:true,videoWidth:720,videoHeight:406};
-  const ctx={level:opts.seen??60,getImageData(){return {data:new Uint8Array(512).fill(this.level)};}};
+  const video={duration:opts.duration??10,muted:true,videoWidth,videoHeight};
+  const ctx={drawImage,level:opts.seen??60,getImageData(){return {data:new Uint8Array(512).fill(this.level)};}};
   const canvas={width:360,height:203,getContext:()=>ctx};
   const read=window.trainingSequence(video,canvas,10,controller.signal,asset,opts.from??0);
-  return {read,log,controller,compare:()=>window.trainingCompareReader(video,asset,controller.signal)};
+  return {read,log,controller,canvas,compare:()=>window.trainingCompareReader(video,asset,controller.signal)};
 }
 
 test('decodes the chosen range in presentation order, closes samples and disposes once',async()=>{
@@ -292,4 +293,156 @@ test('WebM keeps the actual presentation stamp through a verified display hold',
   const {read,controller}=setup({offset:-.12,durationAtTarget:.09});
   assert.equal(await read(.125),'legacy');
   controller.abort();
+});
+
+const bt709={matrix:'bt709',transfer:'bt709',primaries:'bt709',fullRange:false};
+// Non-packed planes make it observable if the reader guesses strides instead
+// of passing through the layout returned by VideoFrame.copyTo.
+const planes=[{offset:0,stride:736},{offset:736*406,stride:368},{offset:736*406+368*203,stride:368}];
+function colorReader(opts={}){
+  const {width=720,height=406,rotation=0,fail}=opts;
+  const events={opened:0,copied:0,closed:0,created:[],drawn:[],released:0};
+  const bytes=raw=>new Uint8Array(raw.buffer??raw,raw.byteOffset??0,raw.byteLength);
+  const media={
+    videoWidth:width,videoHeight:height,
+    track:{async getDecoderConfig(){
+      if(fail==='config')throw Error('no config');
+      return {codec:opts.codec??'vp8',colorSpace:opts.tags};
+    }},
+    sample:{rotation,displayWidth:width,displayHeight:height,toVideoFrame(){
+      if(fail==='frame')throw Error('no frame');
+      events.opened++;
+      return {
+        timestamp:Math.round(this.timestamp*1e6),format:'I420',rotation,
+        displayWidth:width,displayHeight:height,codedWidth:width,codedHeight:height,
+        visibleRect:{x:0,y:0,width,height},
+        colorSpace:{...bt709,matrix:'smpte170m'},...opts.frame,
+        allocationSize:()=>736*406*1.5,
+        async copyTo(raw){
+          events.copied++;
+          if(opts.block)await opts.block;
+          if(fail==='copy')throw Error('copy failed');
+          planes.forEach(({offset},i)=>{bytes(raw)[offset]=80+i;});
+          return planes;
+        },
+        close(){events.closed++;}
+      };
+    }},
+    VideoFrame:class {
+      constructor(raw,init){
+        if(fail==='construct')throw Error('frame rejected');
+        this.timestamp=init.timestamp;
+        events.created.push({init:structuredClone(init),values:planes.map(p=>bytes(raw)[p.offset])});
+      }
+      close(){events.released++;this.closed=true;}
+    },
+    drawImage(frame,...args){
+      if(fail==='draw')throw Error('draw failed');
+      this.level=frame.timestamp>=1e7?180:60;
+      events.drawn.push([frame instanceof media.VideoFrame && !frame.closed,...args]);
+    }
+  };
+  return {...setup({media,type:opts.type,random:opts.random??true,durationAtTarget:.067,timeout:opts.timeout}),events};
+}
+
+test('untagged VP8 uses the same I420 planes and BT.709 for grid pictures and exact retries',async()=>{
+  const {read,log,events,controller}=colorReader({type:'video/webm;codecs=vp8',
+    tags:{matrix:null,transfer:null,primaries:null,fullRange:null}});
+  const times=[.125,.125+1/24];
+  for(const t of times){
+    const image=await read(t);
+    assert.equal(read.stamp(image).pts,t+1/96-.01);
+    image.close();
+  }
+  controller.abort();
+  assert.deepEqual(events.drawn,times.map(()=>[true,0,0,360,203]));
+  assert.equal(events.created.length,2);
+  for(const [i,{init,values}] of events.created.entries()){
+    assert.equal(init.format,'I420');
+    assert.equal(init.timestamp,Math.round((times[i]+1/96-.01)*1e6));
+    assert.deepEqual([init.codedWidth,init.codedHeight],[720,406]);
+    assert.deepEqual(init.layout,planes);
+    assert.deepEqual(init.colorSpace,bt709);
+    assert.deepEqual(values,[80,81,82]);
+  }
+  assert.deepEqual([events.closed,events.released,log.freed],[2,2,2]);
+  assert.deepEqual(log.frames,[]);
+  assert.deepEqual(log.seeks,[]);
+});
+
+test('terminal and comparison pictures use the same colour conversion without changing their timestamps',async()=>{
+  const {read,log,events,controller,canvas,compare}=colorReader({random:false,frame:{colorSpace:{...bt709,fullRange:true}}});
+  const prior=await read(9.875);
+  const last=read.terminal(9.875);
+  assert.equal(read.stamp(prior).pts,9.87);
+  assert.equal(read.stamp(last.image).pts,10);
+  prior.close();
+  last.image.close();
+  canvas.dataset={};
+  await compare()(canvas,9.875,10);
+  assert.equal(canvas.dataset.pts,'9870');
+  controller.abort();
+  assert.deepEqual(events.created.map(f=>f.init.timestamp),[9870000,10000000,9870000]);
+  assert.deepEqual(events.created.map(f=>f.init.colorSpace),[bt709,bt709,bt709]);
+  assert.deepEqual([events.drawn.length,events.closed,events.released,log.freed],[3,3,3,3]);
+  assert.equal(log.opens,log.closes);
+});
+
+test('explicit track tags, other formats, native BT.709 and incompatible geometry use the original draw',async()=>{
+  for(const opts of [
+    {type:'video/mp4'},{codec:'vp09.00.10.08'},
+    {tags:{primaries:'bt709'}},{tags:{matrix:'smpte170m'}},{tags:{transfer:'bt709'}},{tags:{fullRange:false}},
+    {frame:{format:'NV12'}},{frame:{colorSpace:bt709}},{rotation:180},{frame:{rotation:90}},{frame:{flip:true}},
+    {frame:{visibleRect:{x:0,y:0,width:718,height:406}}},{frame:{displayHeight:404}},
+    {frame:{visibleRect:{x:0,y:0,width:718,height:406},displayWidth:718}},
+    {frame:{visibleRect:{x:0,y:0,width:720,height:404},displayHeight:404}},
+    {width:1282},{height:1282}
+  ]){
+    const {read,log,events,controller}=colorReader(opts);
+    const image=await read(.125);
+    controller.abort();
+    assert.equal(log.frames.length,1,JSON.stringify(opts));
+    assert.deepEqual([events.copied,events.drawn.length,events.created.length],[0,0,0],JSON.stringify(opts));
+    assert.equal(events.closed,events.opened);
+    assert.equal(log.freed,1);
+    assert.deepEqual(log.seeks,[]);
+    image.close();
+  }
+});
+
+test('color conversion errors release all frames and paint the same sample without seeking',async()=>{
+  for(const fail of ['config','frame','copy','construct','draw']){
+    const {read,log,events,controller}=colorReader({fail});
+    const image=await read(.125);
+    controller.abort();
+    assert.deepEqual(log.frames,[[.125+1/96,0,0,360,203]],fail);
+    assert.equal(events.copied,['copy','construct','draw'].includes(fail)?1:0,fail);
+    assert.equal(events.closed,events.opened,fail);
+    assert.equal(events.released,fail==='draw'?1:0,fail);
+    assert.equal(log.freed,1);
+    assert.deepEqual(log.seeks,[]);
+    assert.equal(read.stamp(image).duration,.067);
+    image.close();
+  }
+});
+
+test('an aborted or timed-out plane copy cannot paint over a later picture',async()=>{
+  for(const abort of [true,false]){
+    let release;
+    const block=new Promise(resolve=>{release=resolve;});
+    const {read,log,events,controller}=colorReader({block,timeout:abort?500:20});
+    const pending=read(.125);
+    await new Promise(resolve=>setImmediate(resolve));
+    if(abort)controller.abort();
+    assert.equal(events.copied,1);
+    assert.equal(await pending,abort?null:'legacy');
+    release();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual([events.closed,log.freed,log.closes],[1,1,1]);
+    assert.equal(events.released,events.created.length);
+    assert.deepEqual(events.drawn,[]);
+    assert.deepEqual(log.frames,[]);
+    assert.deepEqual(log.seeks,abort?[]:[.125]);
+    controller.abort();
+  }
 });

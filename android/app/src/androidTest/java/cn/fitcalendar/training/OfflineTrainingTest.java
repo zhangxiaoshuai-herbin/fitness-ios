@@ -1139,7 +1139,7 @@ public class OfflineTrainingTest {
     void inspectRiseDecoder() throws Exception {
         js("""
             (async()=>{
-              const {Input,WEBM,BlobSource,VideoSampleSink}=await import('./media-decode.mjs');
+              const {Input,WEBM,BlobSource,VideoSampleSink}=await import(new URL('./media-decode.mjs',document.baseURI).href);
               const input=new Input({formats:[WEBM],source:new BlobSource(movie)});
               const worker=new Worker('./review-worker.js');
               const ask=(type,image)=>new Promise((resolve,reject)=>{
@@ -1178,7 +1178,6 @@ public class OfflineTrainingTest {
             })().then(a=>window.riseColors=a).catch(e=>window.riseColors=String(e))
             """);
         waitFor("!!window.riseColors",30);
-        android.util.Log.i("TestRunner","Rise colors "+js("window.riseColors"));
     }
     void traceFirstRise() throws Exception {
         js("""
@@ -1210,6 +1209,7 @@ public class OfflineTrainingTest {
         try {
             extraReview("squat-first-rise","徒手深蹲","firstRise");
         } finally {
+            android.util.Log.i("TestRunner","Rise colors "+js("window.riseColors"));
             android.util.Log.i("TestRunner","First rise "+js("riseTrace"));
         }
         assertEquals("true",js("riseTrace.some(t=>t[0]===4485 && t[1]!==null)"));
