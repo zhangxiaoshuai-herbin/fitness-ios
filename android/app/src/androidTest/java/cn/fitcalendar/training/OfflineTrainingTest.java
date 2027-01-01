@@ -138,6 +138,7 @@ public class OfflineTrainingTest {
         js("FitnessWorkout.start('自由训练','" + movement + "')");
         waitFor("document.querySelector('#workout-camera')", 12);
         loadMovie(file);
+        if("firstRise".equals(tag))inspectRiseDecoder();
         boolean timing="turn".equals(tag) || "held".equals(tag) || "sparse".equals(tag) || "regular".equals(tag);
         if(timing){
             js("window.repeated=0;window.samples=0;window.rechecks=0;window.stopInfo=[];window.originalWorker=window.Worker;"
@@ -1135,6 +1136,50 @@ public class OfflineTrainingTest {
     }
     // Only the bundled public squat test. No camera pixels or landmark
     // coordinates are recorded. Keep requested times distinct from decoder PTS.
+    void inspectRiseDecoder() throws Exception {
+        js("""
+            (async()=>{
+              const {Input,WEBM,BlobSource,VideoSampleSink}=await import('./media-decode.mjs');
+              const input=new Input({formats:[WEBM],source:new BlobSource(movie)});
+              const worker=new Worker('./review-worker.js');
+              const ask=(type,image)=>new Promise((resolve,reject)=>{
+                worker.onmessage=({data})=>data.failed?reject(Error('failed')):resolve(data);
+                worker.onerror=()=>reject(Error('worker'));
+                worker.postMessage({kind:'squat',type,image,time:0},image?[image]:[]);
+              });
+              try {
+                const track=await input.getPrimaryVideoTrack(), sink=new VideoSampleSink(track);
+                const results=[await track.getDecoderConfig()];
+                await ask('init');
+                const c=document.createElement('canvas'); c.width=720;c.height=406;
+                const g=c.getContext('2d',{alpha:false,willReadFrequently:true});
+                for(const t of [4.495,4.578]) {
+                  const s=await sink.getSample(t), f=s.toVideoFrame();
+                  try{
+                    const modes=[s.timestamp,f.format,f.colorSpace.toJSON(),f.codedWidth,f.codedHeight,f.visibleRect.toJSON()];
+                    results.push(modes);
+                    const inspect=async()=>{
+                      const p=g.getImageData(0,0,c.width,c.height).data;
+                      let check=0;
+                      for(let i=0;i<p.length;i++) check=(Math.imul(check,31)+p[i])>>>0;
+                      return [check,(await ask('preview',await createImageBitmap(c))).options.length];
+                    };
+                    s.draw(g,0,0,720,406);modes.push(await inspect());
+                    const buf=new Uint8Array(f.allocationSize()),layout=await f.copyTo(buf);
+                    for(const [matrix,fullRange] of [['bt709',false],['smpte170m',false],['smpte170m',true]]){
+                      const v=new VideoFrame(buf,{timestamp:f.timestamp,format:f.format,layout,codedWidth:720,codedHeight:406,
+                        colorSpace:{matrix,primaries:'bt709',transfer:'bt709',fullRange}});
+                      try{g.drawImage(v,0,0);modes.push(await inspect())}finally{v.close()}
+                    }
+                  } finally {f.close();s.close()}
+                }
+                return results;
+              } finally {input.dispose();worker.terminate()}
+            })().then(a=>window.riseColors=a).catch(e=>window.riseColors=String(e))
+            """);
+        waitFor("!!window.riseColors",30);
+        android.util.Log.i("TestRunner","Rise colors "+js("window.riseColors"));
+    }
     void traceFirstRise() throws Exception {
         js("""
             window.riseTrace=[];
