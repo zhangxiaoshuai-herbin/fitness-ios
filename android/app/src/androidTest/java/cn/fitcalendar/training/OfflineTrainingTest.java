@@ -1148,7 +1148,7 @@ public class OfflineTrainingTest {
                 worker.postMessage({kind:'squat',type,image,time:0},image?[image]:[]);
               });
               try {
-                const track=await input.getPrimaryVideoTrack(), sink=new VideoSampleSink(track);
+                const track=await input.getPrimaryVideoTrack(), sink=new VideoSampleSink(track,{hardwareAcceleration:"prefer-software"});
                 const results=[await track.getDecoderConfig()];
                 await ask('init');
                 const c=document.createElement('canvas'); c.width=720;c.height=406;

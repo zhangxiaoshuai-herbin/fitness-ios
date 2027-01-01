@@ -19,43 +19,23 @@
     return track;
   }
 
-  // MediaRecorder can omit all four colour fields. Give untagged VP8
-  // analysis frames the same limited-range BT.709 interpretation on each
-  // device. Never override even a partial colour declaration from the file.
-  const standard={matrix:'bt709',primaries:'bt709',transfer:'bt709',fullRange:false};
-  async function untagged(track,blob){
-    if(!/^video\/webm(?:;|$)/i.test(blob.type) || typeof VideoFrame!=='function')return false;
-    try{
-      const spec=await track.getDecoderConfig?.();
-      return spec?.codec==='vp8' && Object.keys(standard).every(key=>spec.colorSpace?.[key]==null);
-    }catch{return false;}
-  }
-  async function paint(sample,ctx,w,h,video,normalize,active){
-    if(normalize && sample.toVideoFrame && !sample.rotation && !sample.flip){
-      let frame,corrected;
+  // For untagged, small VP8 camera recordings, request the software
+  // decoder before Android converts the picture to RGB. Explicit colour
+  // metadata and other formats stay on their normal decode path.
+  async function samples(Sink,track,blob){
+    if(/^video\/webm(?:;|$)/i.test(blob.type)){
       try{
-        frame=sample.toVideoFrame();
-        const r=frame.visibleRect;
-        // copyTo() returns the visible planes, including their actual strides.
-        // Preserve native rotation, rescaling and other pixel formats.
-        if(frame.format==='I420' && r && !frame.rotation && !frame.flip &&
-            r.width===frame.displayWidth && r.height===frame.displayHeight &&
-            r.width===video.videoWidth && r.height===video.videoHeight &&
-            r.width<=1280 && r.height<=1280 &&
-            Object.keys(standard).some(k=>frame.colorSpace?.[k]!==standard[k])){
-          const bytes=new Uint8Array(frame.allocationSize());
-          const layout=await frame.copyTo(bytes);
-          if(!active())return;
-          corrected=new VideoFrame(bytes,{format:'I420',codedWidth:r.width,codedHeight:r.height,
-            timestamp:frame.timestamp,layout,colorSpace:standard});
-          ctx.drawImage(corrected,0,0,w,h);
-          return;
+        const config=await track.getDecoderConfig?.();
+        if(config?.codec==='vp8' && config.codedWidth>0 && config.codedWidth<=1280 &&
+            config.codedHeight>0 && config.codedHeight<=1280 &&
+            ['matrix','transfer','primaries','fullRange'].every(k=>config.colorSpace?.[k]==null)){
+          const options={hardwareAcceleration:'prefer-software'};
+          if((await VideoDecoder.isConfigSupported({...config,...options})).supported)
+            return new Sink(track,options);
         }
-      }catch{
-        // Some hardware frames can only be drawn directly.
-      }finally{corrected?.close();frame?.close();}
+      }catch{ /* Fall back to the platform default. */ }
     }
-    if(active())sample.draw(ctx,0,0,w,h);
+    return new Sink(track);
   }
 
   // A review mark labels an 8 Hz grid point. The pose was decoded
@@ -64,7 +44,7 @@
   const observationTime=(t,end)=>Math.min(t+1/96,end-.0002);
 
   function reader(video, canvas, end, signal, blob, from) {
-    let input, iterator, sink, normalize, stopped=false, next=1, pending, slow;
+    let input, iterator, sink, stopped=false, next=1, pending, slow;
     const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
     const webm=/^video\/webm(?:;|$)/i.test(blob.type);
     const stamps=new WeakMap();
@@ -89,9 +69,9 @@
       if(stopped)return;
       input=new Input({formats:[MP4,QTFF,WEBM,MATROSKA],source:new BlobSource(blob)});
       const track=await primary(input,video);
-      normalize=await untagged(track,blob);
       if(!stopped){
-        sink=new VideoSampleSink(track);
+        sink=await samples(VideoSampleSink,track,blob);
+        if(stopped)return;
         iterator=sink.samplesAtTimestamps(targets());
       }
     }
@@ -112,8 +92,7 @@
         // by the container. The worker consumes this sample only once.
         if(target-sample.timestamp>.085 && !(webm && Number.isFinite(sample.duration) &&
             sample.duration>0 && target<sample.timestamp+sample.duration+.002))throw Error('timestamp');
-        await paint(sample,ctx,canvas.width,canvas.height,video,normalize,()=>!stopped);
-        if(stopped)return null;
+        sample.draw(ctx,0,0,canvas.width,canvas.height);
         const image=await createImageBitmap(canvas);
         if(!stopped){remember(image,sample);return image;}
         image.close();
@@ -167,9 +146,9 @@
         if(expired)return null;
         local=new Input({formats:[WEBM],source:new BlobSource(blob)});
         const track=await primary(local,video);
-        const adjust=await untagged(track,blob);
         if(expired)return null;
-        const tail=new VideoSampleSink(track);
+        const tail=await samples(VideoSampleSink,track,blob);
+        if(expired)return null;
         const prior=await tail.getSample(observationTime(last,end));
         if(!prior)return null;
         let final,before,after;
@@ -180,13 +159,11 @@
               !(Math.abs(prior.timestamp+prior.duration-final.timestamp)<.002) ||
               !(final.timestamp-prior.timestamp>=.04 && final.timestamp-prior.timestamp<=.21))return null;
           const {width:w,height:h}=canvas;
-          await paint(prior,ctx,w,h,video,adjust,()=>!expired);
-          if(expired)return null;
+          prior.draw(ctx,0,0,w,h);
           const a=ctx.getImageData(0,0,w,h).data;
           before=await createImageBitmap(canvas);
           if(expired)return null;
-          await paint(final,ctx,w,h,video,adjust,()=>!expired);
-          if(expired)return null;
+          final.draw(ctx,0,0,w,h);
           const b=ctx.getImageData(0,0,w,h).data;
           let changed=0;
           for(let i=1;i<a.length;i+=4)if(Math.abs(a[i]-b[i])>=16)changed++;
@@ -240,7 +217,7 @@
   // Use a presentation-timestamped sample for each side of a comparison.
   window.trainingCompareReader=(video,blob,signal)=>{
     if(!(blob instanceof Blob) || !blob.size || typeof VideoDecoder!=='function')return;
-    let input,sink,normalize,closed=false;
+    let input,sink,closed=false;
     const stop=()=>{
       closed=true;
       signal.removeEventListener('abort',stop);
@@ -253,10 +230,7 @@
         const {Input,MP4,QTFF,WEBM,MATROSKA,BlobSource,VideoSampleSink}=await decoder();
         if(closed)throw Error('cancelled');
         input=new Input({formats:[MP4,QTFF,WEBM,MATROSKA],source:new BlobSource(blob)});
-        const track=await primary(input,video);
-        normalize=await untagged(track,blob);
-        if(closed)throw Error('cancelled');
-        sink=new VideoSampleSink(track);
+        sink=await samples(VideoSampleSink,await primary(input,video),blob);
       }
       if(closed)throw Error('cancelled');
       const sample=await sink.getSample(target);
@@ -266,8 +240,7 @@
         if(closed || !Number.isFinite(pts) || pts<0 || pts>target+.002 || time-pts>.21 ||
             (sample.duration>0 && pts+sample.duration<target-.002))throw Error('timestamp');
         const ctx=canvas.getContext('2d',{alpha:false});
-        await paint(sample,ctx,canvas.width,canvas.height,video,normalize,()=>!closed);
-        if(closed)throw Error('cancelled');
+        sample.draw(ctx,0,0,canvas.width,canvas.height);
         canvas.dataset.pts=String(Math.round(pts*1000));
       } finally {sample.close();}
     }
